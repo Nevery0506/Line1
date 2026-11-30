@@ -1,27 +1,35 @@
 class_name Phone
 extends PanelContainer
-## 플레이어의 휴대전화 (Tab으로 열고 닫기, 1~3으로 탭 전환).
-##  1. 지연 안내: 운행 장애 목록과 내 방향 열차들의 지연
-##  2. 시간표: 승강장이면 이 역의 다음 열차(예정 → 예상), 열차 안이면 이 열차의 남은 정차역 시각
-##  3. 알림: 지금까지 받은 알림
+## 플레이어의 휴대전화 (Tab으로 열고 닫기, 1~4로 탭 전환, ←/→로 역·노선 고르기).
+##  1. 지연 안내: 운행 장애 목록과 내 쪽으로 오는 열차들의 지연
+##  2. 시간표: 아무 역이나 골라 다음 열차 시각 (예정/예상), 열차마다 (시발역 > 종착역)
+##  3. 노선도: 전체 노선과 열차 위치, 고른 급행·완행의 정차역
+##  4. 알림: 받은 알림 (묶인 열차 푸시 알림 포함)
 
-enum Tab { DELAY, TIMETABLE, LOG }
+enum Tab { DELAY, TIMETABLE, MAP, LOG }
 
 const SMALL_FONT := preload("res://assets/fonts/Galmuri9.ttf")
 const MAX_LOG := 80
+const WIDTH := { Tab.DELAY: 182.0, Tab.TIMETABLE: 300.0, Tab.MAP: 440.0, Tab.LOG: 230.0 }
 const INK := "#1b1f27"
 const DIM := "#6b7280"
 const RED := "#d7263d"
 const BLUE := "#0052a4"
+const PURPLE := "#9b3fd1"
 const GREEN := "#16a34a"
 
 var session: GameSession
 var tab: int = Tab.DELAY
+var unread: int = 0
 var _log: PackedStringArray = PackedStringArray()
 var _clock_label: Label
 var _tab_buttons: Array[Button] = []
+var _nav: HBoxContainer
+var _nav_label: Label
 var _body: RichTextLabel
+var _map: PhoneMap
 var _refresh_left := 0.0
+var _tt_station: String = ""   ## 시간표로 보고 있는 역
 
 
 func _ready() -> void:
@@ -50,9 +58,9 @@ func _ready() -> void:
 
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 2)
-	for k in 3:
+	for k in 4:
 		var b := Button.new()
-		b.text = ["1 지연", "2 시간표", "3 알림"][k]
+		b.text = ["1 지연", "2 시간표", "3 노선도", "4 알림"][k]
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -63,10 +71,28 @@ func _ready() -> void:
 		_tab_buttons.append(b)
 	v.add_child(tabs)
 
+	# ◀ 역/노선 이름 ▶
+	_nav = HBoxContainer.new()
+	var left := _nav_button("◀", -1)
+	_nav_label = _small_label("", Color(INK))
+	_nav_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_nav_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_nav_label.clip_text = true
+	var right := _nav_button("▶", 1)
+	_nav.add_child(left)
+	_nav.add_child(_nav_label)
+	_nav.add_child(right)
+	v.add_child(_nav)
+
+	_map = PhoneMap.new()
+	_map.session = session
+	_map.custom_minimum_size = Vector2(0, 150)
+	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(_map)
+
 	_body = RichTextLabel.new()
 	_body.bbcode_enabled = true
 	_body.scroll_active = false
-	_body.fit_content = false
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_theme_font_override("normal_font", SMALL_FONT)
 	_body.add_theme_font_override("bold_font", SMALL_FONT)
@@ -75,7 +101,7 @@ func _ready() -> void:
 	_body.add_theme_color_override("default_color", Color(INK))
 	v.add_child(_body)
 
-	v.add_child(_small_label("[Tab] 닫기  [1~3] 탭", Color(DIM)))
+	v.add_child(_small_label("[Tab] 닫기  [1~4] 탭  [←/→] 역·노선", Color(DIM)))
 	set_tab(tab)
 
 
@@ -88,28 +114,65 @@ func _process(delta: float) -> void:
 		refresh()
 
 
-func add_log(line: String) -> void:
+## 휴대전화를 열 때: 시간표는 지금 있는 역(열차 안이면 다음 정차역)부터 보여 준다
+func on_open() -> void:
+	_tt_station = _default_station()
+	if tab == Tab.LOG:
+		unread = 0
+	refresh()
+
+
+func add_log(line: String, is_alert: bool = false) -> void:
 	_log.append(line)
 	while _log.size() > MAX_LOG:
 		_log.remove_at(0)
+	if is_alert and not (visible and tab == Tab.LOG):
+		unread += 1
 
 
 func set_tab(k: int) -> void:
-	tab = clampi(k, 0, 2)
+	tab = clampi(k, 0, 3)
 	for i in _tab_buttons.size():
 		_tab_buttons[i].set_pressed_no_signal(i == tab)
+	offset_left = -float(WIDTH[tab]) - 6.0
+	if tab == Tab.LOG:
+		unread = 0
+	if _tt_station.is_empty() and session != null:
+		_tt_station = _default_station()
+	refresh()
+
+
+## ←/→: 시간표에서는 역, 노선도에서는 운행계통을 바꾼다
+func cycle(delta: int) -> void:
+	if tab == Tab.TIMETABLE:
+		var order := _station_order()
+		var k := order.find(_tt_station)
+		_tt_station = order[posmod(k + delta, order.size())]
+	elif tab == Tab.MAP:
+		_map.cycle(delta)
 	refresh()
 
 
 func refresh() -> void:
 	if session == null or _body == null:
 		return
+	_map.session = session
 	_clock_label.text = GameClock.format_hhmm(session.clock.time_sec)
+	_tab_buttons[Tab.LOG].text = "4 알림" if unread == 0 else "4 알림(%d)" % unread
+	_map.visible = tab == Tab.MAP
+	_nav.visible = tab == Tab.TIMETABLE or tab == Tab.MAP
+	_body.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if tab == Tab.MAP else Control.SIZE_EXPAND_FILL
+	_body.fit_content = tab == Tab.MAP
 	match tab:
 		Tab.DELAY:
 			_body.text = _delay_text()
 		Tab.TIMETABLE:
-			_body.text = _timetable_text()
+			_nav_label.text = "%s역 시간표" % session.network.station_name(_tt_station).trim_suffix("역")
+			_body.text = _timetable_text(_tt_station)
+		Tab.MAP:
+			var sp := _map.selected_service()
+			_nav_label.text = _service_name(sp)
+			_body.text = _map_text(sp)
 		_:
 			_body.text = _log_text()
 
@@ -137,58 +200,90 @@ func _delay_text() -> String:
 		out.append("[color=%s]● 현재 정상 운행 중입니다.[/color]" % GREEN)
 	elif active == 0:
 		out.insert(0, "[color=%s]● 지연이 해소되었습니다.[/color]" % GREEN)
-	# 내 방향 열차들의 지연
 	var delayed := PackedStringArray()
 	var sid := session.station_id
 	var dir := session.train.direction if session.train != null else session.direction
 	for info in session.scheduler.upcoming(sid, dir, t, 6):
 		var tr: Train = info["train"]
 		var d := tr.delay_at(tr.index_of(sid))
-		if d >= 60.0:
-			delayed.append("  %s [color=%s]+%d분[/color]" % [tr.display_name(), RED, int(round(d / 60.0))])
+		var held := tr.held_text(t)
+		if d >= 60.0 or not held.is_empty():
+			var tail := "+%d분" % int(round(d / 60.0)) if d >= 60.0 else ""
+			if not held.is_empty():
+				tail += " (%s역 정차 중)" % session.network.station_name(tr.station_at(tr.status_at(t)["index"]))
+			delayed.append("  %s [color=%s]%s[/color]" % [tr.display_name(), RED, tail])
 	if not delayed.is_empty():
 		out.append("")
-		out.append("[b]%s역 도착 예정 열차 지연[/b]" % session.network.station_name(sid))
+		out.append("[b]%s역 도착 예정 열차 지연[/b]" % session.network.station_name(sid).trim_suffix("역"))
 		out.append_array(delayed.slice(0, 4))
 	return "\n".join(out)
 
 
-func _timetable_text() -> String:
+## 역 시간표: 방향별 다음 열차. 열차마다 (시발역 > 종착역)
+func _timetable_text(sid: String) -> String:
 	var t := session.clock.time_sec
 	var net := session.network
 	var out := PackedStringArray()
-	if session.train != null:
-		var tr := session.train
-		out.append("[b]%s[/b] 시간표" % tr.display_name())
-		out.append("[color=%s]역       예정   예상[/color]" % DIM)
-		var st := tr.status_at(t)
-		var i := tr.next_stop_index(st["index"])
-		var n := 0
-		while i >= 0 and n < 9:
-			out.append(_row(net.station_name(tr.station_at(i)), tr.arr0(i), tr.arr(i)))
-			i = tr.next_stop_index(i + 1)
-			n += 1
-		return "\n".join(out)
-	var sid := session.station_id
-	for dir: int in [session.direction, Train.Dir.UP if session.direction == Train.Dir.DOWN else Train.Dir.DOWN]:
-		out.append("[b]%s · %s[/b]" % [net.station_name(sid), net.direction_label(sid, dir)])
-		var list := session.scheduler.upcoming(sid, dir, t, 5 if dir == session.direction else 3)
+	for dir: int in [Train.Dir.DOWN, Train.Dir.UP]:
+		if net.next_stations(sid, dir).is_empty():
+			continue
+		out.append("[b]%s[/b]" % net.direction_label(sid, dir))
+		var list := session.scheduler.upcoming(sid, dir, t, 5)
 		if list.is_empty():
 			out.append("  [color=%s]예정된 열차가 없습니다[/color]" % DIM)
 		for info in list:
 			var tr: Train = info["train"]
 			var i := tr.index_of(sid)
-			out.append(_row(tr.display_name(), tr.arr0(i), tr.arr(i)))
-		out.append("")
+			var kind := tr.service.kind_label()
+			var kind_tag := "" if kind.is_empty() else "[color=%s]%s[/color] " % [PURPLE, kind]
+			var mine := " [color=%s]◀ 탑승 중[/color]" % RED if tr == session.train else ""
+			out.append("%s %s(%s > %s) %s%s" % [GameClock.format_hhmm(tr.arr0(i)), kind_tag,
+					net.station_name(tr.station_at(0)), tr.dest_label, _status(tr, i), mine])
 	return "\n".join(out)
 
 
-func _row(name: String, planned: float, expected: float) -> String:
-	var d := expected - planned
-	var tail := "[color=%s]정시[/color]" % GREEN
+func _status(tr: Train, i: int) -> String:
+	var t := session.clock.time_sec
+	var held := tr.held_text(t)
+	var d := tr.arr(i) - tr.arr0(i)
+	if not held.is_empty():
+		return "[color=%s]%s +%d[/color]" % [RED, held, maxi(1, int(round(d / 60.0)))]
 	if d >= 60.0:
-		tail = "[color=%s]%s +%d[/color]" % [RED, GameClock.format_hhmm(expected), int(round(d / 60.0))]
-	return "%s  %s %s" % [name, GameClock.format_hhmm(planned), tail]
+		return "[color=%s]%s +%d[/color]" % [RED, GameClock.format_hhmm(tr.arr(i)), int(round(d / 60.0))]
+	return "[color=%s]정시[/color]" % GREEN
+
+
+func _map_text(sp: ServicePattern) -> String:
+	if sp == null:
+		return ""
+	var net := session.network
+	var stops := net.service_stops(sp)
+	var names := PackedStringArray()
+	for sid in stops:
+		var n := net.station_name(sid)
+		if sid == session.destination_id:
+			n = "[color=%s]%s[/color]" % [GREEN, n]
+		elif sid == session.station_id:
+			n = "[color=%s]%s[/color]" % ["#b07800", n]
+		names.append(n)
+	var passed := sp.route.size() - stops.size()
+	var head := "[b]정차역 %d곳[/b]" % stops.size()
+	if passed > 0:
+		head += " [color=%s](통과 %d곳)[/color]" % [DIM, passed]
+	var legend := "[color=%s]■[/color]완행 [color=%s]■[/color]급행 [color=%s]■[/color]지연 [color=%s]■[/color]나 [color=%s]▲[/color]목적지" % ["#e09400", PURPLE, RED, "#e0a800", GREEN]
+	return "%s\n%s\n%s" % [head, " · ".join(names), legend]
+
+
+func _service_name(sp: ServicePattern) -> String:
+	if sp == null:
+		return ""
+	var net := session.network
+	var a := net.station_name(sp.route[0])
+	var b := net.station_name(sp.route[sp.route.size() - 1])
+	var kind := sp.kind_label()
+	if kind.is_empty():
+		kind = "셔틀" if sp.kind == ServicePattern.Kind.SHUTTLE else "완행"
+	return "%s  %s ↔ %s" % [kind, a, b]
 
 
 func _log_text() -> String:
@@ -201,6 +296,36 @@ func _log_text() -> String:
 
 
 # ── 도우미 ─────────────────────────────────────────────────
+
+func _default_station() -> String:
+	if session.train != null:
+		var tr := session.train
+		var j := tr.next_stop_index(tr.status_at(session.clock.time_sec)["index"])
+		if j >= 0:
+			return tr.station_at(j)
+	return session.station_id
+
+
+## 노선도 순서(왼쪽 위부터)로 역 정렬
+func _station_order() -> Array:
+	var net := session.network
+	var ids: Array = net.stations.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		var pa: Vector2i = net.map_pos.get(a, Vector2i.ZERO)
+		var pb: Vector2i = net.map_pos.get(b, Vector2i.ZERO)
+		return pa.y < pb.y or (pa.y == pb.y and pa.x < pb.x))
+	return ids
+
+
+func _nav_button(text: String, delta: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", SMALL_FONT)
+	b.add_theme_font_size_override("font_size", 10)
+	b.pressed.connect(cycle.bind(delta))
+	return b
+
 
 func _small_label(text: String, color: Color) -> Label:
 	var l := Label.new()

@@ -10,6 +10,7 @@ signal event_started(event: Dictionary)         ## 빌런/돌발 이벤트 시�
 signal event_finished(result_text: String)
 signal mission_finished(success: bool, reason: String)
 signal incident_started(info: Dictionary)       ## 운행 장애 발생 (휴대전화 지연 안내)
+signal phone_alert(text: String)                ## 휴대전화 푸시 알림 (묶인 열차 등)
 
 enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED }
 
@@ -54,6 +55,8 @@ var _announced_door: Dictionary = {}      ## "열차id:역인덱스" -> true
 var _blocked_trains: Dictionary = {}      ## 못 타는 열차 id -> true
 var _platform_wait: float = 0.0
 var _incident_wait: float = 0.0
+var _held_check_wait: float = 0.0
+var _held_notified: Dictionary = {}   ## "열차id:역" -> true
 var _pending_depot: bool = false
 
 
@@ -122,6 +125,10 @@ func advance_game_time(game_sec: float) -> void:
 	_check_door_close()
 	_tick_platform_events(game_sec)
 	_tick_incidents(game_sec)
+	_held_check_wait += game_sec
+	if _held_check_wait >= 3.0:
+		_held_check_wait = 0.0
+		_check_held_trains()
 	if clock.time_sec >= deadline_sec:
 		_finish(false, "제한시간 초과! 지각입니다.")
 
@@ -398,7 +405,7 @@ func trigger_incident(cause: Dictionary, delay_sec: float, at_station: String = 
 		dir = Train.Dir.DOWN if network.next_stations(sid, Train.Dir.DOWN).has(path[k + 1]) else Train.Dir.UP
 	var dirs: Array = [Train.Dir.DOWN, Train.Dir.UP] if cause.get("both_directions", false) else [dir]
 	var dir_text := "상·하행" if dirs.size() == 2 else ("하행" if dir == Train.Dir.DOWN else "상행")
-	scheduler.block_station(sid, dirs, t, t + delay_sec)
+	scheduler.block_station(sid, dirs, t, t + delay_sec, str(cause.get("name", "운행 장애")))
 	var cancelled := 0
 	if float(cause.get("cancel_ratio", 0.0)) > 0.0:
 		cancelled = scheduler.cancel_trains(-1, t, float(cause["cancel_ratio"]))
@@ -415,6 +422,35 @@ func trigger_incident(cause: Dictionary, delay_sec: float, at_station: String = 
 	incident_started.emit(info)
 	state_changed.emit()
 	return info
+
+
+## 내가 탄 열차, 또는 내 역으로 오는 같은 방향 열차가 장애·간격 조정으로 역에 묶이면 휴대전화로 알린다.
+func _check_held_trains() -> void:
+	var t := clock.time_sec
+	var dir := train.direction if train != null else direction
+	for tr in scheduler.trains:
+		var mine := tr == train
+		if not mine:
+			if tr.direction != dir:
+				continue
+			var k := tr.index_of(station_id)
+			if k < 0 or tr.arr(k) < t or not tr.stops_at_index(k):
+				continue
+		var why := tr.held_text(t)
+		if why.is_empty():
+			continue
+		var i: int = tr.status_at(t)["index"]
+		var key := "%d:%d" % [tr.id, i]
+		if _held_notified.has(key):
+			continue
+		_held_notified[key] = true
+		var where := network.station_call(tr.station_at(i))
+		var wait_min := maxi(1, int(round((tr.dep(i) - t) / 60.0)))
+		if mine:
+			phone_alert.emit("타고 있는 열차가 %s에서 %s 때문에 정차 중 (약 %d분)" % [where, why, wait_min])
+		else:
+			var eta_min := maxi(1, int(round((tr.arr(tr.index_of(station_id)) - t) / 60.0)))
+			phone_alert.emit("%s 열차가 %s에서 %s 때문에 정차 중 · %s 도착 약 %d분 후" % [tr.display_name(), where, why, network.station_name(station_id), eta_min])
 
 
 func _check_door_close() -> void:

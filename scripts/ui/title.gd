@@ -30,24 +30,15 @@ func _ready() -> void:
 		db.button_group = group
 		db.custom_minimum_size = Vector2(70, 0)
 		db.button_pressed = id == Game.difficulty
-		db.pressed.connect(func() -> void: Game.difficulty = id)
+		db.pressed.connect(func() -> void:
+			Game.difficulty = id
+			_rebuild_missions())
 		diff_row.add_child(db)
 		_difficulty_buttons[id] = db
 	missions_box.get_parent().add_child(diff_row)
 	missions_box.get_parent().move_child(diff_row, missions_box.get_index())
 
-	for i in Game.missions.size():
-		var m: Dictionary = Game.missions[i]
-		var b := Button.new()
-		b.text = "%s   %s → %s" % [
-			m.get("title", ""),
-			Game.network.station_name(m.get("start", "")),
-			Game.network.station_name(m.get("destination", "")),
-		]
-		b.tooltip_text = m.get("description", "")
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.pressed.connect(_start.bind(i))
-		missions_box.add_child(b)
+	_rebuild_missions()
 	quit_button.pressed.connect(func() -> void: get_tree().quit())
 
 	version_label.text = "v" + Updater.current_version
@@ -62,8 +53,45 @@ func _ready() -> void:
 		Updater.check_for_updates()
 
 
+## 쉬움·보통: 실제 1호선 미션 (급행 정차역은 매번 무작위)
+## 어려움: 지어낸 역 이름의 가상 노선, 출발역·목적지 무작위
+func _rebuild_missions() -> void:
+	for c in missions_box.get_children():
+		missions_box.remove_child(c)
+		c.queue_free()
+	if Game.difficulty == "hard":
+		var b := Button.new()
+		b.text = "가상 노선 도전   (처음 보는 노선 · 무작위 출발/도착)"
+		b.tooltip_text = "역 이름도, 노선 모양도 매번 새로 만들어진다. 휴대전화 노선도로 길을 찾자."
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.pressed.connect(_start_random)
+		missions_box.add_child(b)
+		var hint := Label.new()
+		hint.text = "급행 정차역은 매번 바뀝니다. 휴대전화(Tab) 노선도에서 확인하세요."
+		hint.add_theme_color_override("font_color", Color(0.65, 0.72, 0.8))
+		missions_box.add_child(hint)
+		return
+	for i in Game.missions.size():
+		var m: Dictionary = Game.missions[i]
+		var b := Button.new()
+		b.text = "%s   %s → %s" % [
+			m.get("title", ""),
+			Game.network.station_name(m.get("start", "")),
+			Game.network.station_name(m.get("destination", "")),
+		]
+		b.tooltip_text = m.get("description", "")
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.pressed.connect(_start.bind(i))
+		missions_box.add_child(b)
+
+
 func _start(index: int) -> void:
 	Game.start_mission(index)
+	get_tree().change_scene_to_file(MAIN_SCENE)
+
+
+func _start_random() -> void:
+	Game.start_random_mission()
 	get_tree().change_scene_to_file(MAIN_SCENE)
 
 

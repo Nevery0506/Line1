@@ -74,6 +74,35 @@ func hold_reason(i: int) -> String:
 	return stops[i]["hold"]
 
 
+## 시각 t에 장애나 간격 조정으로 역에 묶여 있으면 그 사유("incident"/"gap"), 아니면 "".
+## (평소 정차 시간보다 HELD_EXTRA_SEC 이상 더 서 있는 경우만)
+const HELD_EXTRA_SEC := 45.0
+
+func held_at(t: float) -> String:
+	var st := status_at(t)
+	if st["phase"] != Phase.DWELLING:
+		return ""
+	var i: int = st["index"]
+	var reason := hold_reason(i)
+	if reason != "incident" and reason != "gap":
+		return ""
+	if dep(i) - arr(i) < dwell_sec + HELD_EXTRA_SEC:
+		return ""
+	return reason
+
+
+## 묶인 사유를 사람이 읽는 말로: "장애인 이동권 시위", "열차 간격 조정" 등
+func held_text(t: float) -> String:
+	var reason := held_at(t)
+	if reason == "gap":
+		return "열차 간격 조정"
+	if reason == "incident":
+		var i: int = status_at(t)["index"]
+		var cause := str(stops[i].get("hold_cause", ""))
+		return cause if not cause.is_empty() else "운행 장애"
+	return ""
+
+
 func stops_at_index(i: int) -> bool:
 	return stops[i]["stop"]
 

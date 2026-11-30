@@ -77,6 +77,9 @@ func leave_some(door_xs: PackedFloat32Array, ratio: float) -> void:
 		if p.is_player or p.state == Person.State.BOARD or p.state == Person.State.LEAVE:
 			continue
 		if rng.randf() < ratio:
+			if p.state == Person.State.SIT:
+				# 앉아 있던 사람이 일어나면 서 있는 줄로 옮긴다 (안 그러면 좌석 높이에 떠 보인다)
+				p.lane = rng.randi_range(0, lanes - 1)
 			p.target_x = _nearest(door_xs, p.x)
 			p.state = Person.State.BOARD   # 문에 닿으면 사라진다
 

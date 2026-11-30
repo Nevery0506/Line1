@@ -4,7 +4,7 @@ extends Control
 ##   열차 위치 정보(진행 방향 구간, 탑승 중에만)
 ##   장면(승강장/차내) + 하단 LED 안내방송 + 좌상단 알림
 ##   LED 콘솔: 전광판 또는 다음 정차역 │ 행동 버튼(단축키)
-## 조작: E/R 탑승·하차, Q 건너편, Space 배속, Tab 휴대전화(1~3 탭), 1~9 이벤트 선택
+## 조작: E/R 탑승·하차, Q 건너편, Space 배속, Tab 휴대전화(1~4 탭, ←/→ 역·노선), 1~9 이벤트 선택
 
 const TITLE_SCENE := "res://scenes/title.tscn"
 const TOAST_SEC := 3.0
@@ -40,6 +40,7 @@ var phone: Phone
 var _toast_left := 0.0
 var _keys: Dictionary = {}          ## Key -> Callable (현재 행동 버튼의 단축키)
 var _alight_button: Button
+var _phone_button: Button
 var _fast_button: Button
 
 
@@ -68,6 +69,7 @@ func _ready() -> void:
 
 	session.announcement.connect(_on_announcement)
 	session.notice.connect(_add_log)
+	session.phone_alert.connect(_on_phone_alert)
 	# 버튼 콜백 도중에 그 버튼을 지우지 않도록 지연 호출
 	session.state_changed.connect(_rebuild_actions, CONNECT_DEFERRED)
 	session.event_started.connect(_on_event_started)
@@ -102,6 +104,8 @@ func _process(delta: float) -> void:
 		_alight_button.disabled = not session.can_alight()
 	if _fast_button != null:
 		_fast_button.set_pressed_no_signal(session.clock.fast)
+	if _phone_button != null:
+		_phone_button.text = "[Tab] 휴대전화" if phone.unread == 0 else "[Tab] 휴대전화 (%d)" % phone.unread
 
 	if _toast_left > 0.0:
 		_toast_left -= delta
@@ -119,8 +123,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif session.has_active_event():
 		if key >= KEY_1 and key <= KEY_9:
 			session.choose_option(key - KEY_1)
-	elif phone.visible and key >= KEY_1 and key <= KEY_3:
+	elif phone.visible and key >= KEY_1 and key <= KEY_4:
 		phone.set_tab(key - KEY_1)
+	elif phone.visible and (key == KEY_LEFT or key == KEY_RIGHT):
+		phone.cycle(-1 if key == KEY_LEFT else 1)
 	elif _keys.has(key) and not session.is_finished():
 		(_keys[key] as Callable).call()
 	else:
@@ -137,6 +143,7 @@ func _rebuild_actions() -> void:
 	_keys.clear()
 	_alight_button = null
 	_fast_button = null
+	_phone_button = null
 	if session.is_finished():
 		return
 
@@ -157,7 +164,7 @@ func _rebuild_actions() -> void:
 
 	_fast_button = _add_action(KEY_SPACE, "배속", func() -> void: session.clock.fast = not session.clock.fast)
 	_fast_button.toggle_mode = true
-	_add_action(KEY_TAB, "휴대전화", _toggle_phone)
+	_phone_button = _add_action(KEY_TAB, "휴대전화", _toggle_phone)
 
 
 func _add_action(key: Key, text: String, action: Callable) -> Button:
@@ -210,11 +217,21 @@ func _on_announcement(text: String) -> void:
 func _toggle_phone() -> void:
 	phone.visible = not phone.visible
 	if phone.visible:
-		phone.refresh()
+		phone.on_open()
+
+
+## 휴대전화 푸시 알림: 알림 탭에 쌓이고, 잠깐 토스트로도 보여 준다
+func _on_phone_alert(text: String) -> void:
+	phone.add_log("%s  %s" % [GameClock.format_hhmm(session.clock.time_sec), text], true)
+	_show_toast("[휴대전화] " + text)
 
 
 func _add_log(text: String) -> void:
 	phone.add_log("%s  %s" % [GameClock.format_hhmm(session.clock.time_sec), text])
+	_show_toast(text)
+
+
+func _show_toast(text: String) -> void:
 	toast_label.text = text
 	toast.reset_size()
 	toast.modulate.a = 1.0

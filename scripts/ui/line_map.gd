@@ -20,7 +20,8 @@ const DOT := Color("dfe6f0")
 const LABEL := Color("c3cdd9")
 const LABEL_DIM := Color("5f6b7a")
 const LOCAL_TRAIN := Color("ffb000")
-const EXPRESS_TRAIN := Color("ff3b30")
+const EXPRESS_TRAIN := Color("c77dff")   ## 급행: 보라
+const HELD_TRAIN := Color("ff2a2a")      ## 장애·간격 조정으로 역에 묶인 열차: 빨강 깜빡임
 const ME := Color("f2c230")
 const GOAL := Color("3dff6e")
 
@@ -190,6 +191,8 @@ func _draw() -> void:
 		var x: float = it["x"]
 		var is_me := tr == mine
 		var c := EXPRESS_TRAIN if tr.is_express() else LOCAL_TRAIN
+		if not tr.held_at(t).is_empty():
+			c = HELD_TRAIN if on else Color("5a0000")
 		if is_me:
 			c = ME if on else Color.WHITE
 		var lane := EXPRESS_LANE if tr.is_express() else 0.0

@@ -19,9 +19,14 @@ var map_links: Array[PackedStringArray] = []  ## 노선도에 그릴 인접 역 
 
 
 static func load_from_files(stations_path: String, services_path: String) -> RailNetwork:
+	return from_data(JsonUtil.read(stations_path), JsonUtil.read(services_path))
+
+
+## stations.json / services.json과 같은 형식의 데이터로 만든다 (가상 노선 생성기에서 사용)
+static func from_data(stations_data: Variant, services_data: Variant) -> RailNetwork:
 	var net := RailNetwork.new()
-	net.load_stations(JsonUtil.read(stations_path))
-	net.load_services(JsonUtil.read(services_path))
+	net.load_stations(stations_data)
+	net.load_services(services_data)
 	return net
 
 
@@ -231,6 +236,32 @@ func _parse_service(d: Dictionary) -> ServicePattern:
 	sp.down_offset_sec = float(d.get("down_offset_min", 0)) * 60.0
 	sp.up_offset_sec = float(d.get("up_offset_min", 0)) * 60.0
 	return sp
+
+
+## 급행 정차역을 무작위로 다시 정한다 (플레이할 때마다 달라짐).
+## 시·종착역과 분기역은 항상 서고, 환승역은 서는 편이 많다.
+func randomize_express_stops(rng: RandomNumberGenerator, base_chance: float = 0.4, transfer_chance: float = 0.65) -> void:
+	for sp in services:
+		if not sp.is_express():
+			continue
+		var stops := {}
+		for k in sp.route.size():
+			var sid := sp.route[k]
+			var degree := next_stations(sid, Train.Dir.DOWN).size() + next_stations(sid, Train.Dir.UP).size()
+			if k == 0 or k == sp.route.size() - 1 or degree != 2:
+				stops[sid] = true
+			elif rng.randf() < (transfer_chance if not transfers(sid).is_empty() else base_chance):
+				stops[sid] = true
+		sp.stop_set = stops
+
+
+## 이 열차 계통이 서는 역들 (경로 순서)
+func service_stops(sp: ServicePattern) -> PackedStringArray:
+	var out := PackedStringArray()
+	for sid in sp.route:
+		if sp.stops_at(sid):
+			out.append(sid)
+	return out
 
 
 func find_service(service_id: String) -> ServicePattern:

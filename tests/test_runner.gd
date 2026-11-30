@@ -25,6 +25,10 @@ func _initialize() -> void:
 	_test_terminus()
 	_test_incidents()
 	_test_difficulty_limits()
+	_test_held_alerts()
+	_test_random_express()
+	_test_generated_network()
+	_test_crowd_lanes()
 	_test_scenes_load()
 	print("")
 	if _failures == 0:
@@ -573,7 +577,11 @@ func _test_incidents() -> void:
 	phone.set_tab(Phone.Tab.DELAY)
 	check(phone._body.text.contains("장애인 이동권 시위") and phone._body.text.contains("구로"), "휴대전화 지연 탭에 표시")
 	phone.set_tab(Phone.Tab.TIMETABLE)
-	check(phone._body.text.contains("영등포") and phone._body.text.length() > 40, "휴대전화 시간표 탭에 표시")
+	check(phone._nav_label.text.contains("영등포") and phone._body.text.contains("(서울역 > "), "휴대전화 시간표: 지금 역, 열차마다 (시발역 > 종착역): %s" % phone._body.text.split("\n")[1])
+	phone.cycle(1)
+	check(not phone._nav_label.text.contains("영등포"), "←/→로 다른 역 시간표: %s" % phone._nav_label.text)
+	phone.set_tab(Phone.Tab.MAP)
+	check(phone._body.text.contains("정차역") and phone._nav_label.text.contains("급행"), "노선도 탭: %s / %s" % [phone._nav_label.text, phone._body.text.split("\n")[0]])
 	phone.free()
 	for c in d.causes:
 		if c["id"] == "strike":
@@ -597,6 +605,103 @@ func _test_difficulty_limits() -> void:
 		check(float(s.best_plan["arrival"]) < s.deadline_sec, "[%s] 가장 빠른 길 %.1f분 < 제한 %d분" % [GameSession.DIFFICULTY_NAMES[diff], best_min, s.time_limit_min])
 		s.dispose()
 	check(limits["easy"] > limits["normal"] and limits["normal"] > limits["hard"], "쉬움 %d분 > 보통 %d분 > 어려움 %d분" % [limits["easy"], limits["normal"], limits["hard"]])
+
+
+func _test_held_alerts() -> void:
+	print("[묶인 열차 알림]")
+	var m: Dictionary = { "start": "bupyeong", "start_direction": "down", "destination": "juan", "start_time": "08:00", "time_limit_min": 40 }
+	var s := GameSession.new()
+	s.setup(_net, VillainDirector.new(), m, 3)
+	var alerts: Array[String] = []
+	s.phone_alert.connect(func(text: String) -> void: alerts.append(text))
+	var cause := { "id": "breakdown", "name": "열차 고장", "text": "", "delay_min": [5, 20] }
+	s.trigger_incident(cause, 12 * 60.0, "songnae")
+	var held: Train = null
+	for k in 600:
+		s.advance_game_time(1.0)
+		for tr in s.scheduler.trains:
+			if tr.held_at(s.clock.time_sec) != "" and tr.station_at(tr.status_at(s.clock.time_sec)["index"]) == "songnae":
+				held = tr
+		if not alerts.is_empty():
+			break
+	check(held != null and held.held_text(s.clock.time_sec) == "열차 고장", "송내역에 묶인 열차의 사유: %s" % (held.held_text(s.clock.time_sec) if held else "-"))
+	check(not alerts.is_empty() and alerts[0].contains("열차 고장") and alerts[0].contains("송내"), "휴대전화 알림: %s" % (alerts[0] if not alerts.is_empty() else "-"))
+	var n := alerts.size()
+	for k in 30:
+		s.advance_game_time(1.0)
+	check(alerts.size() == n or not alerts[n - 1] == alerts[alerts.size() - 1], "같은 열차·역은 한 번만 알린다")
+	s.dispose()
+
+
+func _test_random_express() -> void:
+	print("[급행 정차역 무작위]")
+	var sets := {}
+	for seed_value in [1, 2, 3, 4]:
+		var net := RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json")
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		net.randomize_express_stops(rng)
+		var sp := net.find_service("E_DONGINCHEON")
+		sets[",".join(net.service_stops(sp))] = true
+		check(sp.stops_at("yongsan") and sp.stops_at("dongincheon") and sp.stops_at("guro"), "시·종착역과 분기역(구로)은 항상 정차 (seed %d: %d곳)" % [seed_value, net.service_stops(sp).size()])
+	check(sets.size() >= 3, "판마다 급행 정차역이 달라진다 (%d가지)" % sets.size())
+	check(_net.find_service("E_DONGINCHEON").stops_at("bupyeong") and not _net.find_service("E_DONGINCHEON").stops_at("singil"), "원본 노선 데이터는 그대로")
+
+
+func _test_generated_network() -> void:
+	print("[가상 노선 (어려움)]")
+	var real := {}
+	for sid in _net.stations:
+		real[_net.station_name(sid)] = true
+	for seed_value in [11, 12, 13]:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var data := NetworkGenerator.generate(rng)
+		var net := RailNetwork.from_data(data["stations"], data["services"])
+		net.randomize_express_stops(rng)
+		var ends := 0
+		var junctions := 0
+		var fake := true
+		for sid: String in net.stations:
+			var deg := net.next_stations(sid, Train.Dir.DOWN).size() + net.next_stations(sid, Train.Dir.UP).size()
+			if deg == 1:
+				ends += 1
+			elif deg > 2:
+				junctions += 1
+			if real.has(net.station_name(sid)):
+				fake = false
+		check(net.errors.is_empty() and fake, "seed %d: 오류 없음, 실제 1호선에 없는 역 이름 %d개 (예: %s)" % [seed_value, net.stations.size(), ", ".join(PackedStringArray(net.stations.keys().slice(0, 4)))])
+		check(ends >= 5 and junctions >= 3, "seed %d: 종점 %d곳, 분기역 %d곳 (실제 노선보다 복잡)" % [seed_value, ends, junctions])
+		var m := NetworkGenerator.make_mission(net, rng)
+		var no_villains := VillainDirector.new()
+		var s := GameSession.new()
+		s.setup(net, no_villains, m, seed_value, "hard")
+		var planner := RoutePlanner.new(s.scheduler)
+		var steps := 0
+		while not s.is_finished() and steps < 20000:
+			_autopilot(s, planner)
+			s.advance_game_time(1.0)
+			steps += 1
+		check(s.success, "seed %d: %s → %s (%s 출발, 제한 %d분) 클리어 가능 → %s" % [seed_value, m["start"], m["destination"], m["start_time"], s.time_limit_min, s.finish_reason])
+		s.dispose()
+
+
+func _test_crowd_lanes() -> void:
+	print("[승객 위치]")
+	var c := Crowd.new(5)
+	c.lanes = 2
+	for k in 40:
+		var p := Person.new(k, k * 10.0, 9)
+		p.state = Person.State.SIT
+		c.people.append(p)
+	c.fill(10)
+	for k in 5:
+		c.leave_some(PackedFloat32Array([50.0, 250.0]), 0.5)
+	var floating := 0
+	for p in c.people:
+		if p.state != Person.State.SIT and (p.lane < 0 or p.lane >= c.lanes):
+			floating += 1
+	check(floating == 0, "앉았다 일어난 승객도 서 있는 줄에 선다 (공중에 뜬 승객 %d명)" % floating)
 
 
 func _test_scenes_load() -> void:

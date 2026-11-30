@@ -36,7 +36,7 @@ const EV_ARRIVE := 1   ## 다음 역 도착 시도
 var network: RailNetwork
 var trains: Array[Train] = []
 var rng := RandomNumberGenerator.new()
-var blocks: Array[Dictionary] = []  ## 운행 장애: { station, dirs, from, until }
+var blocks: Array[Dictionary] = []  ## 운행 장애: { station, dirs, from, until, cause }
 var _next_id: int = 1
 
 var _heap: Array = []
@@ -149,6 +149,7 @@ func simulate() -> void:
 		tr.sim = { "applied": {}, "wait_for": null, "arr_at": {}, "dep_at": {} }
 		for st in tr.stops:
 			st["hold"] = ""
+			st["hold_cause"] = ""
 	for tr in trains:
 		if tr.is_return_trip:
 			continue  # 들어오는 열차가 종착할 때 출발 준비를 시작한다
@@ -186,6 +187,8 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 	var blocked_until := _blocked_until(sid, tr.direction, t)
 	if blocked_until > t:
 		_mark_hold(tr, i, "incident")
+		if tr.stops_at_index(i):
+			tr.stops[i]["hold_cause"] = _block_cause(sid, tr.direction, t)
 		_push(blocked_until, EV_READY, tr, i)
 		return
 	# 급행에게 순서를 양보 중
@@ -344,6 +347,13 @@ func _blocked_until(station_id: String, direction: int, t: float) -> float:
 	return until
 
 
+func _block_cause(station_id: String, direction: int, t: float) -> String:
+	for b in blocks:
+		if b["station"] == station_id and (b["dirs"] as Array).has(direction) and t >= b["from"] and t < b["until"]:
+			return str(b.get("cause", ""))
+	return ""
+
+
 func _mark_hold(tr: Train, i: int, reason: String) -> void:
 	if tr.stops_at_index(i) and (tr.hold_reason(i).is_empty() or reason != "gap"):
 		tr.stops[i]["hold"] = reason
@@ -414,8 +424,8 @@ static func _less(a: Array, b: Array) -> bool:
 
 ## station_id에서 운행 장애: [t, until] 동안 그 역에서 directions 방향 열차가 출발하지 못한다.
 ## 뒤따르는 열차는 운행 규칙에 따라 앞 역들에서 줄줄이 기다리고, 30분 이상 늦어지면 행선지를 바꾼다.
-func block_station(station_id: String, directions: Array, t: float, until: float) -> void:
-	blocks.append({ "station": station_id, "dirs": directions.duplicate(), "from": t, "until": until })
+func block_station(station_id: String, directions: Array, t: float, until: float, cause: String = "운행 장애") -> void:
+	blocks.append({ "station": station_id, "dirs": directions.duplicate(), "from": t, "until": until, "cause": cause })
 	simulate()
 	_settle_short_turns(t)
 
