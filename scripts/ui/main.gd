@@ -164,7 +164,7 @@ func _add_action(key: Key, text: String, action: Callable) -> Button:
 	return b
 
 
-## 차내 LED: 이번 역 / 다음 정차역들 / 목적지 안내
+## 차내 LED: 이번 역 / 다음 정차역들 / 종착역
 func _update_next_stops() -> void:
 	var tr := session.train
 	var net := session.network
@@ -184,21 +184,8 @@ func _update_next_stops() -> void:
 		i = tr.next_stop_index(i + 1)
 	next_list.text = " → ".join(parts)
 
-	var di := tr.index_of(session.destination_id)
-	var dest := net.station_name(session.destination_id)
-	if di >= 0 and tr.stops_at_index(di) and di >= idx:
-		var count := 0
-		for k in range(idx, di + 1):
-			if tr.stops_at_index(k):
-				count += 1
-		next_hint.text = "%s까지 %d정거장 · 약 %d분" % [dest, count, int(ceil((tr.arr(di) - t) / 60.0))]
-		next_hint.add_theme_color_override("font_color", Color(0.54, 0.58, 0.64))
-	elif di >= 0 and not tr.stops_at_index(di):
-		next_hint.text = "이 열차는 %s에 서지 않습니다!" % dest
-		next_hint.add_theme_color_override("font_color", LedStyle.RED)
-	else:
-		next_hint.text = "이 열차는 %s에 가지 않습니다" % dest
-		next_hint.add_theme_color_override("font_color", LedStyle.RED)
+	# 목적지에 가는지/서는지는 알려주지 않는다 (플레이어가 행선지와 정차역을 보고 판단)
+	next_hint.text = "이 열차의 종착역은 %s입니다" % net.station_name(tr.station_at(tr.last_index()))
 
 
 # ── 신호 처리 ──────────────────────────────────────────────
