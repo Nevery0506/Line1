@@ -1,0 +1,5 @@
+# 줄바꿈 통일 (Godot 권장)
+* text=auto eol=lf
+*.ttf binary
+*.png binary
+*.aseprite binary

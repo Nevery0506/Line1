@@ -1,0 +1,73 @@
+{
+  "_comment": "운행계통. route는 하행 방향 경유지(waypoint) 목록이며 사이 역은 자동으로 채워진다. stops는 \"all\" 또는 정차역 id 배열. 상행 열차는 같은 경로를 거꾸로 달린다. 시간·간격·정차역은 게임용 근사치이므로 실제 시간표로 검증해서 고쳐 쓸 것.",
+  "services": [
+    {
+      "id": "L_INCHEON",
+      "kind": "local",
+      "route": ["seoul", "guro", "incheon"],
+      "stops": "all",
+      "down_labels": ["인천"],
+      "up_labels": ["청량리", "광운대", "의정부", "소요산"],
+      "first": "05:30", "last": "23:30",
+      "headway_min": 10, "down_offset_min": 0, "up_offset_min": 4,
+      "dwell_sec": 30
+    },
+    {
+      "id": "L_GYEONGBU",
+      "kind": "local",
+      "route": ["seoul", "guro", "suwon"],
+      "stops": "all",
+      "down_labels": ["천안", "병점", "신창", "서동탄"],
+      "up_labels": ["청량리", "광운대", "동두천", "의정부"],
+      "first": "05:35", "last": "23:35",
+      "headway_min": 10, "down_offset_min": 5, "up_offset_min": 8,
+      "dwell_sec": 30
+    },
+    {
+      "id": "L_GURO",
+      "kind": "local",
+      "route": ["seoul", "guro"],
+      "stops": "all",
+      "down_labels": ["구로"],
+      "up_labels": ["광운대"],
+      "first": "06:02", "last": "22:02",
+      "headway_min": 30, "down_offset_min": 0, "up_offset_min": 15,
+      "dwell_sec": 30
+    },
+    {
+      "id": "E_DONGINCHEON",
+      "kind": "express",
+      "route": ["yongsan", "guro", "dongincheon"],
+      "stops": ["yongsan", "noryangjin", "yeongdeungpo", "sindorim", "guro", "gaebong", "yeokgok", "sosa", "bucheon", "songnae", "bupyeong", "dongam", "juan", "jemulpo", "dongincheon"],
+      "down_labels": ["동인천"],
+      "up_labels": ["용산"],
+      "first": "05:45", "last": "23:00",
+      "headway_min": 15, "down_offset_min": 7, "up_offset_min": 2,
+      "dwell_sec": 30,
+      "run_factor": 0.85
+    },
+    {
+      "id": "E_CHEONAN",
+      "kind": "express",
+      "route": ["seoul", "guro", "suwon"],
+      "stops": ["seoul", "yongsan", "noryangjin", "yeongdeungpo", "geumcheon", "anyang", "geumjeong", "gunpo", "uiwang", "skku", "suwon"],
+      "down_labels": ["천안", "신창"],
+      "up_labels": ["서울역", "용산"],
+      "first": "05:50", "last": "22:50",
+      "headway_min": 30, "down_offset_min": 12, "up_offset_min": 20,
+      "dwell_sec": 30,
+      "run_factor": 0.85
+    },
+    {
+      "id": "S_GWANGMYEONG",
+      "kind": "shuttle",
+      "route": ["yeongdeungpo", "guro", "geumcheon", "gwangmyeong"],
+      "stops": "all",
+      "down_labels": ["광명"],
+      "up_labels": ["영등포"],
+      "first": "06:10", "last": "22:10",
+      "headway_min": 40, "down_offset_min": 0, "up_offset_min": 20,
+      "dwell_sec": 30
+    }
+  ]
+}

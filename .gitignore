@@ -1,0 +1,15 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+
+# 빌드 결과물
+/build/
+/export/
+*.exe
+*.pck
+*.x86_64
+
+# OS
+.DS_Store
+Thumbs.db

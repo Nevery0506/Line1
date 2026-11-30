@@ -1,0 +1,82 @@
+{
+  "_comment": "역 목록과 구간(chain). chain의 stations는 반드시 '하행' 순서(서울에서 멀어지는 방향)로 적는다. run_sec[i]는 stations[i] → stations[i+1] 표준 주행시간(초, 완행 기준 근사치).",
+  "stations": [
+    { "id": "seoul",        "name": "서울역",          "name_en": "Seoul Station",       "transfer": ["4호선", "경의·중앙선", "공항철도", "GTX-A"] },
+    { "id": "namyeong",     "name": "남영",            "name_en": "Namyeong" },
+    { "id": "yongsan",      "name": "용산",            "name_en": "Yongsan",             "transfer": ["경의·중앙선"] },
+    { "id": "noryangjin",   "name": "노량진",          "name_en": "Noryangjin",          "transfer": ["9호선"] },
+    { "id": "daebang",      "name": "대방",            "name_en": "Daebang",             "transfer": ["신림선"] },
+    { "id": "singil",       "name": "신길",            "name_en": "Singil",              "transfer": ["5호선"] },
+    { "id": "yeongdeungpo", "name": "영등포",          "name_en": "Yeongdeungpo" },
+    { "id": "sindorim",     "name": "신도림",          "name_en": "Sindorim",            "transfer": ["2호선"] },
+    { "id": "guro",         "name": "구로",            "name_en": "Guro" },
+
+    { "id": "guil",         "name": "구일",            "name_en": "Guil" },
+    { "id": "gaebong",      "name": "개봉",            "name_en": "Gaebong" },
+    { "id": "oryu_dong",    "name": "오류동",          "name_en": "Oryu-dong" },
+    { "id": "onsu",         "name": "온수",            "name_en": "Onsu",                "transfer": ["7호선"] },
+    { "id": "yeokgok",      "name": "역곡",            "name_en": "Yeokgok" },
+    { "id": "sosa",         "name": "소사",            "name_en": "Sosa",                "transfer": ["서해선"] },
+    { "id": "bucheon",      "name": "부천",            "name_en": "Bucheon" },
+    { "id": "jung_dong",    "name": "중동",            "name_en": "Jung-dong" },
+    { "id": "songnae",      "name": "송내",            "name_en": "Songnae" },
+    { "id": "bugae",        "name": "부개",            "name_en": "Bugae" },
+    { "id": "bupyeong",     "name": "부평",            "name_en": "Bupyeong",            "transfer": ["인천1호선"] },
+    { "id": "baegun",       "name": "백운",            "name_en": "Baegun" },
+    { "id": "dongam",       "name": "동암",            "name_en": "Dongam" },
+    { "id": "ganseok",      "name": "간석",            "name_en": "Ganseok" },
+    { "id": "juan",         "name": "주안",            "name_en": "Juan",                "transfer": ["인천2호선"] },
+    { "id": "dohwa",        "name": "도화",            "name_en": "Dohwa" },
+    { "id": "jemulpo",      "name": "제물포",          "name_en": "Jemulpo" },
+    { "id": "dowon",        "name": "도원",            "name_en": "Dowon" },
+    { "id": "dongincheon",  "name": "동인천",          "name_en": "Dongincheon" },
+    { "id": "incheon",      "name": "인천",            "name_en": "Incheon",             "transfer": ["수인·분당선"] },
+
+    { "id": "gasan",        "name": "가산디지털단지",  "name_en": "Gasan Digital Complex", "transfer": ["7호선"] },
+    { "id": "doksan",       "name": "독산",            "name_en": "Doksan" },
+    { "id": "geumcheon",    "name": "금천구청",        "name_en": "Geumcheon-gu Office" },
+    { "id": "seoksu",       "name": "석수",            "name_en": "Seoksu" },
+    { "id": "gwanak",       "name": "관악",            "name_en": "Gwanak" },
+    { "id": "anyang",       "name": "안양",            "name_en": "Anyang" },
+    { "id": "myeonghak",    "name": "명학",            "name_en": "Myeonghak" },
+    { "id": "geumjeong",    "name": "금정",            "name_en": "Geumjeong",           "transfer": ["4호선"] },
+    { "id": "gunpo",        "name": "군포",            "name_en": "Gunpo" },
+    { "id": "dangjeong",    "name": "당정",            "name_en": "Dangjeong" },
+    { "id": "uiwang",       "name": "의왕",            "name_en": "Uiwang" },
+    { "id": "skku",         "name": "성균관대",        "name_en": "Sungkyunkwan Univ." },
+    { "id": "hwaseo",       "name": "화서",            "name_en": "Hwaseo" },
+    { "id": "suwon",        "name": "수원",            "name_en": "Suwon",               "transfer": ["수인·분당선"] },
+
+    { "id": "gwangmyeong",  "name": "광명",            "name_en": "Gwangmyeong" }
+  ],
+  "chains": [
+    {
+      "id": "trunk",
+      "_comment": "서울역~구로 공용 구간",
+      "down_dir": "인천·천안", "up_dir": "서울",
+      "stations": ["seoul", "namyeong", "yongsan", "noryangjin", "daebang", "singil", "yeongdeungpo", "sindorim", "guro"],
+      "run_sec":  [120, 90, 180, 120, 90, 90, 90, 120]
+    },
+    {
+      "id": "gyeongin",
+      "_comment": "경인선 구로~인천",
+      "down_dir": "인천", "up_dir": "서울",
+      "stations": ["guro", "guil", "gaebong", "oryu_dong", "onsu", "yeokgok", "sosa", "bucheon", "jung_dong", "songnae", "bugae", "bupyeong", "baegun", "dongam", "ganseok", "juan", "dohwa", "jemulpo", "dowon", "dongincheon", "incheon"],
+      "run_sec":  [120, 120, 120, 120, 150, 120, 120, 120, 120, 120, 120, 120, 90, 120, 90, 90, 90, 120, 90, 120]
+    },
+    {
+      "id": "gyeongbu",
+      "_comment": "경부선 구로~수원 (실제 노선은 천안·신창까지 이어짐)",
+      "down_dir": "천안", "up_dir": "서울",
+      "stations": ["guro", "gasan", "doksan", "geumcheon", "seoksu", "gwanak", "anyang", "myeonghak", "geumjeong", "gunpo", "dangjeong", "uiwang", "skku", "hwaseo", "suwon"],
+      "run_sec":  [150, 90, 120, 180, 120, 120, 120, 120, 120, 90, 150, 150, 180, 120]
+    },
+    {
+      "id": "gwangmyeong_shuttle",
+      "_comment": "광명셔틀 분기",
+      "down_dir": "광명", "up_dir": "영등포",
+      "stations": ["geumcheon", "gwangmyeong"],
+      "run_sec":  [300]
+    }
+  ]
+}

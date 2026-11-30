@@ -1,0 +1,120 @@
+{
+  "_comment": "차내 이벤트. 열차가 역을 출발할 때 base_chance 확률(출퇴근 시간대에는 rush_multiplier 배)로 하나가 발생한다. 빌런은 '특정 집단'이 아니라 '행동'을 기준으로 만든다. choice 효과: mental(멘탈 증감), block_next_alight(다음 정차역에서 못 내림), train_delay(열차 지연 초), result(결과 문구). chance가 있으면 success/fail 중 하나가 적용된다.",
+  "base_chance": 0.3,
+  "rush_multiplier": 1.5,
+  "rush_hours": [[7, 9], [18, 20]],
+  "events": [
+    {
+      "id": "speakerphone",
+      "name": "스피커폰 빌런",
+      "text": "건너편 승객이 스피커폰으로 영상통화를 시작했다. 상대방 목소리까지 객차에 울려 퍼진다.",
+      "weight": 10,
+      "choices": [
+        { "label": "이어폰을 꽂고 볼륨을 올린다", "mental": -6, "result": "음악 사이로 통화 내용이 새어 들어온다…" },
+        { "label": "옆 칸으로 피신한다", "mental": -2, "result": "조용한 칸을 찾았다. 대신 사람이 더 많다." },
+        { "label": "소리를 줄여 달라고 부탁한다", "chance": 0.5,
+          "success": { "mental": 3, "result": "의외로 순순히 줄여 주었다. 작은 승리!" },
+          "fail": { "mental": -12, "result": "통화가 더 커졌다. 이제 내 얘기까지 하는 것 같다." } }
+      ]
+    },
+    {
+      "id": "manspreading",
+      "name": "영역 확장형 승객",
+      "text": "옆자리 승객의 다리가 역을 지날 때마다 영역을 넓혀 온다.",
+      "weight": 10,
+      "choices": [
+        { "label": "그냥 버틴다", "mental": -5, "result": "몸이 점점 작아지는 기분이다." },
+        { "label": "일어나서 서서 간다", "mental": -3, "result": "다리는 아프지만 마음은 편하다." },
+        { "label": "무릎으로 조용히 국경을 지킨다", "chance": 0.6,
+          "success": { "mental": 2, "result": "국경선 사수 성공." },
+          "fail": { "mental": -8, "result": "상대는 더 강했다…" } }
+      ]
+    },
+    {
+      "id": "door_wall",
+      "name": "출입문 철벽",
+      "text": "출입문 바로 앞에 선 승객이 이어폰을 낀 채 미동도 하지 않는다.",
+      "weight": 10,
+      "choices": [
+        { "label": "미리 \"내릴게요!\"라고 말해 둔다", "mental": -2, "result": "살짝 비켜 주었다. 다음 역에서 내릴 수 있을 것 같다." },
+        { "label": "다음 역에서 어떻게든 되겠지", "chance": 0.5,
+          "success": { "mental": 0, "result": "운 좋게 길이 열렸다." },
+          "fail": { "mental": -4, "block_next_alight": true, "result": "다음 정차역에서는 도저히 빠져나갈 수 없을 것 같다…" } }
+      ]
+    },
+    {
+      "id": "bag_seat",
+      "name": "가방이 앉은 자리",
+      "text": "빈자리라고 생각했는데, 가방이 앉아 있다. 주인은 스마트폰에 몰두 중이다.",
+      "weight": 10,
+      "choices": [
+        { "label": "포기하고 서서 간다", "mental": -4, "result": "가방은 편안해 보인다." },
+        { "label": "\"여기 자리 있나요?\" 물어본다", "chance": 0.5,
+          "success": { "mental": 6, "result": "가방이 치워졌다. 앉았다!" },
+          "fail": { "mental": -6, "result": "\"사람 와요.\" 종점까지 아무도 오지 않았다." } }
+      ]
+    },
+    {
+      "id": "drunk",
+      "name": "휘청이는 승객",
+      "text": "술 냄새를 풍기는 승객이 휘청이며 다가온다. 지금이 아침인지 밤인지 헷갈린다.",
+      "weight": 8,
+      "choices": [
+        { "label": "슬쩍 자리를 피한다", "mental": -3, "result": "무사히 거리를 벌렸다." },
+        { "label": "눈을 마주치지 않는다", "chance": 0.6,
+          "success": { "mental": -1, "result": "그냥 지나갔다." },
+          "fail": { "mental": -10, "result": "결국 인생 상담이 시작되었다…" } }
+      ]
+    },
+    {
+      "id": "vendor",
+      "name": "객차 판매원",
+      "text": "객차 끝에서 판매원이 우렁찬 목소리로 '만능 충전 케이블'을 소개하기 시작했다.",
+      "weight": 8,
+      "choices": [
+        { "label": "못 들은 척한다", "mental": -3, "result": "케이블의 장점을 다섯 가지나 알게 되었다." },
+        { "label": "하나 산다", "mental": -1, "result": "생각보다 쓸 만하다? 지갑은 가벼워졌다." }
+      ]
+    },
+    {
+      "id": "air_war",
+      "name": "냉난방 전쟁",
+      "text": "누군가는 덥다고, 누군가는 춥다고 한다. 객차 안 공기가 미묘하다.",
+      "weight": 6,
+      "choices": [
+        { "label": "약냉방칸으로 옮긴다", "mental": -2, "result": "조금 낫다." },
+        { "label": "그냥 참는다", "mental": -5, "result": "땀인지 한기인지 모를 무언가가 흐른다." }
+      ]
+    },
+    {
+      "id": "lost_tourist",
+      "name": "길 잃은 여행객",
+      "text": "여행객이 노선도를 가리키며 길을 묻는다. 같은 1호선인데 왜 행선지가 이렇게 많냐고 한다.",
+      "weight": 6,
+      "choices": [
+        { "label": "친절하게 알려 준다", "mental": 6, "result": "\"Thank you!\" 마음이 따뜻해졌다." },
+        { "label": "모른 척한다", "mental": -2, "result": "괜히 마음이 불편하다." }
+      ]
+    },
+    {
+      "id": "signal_hold",
+      "name": "간격 조정",
+      "kind": "incident",
+      "text": "[안내방송] 앞 열차와의 간격 조정을 위해 잠시 정차하겠습니다. 바쁘신 고객 여러분께 양해 말씀 드립니다.",
+      "weight": 6,
+      "choices": [
+        { "label": "…기다린다", "mental": -4, "train_delay": 150, "result": "2분 넘게 멈춰 있었다." }
+      ]
+    },
+    {
+      "id": "door_reopen",
+      "name": "출입문 재개방",
+      "kind": "incident",
+      "text": "[안내방송] 출입문에 가방이 끼어 문을 다시 열겠습니다.",
+      "weight": 6,
+      "choices": [
+        { "label": "한숨을 쉰다", "mental": -2, "train_delay": 45, "result": "열차가 조금 늦어졌다." }
+      ]
+    }
+  ]
+}

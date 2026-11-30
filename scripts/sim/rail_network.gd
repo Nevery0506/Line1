@@ -1,0 +1,219 @@
+class_name RailNetwork
+extends RefCounted
+## 노선망 데이터: 역, 역 사이 주행시간, 방향(하행/상행) 연결, 운행계통.
+## data/stations.json, data/services.json 을 읽어서 만든다.
+
+var stations: Dictionary = {}                 ## id -> { id, name, name_en, transfer }
+var services: Array[ServicePattern] = []
+var errors: PackedStringArray = PackedStringArray()
+
+var _run_sec: Dictionary = {}                 ## "a|b" -> 주행시간(초), 양방향 모두 저장
+var _next: Array[Dictionary] = [{}, {}]       ## [Train.Dir] -> { id -> Array[String] }
+var _dir_names: Array[Dictionary] = [{}, {}]  ## [Train.Dir] -> { id -> Array[String] } 방면 이름
+
+
+static func load_from_files(stations_path: String, services_path: String) -> RailNetwork:
+	var net := RailNetwork.new()
+	net.load_stations(JsonUtil.read(stations_path))
+	net.load_services(JsonUtil.read(services_path))
+	return net
+
+
+# ── 역/구간 ────────────────────────────────────────────────
+
+func load_stations(data: Variant) -> void:
+	if typeof(data) != TYPE_DICTIONARY:
+		errors.append("stations.json 형식이 올바르지 않습니다.")
+		return
+	for s: Dictionary in data.get("stations", []):
+		var sid: String = s.get("id", "")
+		if sid.is_empty() or stations.has(sid):
+			errors.append("역 id가 비었거나 중복입니다: '%s'" % sid)
+			continue
+		stations[sid] = s
+	for chain: Dictionary in data.get("chains", []):
+		_load_chain(chain)
+
+
+func _load_chain(chain: Dictionary) -> void:
+	var cid: String = chain.get("id", "?")
+	var ids: Array = chain.get("stations", [])
+	var runs: Array = chain.get("run_sec", [])
+	if runs.size() != ids.size() - 1:
+		errors.append("chain '%s': run_sec 개수(%d)는 역 개수-1(%d)이어야 합니다." % [cid, runs.size(), ids.size() - 1])
+		return
+	for i in ids.size():
+		var sid: String = ids[i]
+		if not stations.has(sid):
+			errors.append("chain '%s': 알 수 없는 역 '%s'" % [cid, sid])
+			return
+		if i < ids.size() - 1:
+			_append_unique(_dir_names[Train.Dir.DOWN], sid, chain.get("down_dir", ""))
+		if i > 0:
+			_append_unique(_dir_names[Train.Dir.UP], sid, chain.get("up_dir", ""))
+	for i in runs.size():
+		var a: String = ids[i]
+		var b: String = ids[i + 1]
+		var sec := float(runs[i])
+		_run_sec[_key(a, b)] = sec
+		_run_sec[_key(b, a)] = sec
+		_append_unique(_next[Train.Dir.DOWN], a, b)
+		_append_unique(_next[Train.Dir.UP], b, a)
+
+
+static func _key(a: String, b: String) -> String:
+	return a + "|" + b
+
+
+static func _append_unique(map: Dictionary, key: String, value: String) -> void:
+	if value.is_empty():
+		return
+	if not map.has(key):
+		map[key] = []
+	var list: Array = map[key]
+	if not list.has(value):
+		list.append(value)
+
+
+## 인접한 두 역 사이 주행시간(초). 인접하지 않으면 -1.
+func run_time(a: String, b: String) -> float:
+	return _run_sec.get(_key(a, b), -1.0)
+
+
+## 해당 방향으로 바로 다음 역들. 분기역(구로, 금천구청)은 여러 개.
+func next_stations(station_id: String, direction: int) -> Array:
+	return _next[direction].get(station_id, [])
+
+
+func has_station(station_id: String) -> bool:
+	return stations.has(station_id)
+
+
+func station_name(station_id: String) -> String:
+	if not stations.has(station_id):
+		return station_id
+	return stations[station_id].get("name", station_id)
+
+
+func station_name_en(station_id: String) -> String:
+	if not stations.has(station_id):
+		return ""
+	return stations[station_id].get("name_en", "")
+
+
+## 안내방송용 호칭: "구로" → "구로역", "서울역" → "서울역"
+func station_call(station_id: String) -> String:
+	var n := station_name(station_id)
+	return n if n.ends_with("역") else n + "역"
+
+
+func transfers(station_id: String) -> Array:
+	if not stations.has(station_id):
+		return []
+	return stations[station_id].get("transfer", [])
+
+
+## 승강장 방면 표시: "인천·천안 방면"
+func direction_label(station_id: String, direction: int) -> String:
+	var names: Array = _dir_names[direction].get(station_id, [])
+	if names.is_empty():
+		return "종착"
+	return "%s 방면" % "·".join(PackedStringArray(names))
+
+
+## 두 역 사이 경로(양 끝 포함). 방향 무시, 홉 수 기준 최단 경로. 없으면 빈 배열.
+func find_path(from_id: String, to_id: String) -> PackedStringArray:
+	if not stations.has(from_id) or not stations.has(to_id):
+		return PackedStringArray()
+	var prev: Dictionary = { from_id: "" }
+	var queue: Array[String] = [from_id]
+	while not queue.is_empty():
+		var cur: String = queue.pop_front()
+		if cur == to_id:
+			break
+		for dir in [Train.Dir.DOWN, Train.Dir.UP]:
+			for n: String in next_stations(cur, dir):
+				if not prev.has(n):
+					prev[n] = cur
+					queue.append(n)
+	if not prev.has(to_id):
+		return PackedStringArray()
+	var path := PackedStringArray()
+	var node := to_id
+	while not node.is_empty():
+		path.append(node)
+		node = prev[node]
+	path.reverse()
+	return path
+
+
+# ── 운행계통 ───────────────────────────────────────────────
+
+func load_services(data: Variant) -> void:
+	if typeof(data) != TYPE_DICTIONARY:
+		errors.append("services.json 형식이 올바르지 않습니다.")
+		return
+	for d: Dictionary in data.get("services", []):
+		var sp := _parse_service(d)
+		if sp != null:
+			services.append(sp)
+
+
+func _parse_service(d: Dictionary) -> ServicePattern:
+	var sp := ServicePattern.new()
+	sp.id = d.get("id", "?")
+	sp.kind = ServicePattern.kind_from_string(d.get("kind", "local"))
+
+	# 경유지 → 전체 역 목록으로 펼치기
+	var waypoints: Array = d.get("route", [])
+	var route := PackedStringArray()
+	for w in range(waypoints.size() - 1):
+		var seg := find_path(waypoints[w], waypoints[w + 1])
+		if seg.is_empty():
+			errors.append("운행계통 '%s': %s → %s 경로를 찾을 수 없습니다." % [sp.id, waypoints[w], waypoints[w + 1]])
+			return null
+		if not route.is_empty():
+			seg = seg.slice(1)
+		route.append_array(seg)
+	if route.size() < 2:
+		errors.append("운행계통 '%s': 경로가 너무 짧습니다." % sp.id)
+		return null
+	for i in range(route.size() - 1):
+		if not next_stations(route[i], Train.Dir.DOWN).has(route[i + 1]):
+			errors.append("운행계통 '%s': route는 하행 순서여야 합니다 (%s → %s)." % [sp.id, route[i], route[i + 1]])
+			return null
+	sp.route = route
+
+	# 정차역
+	var stops: Variant = d.get("stops", "all")
+	if stops is String and stops == "all":
+		for sid in route:
+			sp.stop_set[sid] = true
+	elif stops is Array:
+		for sid: String in stops:
+			if not route.has(sid):
+				errors.append("운행계통 '%s': 정차역 '%s'이(가) 경로에 없습니다." % [sp.id, sid])
+				continue
+			sp.stop_set[sid] = true
+	else:
+		errors.append("운행계통 '%s': stops 형식이 올바르지 않습니다." % sp.id)
+	sp.stop_set[route[0]] = true
+	sp.stop_set[route[route.size() - 1]] = true
+
+	sp.down_labels = PackedStringArray(d.get("down_labels", [station_name(route[route.size() - 1])]))
+	sp.up_labels = PackedStringArray(d.get("up_labels", [station_name(route[0])]))
+	sp.dwell_sec = float(d.get("dwell_sec", 30))
+	sp.run_factor = float(d.get("run_factor", 1.0))
+	sp.first_sec = GameClock.parse_hhmm(d.get("first", "05:30"))
+	sp.last_sec = GameClock.parse_hhmm(d.get("last", "23:30"))
+	sp.headway_sec = maxf(60.0, float(d.get("headway_min", 10)) * 60.0)
+	sp.down_offset_sec = float(d.get("down_offset_min", 0)) * 60.0
+	sp.up_offset_sec = float(d.get("up_offset_min", 0)) * 60.0
+	return sp
+
+
+func find_service(service_id: String) -> ServicePattern:
+	for sp in services:
+		if sp.id == service_id:
+			return sp
+	return null

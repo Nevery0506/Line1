@@ -1,0 +1,67 @@
+class_name ServicePattern
+extends RefCounted
+## 운행계통: "어떤 종류의 열차가, 어느 경로로, 어디에 서며, 몇 분 간격으로 다니는가".
+## route는 항상 하행 순서. 상행 열차는 route를 뒤집어 사용한다.
+
+enum Kind { LOCAL, EXPRESS, SPECIAL, SHUTTLE }
+
+var id: String = ""
+var kind: int = Kind.LOCAL
+var route: PackedStringArray = PackedStringArray()
+var stop_set: Dictionary = {}          ## station_id -> true
+var down_labels: PackedStringArray = PackedStringArray()  ## 하행 행선지 표시(편성마다 순환)
+var up_labels: PackedStringArray = PackedStringArray()    ## 상행 행선지 표시
+var dwell_sec: float = 30.0            ## 정차 시간
+var run_factor: float = 1.0            ## 주행시간 배율 (급행은 1보다 작게)
+var first_sec: float = 0.0             ## 첫차 기준 시각
+var last_sec: float = 0.0              ## 막차 기준 시각
+var headway_sec: float = 600.0         ## 배차 간격
+var down_offset_sec: float = 0.0
+var up_offset_sec: float = 0.0
+
+
+static func kind_from_string(s: String) -> int:
+	match s:
+		"express":
+			return Kind.EXPRESS
+		"special":
+			return Kind.SPECIAL
+		"shuttle":
+			return Kind.SHUTTLE
+		_:
+			return Kind.LOCAL
+
+
+## 전광판에 붙는 종별 표시. 완행은 표시하지 않는다.
+func kind_label() -> String:
+	match kind:
+		Kind.EXPRESS:
+			return "급행"
+		Kind.SPECIAL:
+			return "특급"
+		_:
+			return ""
+
+
+func is_express() -> bool:
+	return kind == Kind.EXPRESS or kind == Kind.SPECIAL
+
+
+func stops_at(station_id: String) -> bool:
+	return stop_set.has(station_id)
+
+
+func route_for(direction: int) -> PackedStringArray:
+	if direction == Train.Dir.DOWN:
+		return route
+	var r := route.duplicate()
+	r.reverse()
+	return r
+
+
+## seq번째 편성의 행선지 표시. 같은 계통이라도 "천안행/병점행/신창행"처럼 바뀐다.
+func label_for(direction: int, seq: int) -> String:
+	var labels := down_labels if direction == Train.Dir.DOWN else up_labels
+	if labels.is_empty():
+		return ""
+	return labels[seq % labels.size()]

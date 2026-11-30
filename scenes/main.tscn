@@ -1,0 +1,227 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/ui/platform_view.gd" id="2_platform"]
+[ext_resource type="Script" path="res://scripts/ui/train_view.gd" id="3_train"]
+[ext_resource type="Script" path="res://scripts/ui/led_ticker.gd" id="4_ticker"]
+[ext_resource type="Script" path="res://scripts/ui/led_board.gd" id="5_board"]
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_main")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.06, 0.08, 1)
+
+[node name="Layout" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 4.0
+offset_top = 3.0
+offset_right = -4.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 3
+
+[node name="TopBar" type="HBoxContainer" parent="Layout"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="ClockLabel" type="Label" parent="Layout/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.69, 0, 1)
+text = "07:40"
+
+[node name="TimeLeftLabel" type="Label" parent="Layout/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "남은시간 40:00"
+
+[node name="DestLabel" type="Label" parent="Layout/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "출발 → 도착"
+
+[node name="MentalCaption" type="Label" parent="Layout/TopBar"]
+layout_mode = 2
+text = "멘탈"
+
+[node name="MentalBar" type="ProgressBar" parent="Layout/TopBar"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(90, 8)
+layout_mode = 2
+size_flags_vertical = 4
+value = 100.0
+show_percentage = false
+
+[node name="Stage" type="Control" parent="Layout"]
+clip_contents = true
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="PlatformView" type="Control" parent="Layout/Stage"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_platform")
+
+[node name="TrainView" type="Control" parent="Layout/Stage"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("3_train")
+
+[node name="Ticker" type="Control" parent="Layout"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+script = ExtResource("4_ticker")
+
+[node name="Bottom" type="HBoxContainer" parent="Layout"]
+custom_minimum_size = Vector2(0, 108)
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Info" type="VBoxContainer" parent="Layout/Bottom"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="Board" type="Control" parent="Layout/Bottom/Info"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+script = ExtResource("5_board")
+
+[node name="StopList" type="Label" parent="Layout/Bottom/Info"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="LogLabel" type="Label" parent="Layout/Bottom/Info"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.65, 0.72, 0.8, 1)
+clip_text = true
+
+[node name="Actions" type="VBoxContainer" parent="Layout/Bottom"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="EventPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -180.0
+offset_top = -90.0
+offset_right = 180.0
+offset_bottom = 70.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Box" type="VBoxContainer" parent="EventPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="EventTitle" type="Label" parent="EventPanel/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.69, 0, 1)
+text = "이벤트"
+
+[node name="EventBody" type="Label" parent="EventPanel/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 2
+text = "내용"
+autowrap_mode = 3
+
+[node name="EventChoices" type="VBoxContainer" parent="EventPanel/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="ResultPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = -50.0
+offset_right = 150.0
+offset_bottom = 50.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Box" type="VBoxContainer" parent="ResultPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ResultTitle" type="Label" parent="ResultPanel/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "결과"
+horizontal_alignment = 1
+
+[node name="ResultBody" type="Label" parent="ResultPanel/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+text = "사유"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Buttons" type="HBoxContainer" parent="ResultPanel/Box"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="RetryButton" type="Button" parent="ResultPanel/Box/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "다시 하기"
+
+[node name="BackButton" type="Button" parent="ResultPanel/Box/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "미션 선택"
