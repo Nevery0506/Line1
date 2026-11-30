@@ -14,7 +14,7 @@ on:
   push:
     tags: ["v*.*.*"]
     branches: ["**"]
-    paths: ["project.godot", "RELEASE_NOTES.md"]
+    paths: ["project.godot", "RELEASE_NOTES.md", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
@@ -106,8 +106,21 @@ jobs:
           mkdir -p build/windows build/windows-arm64
           ~/godot/godot --headless --path . --export-release "Windows Desktop" build/windows/Line1.exe
           ~/godot/godot --headless --path . --export-release "Windows ARM64" build/windows-arm64/Line1.exe
-          file build/windows/Line1.exe | grep -q "x86-64"
-          file build/windows-arm64/Line1.exe | grep -q "Aarch64"
+          # PE 헤더의 machine 값으로 아키텍처 확인 (x64 = 8664, ARM64 = aa64)
+          python3 - <<'PY'
+          import struct, sys
+          def machine(path):
+              with open(path, "rb") as f:
+                  data = f.read(4096)
+              pe = struct.unpack_from("<I", data, 0x3C)[0]
+              return struct.unpack_from("<H", data, pe + 4)[0]
+          want = {"build/windows/Line1.exe": 0x8664, "build/windows-arm64/Line1.exe": 0xAA64}
+          for path, m in want.items():
+              got = machine(path)
+              print(path, hex(got))
+              if got != m:
+                  sys.exit("아키텍처가 다릅니다: %s %s" % (path, hex(got)))
+          PY
 
       - uses: actions/upload-artifact@v4
         with:
