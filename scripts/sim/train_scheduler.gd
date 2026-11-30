@@ -5,8 +5,10 @@ extends RefCounted
 ## 운행 규칙
 ##  1. 한 역(방향·들어오는 선로별)에는 한 열차만 선다. 뒤 열차는 앞 열차가 떠난 뒤 FOLLOW_GAP_SEC이 지나야
 ##     들어온다. 역과 역 사이에서도 먼저 들어간 열차가 먼저 나온다 → 완행끼리 추월·추돌하지 않는다.
-##  2. 급행이 역에 선 완행을 따라잡으면 옆 선로로 들어가 먼저 출발하고, 완행은 급행이 완전히 지나갈 때까지
+##  2. 급행이 "통과하는 역"에 선 완행을 따라잡으면 옆 선로로 먼저 지나가고, 완행은 급행이 완전히 지나갈 때까지
 ##     기다린다 (hold = "express"). 지연으로 순서가 섞여도 급행이 먼저 간다.
+##     급행이 "서는 역"에 완행이 서 있으면 급행은 어쩔 수 없이 완행이 떠난 뒤에 들어온다.
+##     10분 이상 늦은 완행은 바로 뒤에 급행이 오고 있으면, 급행이 통과하는 역에서 미리 기다려 급행을 먼저 보낸다.
 ##  3. 운행 장애(block_station)·열차 지연(delay_train)은 "그 시각 이후"에만 영향을 주는 입력으로 기록하고
 ##     하루를 다시 시뮬레이션한다. 사건 순서대로 처리하므로 이미 지난 일은 바뀌지 않는다.
 ##  4. 30분 이상 늦어질 열차는 3~5 정거장 앞에서 운행을 끝내고(행선지 변경) 반대 방향으로 돌아간다.
@@ -26,6 +28,7 @@ const TURNAROUND_MIN_SEC := 180.0  ## 종착 후 반대 방향으로 다시 출�
 const TURNAROUND_MAX_SEC := 2700.0
 const TURNAROUND_CHANCE := 0.6     ## 종착 후 회차할 확률 (나머지는 차고지로)
 const SHORT_TURN_DELAY_SEC := 1800.0
+const YIELD_DELAY_SEC := 600.0     ## 이만큼 늦은 완행은 뒤따르는 급행에게 먼저 양보한다
 
 const EV_READY := 0    ## 역에서 출발 준비 끝 (출발 시도)
 const EV_ARRIVE := 1   ## 다음 역 도착 시도
@@ -198,6 +201,15 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 			_mark_hold(tr, i, "express")
 			_push(their_dep + OVERTAKE_GAP_SEC, EV_READY, tr, i)
 			return
+	# 많이 늦은 완행: 바로 뒤의 급행이 이 역을 통과한다면 기다렸다가 먼저 보낸다
+	if not tr.is_express() and i > 0 and i < tr.last_index() and tr.stops_at_index(i) \
+			and t - float(tr.stops[i]["dep0"]) >= YIELD_DELAY_SEC:
+		var e := _express_right_behind(tr, i)
+		if e != null:
+			tr.sim["wait_for"] = e
+			_mark_hold(tr, i, "express")
+			_push(t + POLL_SEC, EV_READY, tr, i)
+			return
 	var st_key := _station_key(tr, i)
 	# 종착: 문 닫고 차고지 또는 회차
 	if i == tr.last_index():
@@ -243,8 +255,8 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 	var present: Array = st["present"]
 	var occupied: bool = not present.is_empty() or float(st["last_dep"]) > t - FOLLOW_GAP_SEC
 	if occupied:
-		if tr.is_express() and not present.is_empty() and _all_local(present):
-			# 급행 추월: 완행이 완전히 선 뒤 옆 선로로 들어가고, 완행은 급행이 떠날 때까지 기다린다
+		if tr.is_express() and not tr.stops_at_index(b) and not present.is_empty() and _all_local(present):
+			# 급행 추월(급행이 통과하는 역에서만): 완행이 완전히 선 뒤 옆 선로로 지나가고, 완행은 그동안 기다린다
 			var settled := -INF
 			var can := true
 			for p: Train in present:
@@ -283,6 +295,28 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 		_push(ready, EV_READY, tr, b)
 	else:
 		_push(t, EV_READY, tr, b)   # 통과
+
+
+## tr이 i역에 서 있을 때 "바로 뒤" 열차가 i역을 통과하는 급행이면 그 급행 (사이에 다른 열차가 있으면 null)
+func _express_right_behind(tr: Train, i: int) -> Train:
+	var sid := tr.station_at(i)
+	var prev := tr.station_at(i - 1)
+	var seg_key := "%s|%s|%d" % [prev, sid, tr.direction]
+	var e: Train = null
+	if _segments.has(seg_key) and not (_segments[seg_key]["queue"] as Array).is_empty():
+		e = _segments[seg_key]["queue"][0]          # 앞 구간을 달려오는 첫 열차
+	else:
+		var st_key := "%s|%d|%s" % [prev, tr.direction, tr.station_at(i - 2) if i > 1 else "-"]
+		if _stations.has(st_key):
+			var present: Array = _stations[st_key]["present"]
+			if present.size() == 1:
+				e = present[0]                          # 앞 역에 서 있는 열차 (하나뿐일 때)
+	if e == null or not e.is_express():
+		return null
+	var k := e.index_of(sid)
+	if k <= 0 or e.station_at(k - 1) != prev or e.stops_at_index(k):
+		return null
+	return e
 
 
 func _all_local(present: Array) -> bool:

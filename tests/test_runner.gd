@@ -398,6 +398,7 @@ func _test_express_overtake() -> void:
 	var found := 0
 	var ok := true
 	var example := ""
+	var stop_overtakes := 0
 	for tr in sch.trains:
 		for i in tr.stops.size():
 			if tr.hold_reason(i) != "express":
@@ -409,12 +410,30 @@ func _test_express_overtake() -> void:
 				var k := e.index_of(tr.station_at(i))
 				if e.is_express() and e.direction == tr.direction and k >= 0 and e.arr(k) >= tr.arr(i) and e.dep(k) <= tr.dep(i) - TrainScheduler.OVERTAKE_GAP_SEC + 1.0:
 					passed = true
+					if e.stops_at_index(k):
+						stop_overtakes += 1
 					if example.is_empty():
 						example = "%s가 %s에서 %d초 대피, %s 먼저 통과" % [tr.display_name(), _net.station_name(tr.station_at(i)), int(tr.dep(i) - tr.arr(i)), e.display_name()]
 			if not passed:
 				ok = false
 	check(found > 0, "급행 대피가 일어난다 (%d회) 예: %s" % [found, example])
 	check(ok, "대피한 완행은 급행이 완전히 지나간 뒤 출발한다")
+	check(stop_overtakes == 0, "급행 정차역에서는 추월하지 않는다 (%d)" % stop_overtakes)
+	# 급행 정차역: 완행이 서 있는 동안 급행이 들어오지 않는다
+	var entered_while_local := 0
+	for e in sch.trains:
+		if not e.is_express():
+			continue
+		for k in range(1, e.stops.size()):
+			if not e.stops_at_index(k):
+				continue
+			for l in sch.trains:
+				var j := l.index_of(e.station_at(k))
+				if l.is_express() or l.direction != e.direction or j <= 0 or l.station_at(j - 1) != e.station_at(k - 1):
+					continue
+				if l.arr(j) <= e.arr(k) and e.arr(k) < l.dep(j):
+					entered_while_local += 1
+	check(entered_while_local == 0, "급행 정차역에 완행이 서 있으면 급행은 완행이 떠난 뒤 들어온다 (%d)" % entered_while_local)
 	# 크게 늦어진 완행 뒤에 급행이 있으면 급행이 먼저 간다
 	var sch2 := TrainScheduler.new(_net)
 	sch2.build(GameClock.parse_hhmm("07:00"), GameClock.parse_hhmm("09:00"))
