@@ -14,6 +14,7 @@ enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED }
 
 const PLATFORM_SWITCH_SEC := 60.0   ## 반대편 승강장으로 건너가는 시간
 const APPROACH_NOTICE_SEC := 60.0   ## 열차 접근 안내 시점
+const PLATFORM_EVENT_INTERVAL := 60.0  ## 승강장 이벤트를 굴리는 간격(게임 초)
 
 var network: RailNetwork
 var scheduler: TrainScheduler
@@ -31,11 +32,15 @@ var direction: int = Train.Dir.DOWN    ## 승강장 방향(하행/상행)
 var train: Train = null
 var mental: float = 100.0
 var block_next_alight: bool = false
+var block_next_board: bool = false     ## 다음에 들어오는 열차는 너무 붐벼서 못 탐
 var active_event: Dictionary = {}
 var success: bool = false
 var finish_reason: String = ""
 
 var _announced_approach: Dictionary = {}  ## train.id -> true
+var _announced_door: Dictionary = {}      ## "열차id:역인덱스" -> true
+var _blocked_trains: Dictionary = {}      ## 못 타는 열차 id -> true
+var _platform_wait: float = 0.0
 
 
 func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Dictionary, seed_value: int = -1) -> void:
@@ -77,6 +82,8 @@ func advance_game_time(game_sec: float) -> void:
 	if is_finished():
 		return
 	_check_approach()
+	_check_door_close()
+	_tick_platform_events(game_sec)
 	if clock.time_sec >= deadline_sec:
 		_finish(false, "제한시간 초과! 지각입니다.")
 
@@ -93,12 +100,26 @@ func time_left() -> float:
 	return deadline_sec - clock.time_sec
 
 
+## 현재 위치의 혼잡도(0~1)
+func crowd_level() -> float:
+	return CrowdModel.level(clock.time_sec, network, station_id)
+
+
 # ── 플레이어 행동 ──────────────────────────────────────────
 
 func boardable_trains() -> Array[Train]:
 	if player_state != PlayerState.ON_PLATFORM:
 		return []
-	return scheduler.trains_dwelling_at(station_id, direction, clock.time_sec)
+	var out: Array[Train] = []
+	for tr in scheduler.trains_dwelling_at(station_id, direction, clock.time_sec):
+		if not _blocked_trains.has(tr.id):
+			out.append(tr)
+	return out
+
+
+## 너무 붐벼서 탈 수 없는 열차인지 (화면 표시용)
+func is_train_blocked(tr: Train) -> bool:
+	return _blocked_trains.has(tr.id)
 
 
 func board(tr: Train) -> void:
@@ -138,8 +159,14 @@ func choose_option(index: int) -> void:
 	mental = clampf(mental + outcome["mental"], 0.0, 100.0)
 	if outcome["block_next_alight"]:
 		block_next_alight = true
+	if outcome["block_next_board"]:
+		block_next_board = true
 	if outcome["train_delay"] > 0.0 and train != null:
 		scheduler.delay_train(train, clock.time_sec, outcome["train_delay"])
+	if outcome["line_delay"] > 0.0 and player_state == PlayerState.ON_PLATFORM:
+		scheduler.delay_trains_to(station_id, direction, clock.time_sec, outcome["line_delay"])
+	if outcome["terminate_next_stop"] and train != null:
+		_short_turn_train()
 	event_finished.emit(outcome["text"])
 	if mental <= 0.0:
 		_finish(false, "멘탈이 바닥났다. 오늘은 그냥 집에 가겠습니다…")
@@ -191,7 +218,12 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 	elif player_state == PlayerState.ON_PLATFORM and sid == station_id and tr.direction == direction:
 		if i < tr.last_index():
 			clock.fast = false
-			notice.emit("%s 열차가 도착했다." % tr.display_name())
+			if block_next_board:
+				block_next_board = false
+				_blocked_trains[tr.id] = true
+				notice.emit("%s 열차는 사람이 너무 많아 탈 수가 없다!" % tr.display_name())
+			else:
+				notice.emit("%s 열차가 도착했다." % tr.display_name())
 		state_changed.emit()
 
 
@@ -235,15 +267,53 @@ func _next_stop_announcement(tr: Train, j: int) -> String:
 	return text
 
 
-func _maybe_start_event() -> void:
-	if villains == null:
+func _maybe_start_event(where: String = "train") -> void:
+	if villains == null or has_active_event():
 		return
-	var ev := villains.roll(clock.time_sec, rng)
+	var ev := villains.roll(clock.time_sec, rng, where, crowd_level())
 	if ev.is_empty():
 		return
 	active_event = ev
 	clock.fast = false
 	event_started.emit(ev)
+
+
+func _tick_platform_events(game_sec: float) -> void:
+	if player_state != PlayerState.ON_PLATFORM:
+		_platform_wait = 0.0
+		return
+	_platform_wait += game_sec
+	while _platform_wait >= PLATFORM_EVENT_INTERVAL:
+		_platform_wait -= PLATFORM_EVENT_INTERVAL
+		_maybe_start_event("platform")
+
+
+## 타고 있는 열차가 다음 정차역에서 운행을 끝내도록 바꾼다 (차량 고장 등).
+func _short_turn_train() -> void:
+	var st := train.status_at(clock.time_sec)
+	var j := train.next_stop_index(st["index"])
+	if j < 0 or j >= train.last_index():
+		return
+	var dest_name := network.station_name(train.station_at(j))
+	train.truncate_at(j, dest_name)
+	announcement.emit("이 열차는 %s행으로 변경되었습니다. %s에서 모두 내려 주시기 바랍니다." % [dest_name, network.station_call(train.station_at(j))])
+
+
+func _check_door_close() -> void:
+	var tr: Train = null
+	var i := -1
+	if player_state == PlayerState.ON_TRAIN:
+		tr = train
+		var st := tr.status_at(clock.time_sec)
+		if st["phase"] != Train.Phase.DWELLING:
+			return
+		i = st["index"]
+	else:
+		return
+	var key := "%d:%d" % [tr.id, i]
+	if tr.dep(i) - clock.time_sec <= Train.DOOR_SEC + 2.0 and not _announced_door.has(key):
+		_announced_door[key] = true
+		announcement.emit("출입문 닫습니다.")
 
 
 func _check_approach() -> void:

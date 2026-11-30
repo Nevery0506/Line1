@@ -11,6 +11,12 @@ var _run_sec: Dictionary = {}                 ## "a|b" -> 주행시간(초), 양
 var _next: Array[Dictionary] = [{}, {}]       ## [Train.Dir] -> { id -> Array[String] }
 var _dir_names: Array[Dictionary] = [{}, {}]  ## [Train.Dir] -> { id -> Array[String] } 방면 이름
 
+## 노선도(모식도) 좌표: id -> Vector2i(열, 줄). 구간(chain)마다 map_row 줄에 이어서 배치된다.
+var map_pos: Dictionary = {}
+var map_cols: int = 0
+var map_rows: int = 0
+var map_links: Array[PackedStringArray] = []  ## 노선도에 그릴 인접 역 쌍
+
 
 static func load_from_files(stations_path: String, services_path: String) -> RailNetwork:
 	var net := RailNetwork.new()
@@ -51,6 +57,7 @@ func _load_chain(chain: Dictionary) -> void:
 			_append_unique(_dir_names[Train.Dir.DOWN], sid, chain.get("down_dir", ""))
 		if i > 0:
 			_append_unique(_dir_names[Train.Dir.UP], sid, chain.get("up_dir", ""))
+	_layout_chain(ids, int(chain.get("map_row", 0)))
 	for i in runs.size():
 		var a: String = ids[i]
 		var b: String = ids[i + 1]
@@ -59,6 +66,20 @@ func _load_chain(chain: Dictionary) -> void:
 		_run_sec[_key(b, a)] = sec
 		_append_unique(_next[Train.Dir.DOWN], a, b)
 		_append_unique(_next[Train.Dir.UP], b, a)
+
+
+func _layout_chain(ids: Array, row: int) -> void:
+	var start_col := 0
+	if map_pos.has(ids[0]):
+		start_col = (map_pos[ids[0]] as Vector2i).x
+	for i in ids.size():
+		var sid: String = ids[i]
+		if not map_pos.has(sid):
+			map_pos[sid] = Vector2i(start_col + i, row)
+		if i > 0:
+			map_links.append(PackedStringArray([ids[i - 1], sid]))
+		map_cols = maxi(map_cols, start_col + i + 1)
+	map_rows = maxi(map_rows, row + 1)
 
 
 static func _key(a: String, b: String) -> String:

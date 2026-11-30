@@ -1,8 +1,9 @@
 class_name PlatformView
 extends Control
 ## 승강장 화면 (임시 도형 그래픽).
-## 도트 그림이 준비되면 _draw() 대신 Sprite2D/TextureRect 노드로 교체하면 된다.
-## 역명판 배치: 가운데 현재역(크게) + 영문, 아래 노선색 띠에 ◀이전역 / 다음역▶
+## - 열차 접근(감속) → 정차 → 출입문·스크린도어 열림/닫힘 → 출발(가속) 애니메이션
+## - 승객: 문 양옆에 줄 서서 대기, 하차 승객은 흩어지고 대기 승객은 탑승
+## 도트 그림이 준비되면 _draw_*() 함수들을 스프라이트 그리기로 교체하면 된다.
 
 const WALL := Color("2b2f3a")
 const CEILING_LIGHT := Color("f4f1d0")
@@ -10,18 +11,144 @@ const FLOOR := Color("55575d")
 const SAFETY_LINE := Color("f2c230")
 const TRACK := Color("121419")
 const PSD_FRAME := Color("8f98a3")
+const PSD_GLASS := Color(0.75, 0.85, 0.95, 0.12)
+const PSD_DOOR := Color(0.75, 0.85, 0.95, 0.22)
 const CAR_BODY := Color("c9ced6")
+const CAR_GAP := Color("2a2d33")
 const CAR_WINDOW := Color("1d2a44")
 const CAR_DOOR := Color("aeb4bd")
 const EXPRESS_RED := Color("d7263d")
 
+const CAR_W := 160.0
+const CARS := 10
+const DOOR_W := 28.0
+const APPROACH_SEC := 18.0   ## 접근 애니메이션 길이(게임 초)
+const DEPART_SEC := 18.0
+
 var session: GameSession
+var crowd := Crowd.new(1)
+var player := Person.new(424242)
+
+var _crowd_key := ""
+var _last_t := -1.0
+var _spawn_timer := 0.0
+var _handled_doors: Dictionary = {}  ## 이미 승하차 처리한 "열차id:역" 키
+
+
+func _ready() -> void:
+	player.is_player = true
 
 
 func _process(_delta: float) -> void:
-	if is_visible_in_tree():
-		queue_redraw()
+	if not is_visible_in_tree() or session == null:
+		return
+	var t := session.clock.time_sec
+	var dt := 0.0 if _last_t < 0.0 else clampf(t - _last_t, 0.0, 10.0)
+	_last_t = t
+	_update_crowd(dt)
+	queue_redraw()
 
+
+# ── 배치 ───────────────────────────────────────────────────
+
+func _track_top() -> float:
+	return roundf(size.y * 0.36)
+
+
+func _floor_y() -> float:
+	return roundf(size.y * 0.74)
+
+
+func _door_centers() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var x := CAR_W * 0.25
+	while x < size.x:
+		out.append(x)
+		x += CAR_W * 0.5
+	return out
+
+
+## 현재 승강장에 보이는 열차와 애니메이션 상태
+func _platform_train() -> Dictionary:
+	var info := session.scheduler.train_near_platform(session.station_id, session.direction,
+			session.clock.time_sec, APPROACH_SEC, DEPART_SEC)
+	if info.is_empty():
+		return {}
+	var tr: Train = info["train"]
+	var i: int = info["index"]
+	var t := session.clock.time_sec
+	var leave := tr.dep(i) if i < tr.last_index() else tr.arr(i) + 60.0
+	var ox := 0.0
+	if t < tr.arr(i):
+		var p := 1.0 - (tr.arr(i) - t) / APPROACH_SEC          # 0 → 1
+		ox = (1.0 - _ease_out(p)) * (size.x + 40.0)             # 오른쪽에서 감속하며 들어옴
+	elif t > leave:
+		var p := (t - leave) / DEPART_SEC
+		ox = -_ease_in(p) * (CAR_W * CARS)                      # 왼쪽으로 가속하며 나감
+	info["offset"] = roundf(ox)
+	info["door"] = tr.door_open_at(i, t)
+	return info
+
+
+static func _ease_out(p: float) -> float:
+	p = clampf(p, 0.0, 1.0)
+	return 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p)
+
+
+static func _ease_in(p: float) -> float:
+	p = clampf(p, 0.0, 1.0)
+	return p * p
+
+
+# ── 승객 ───────────────────────────────────────────────────
+
+func _update_crowd(dt: float) -> void:
+	var key := "%s:%d" % [session.station_id, session.direction]
+	var level := session.crowd_level()
+	var target := int(lerpf(3.0, 22.0, level))
+	crowd.width = size.x
+	if key != _crowd_key:
+		_crowd_key = key
+		crowd.clear()
+		crowd.spots = PackedFloat32Array()
+		for d in _door_centers():
+			crowd.spots.append(d - DOOR_W * 0.5 - 6.0)
+			crowd.spots.append(d + DOOR_W * 0.5 + 6.0)
+		crowd.fill(target)
+		player.x = crowd.spots[mini(3, crowd.spots.size() - 1)] if not crowd.spots.is_empty() else size.x * 0.5
+		player.target_x = player.x
+		player.lane = 0
+
+	var info := _platform_train()
+	var doors_open := false
+	if not info.is_empty():
+		var tr: Train = info["train"]
+		doors_open = info["door"] > 0.6
+		var hkey := "%d:%d" % [tr.id, info["index"]]
+		if doors_open and not _handled_doors.has(hkey):
+			_handled_doors[hkey] = true
+			crowd.spawn_alight(_door_centers(), int(lerpf(2.0, 10.0, level)))
+			if info["index"] < tr.last_index():
+				crowd.board_all(_door_centers(), 0.25 if session.is_train_blocked(tr) else 0.9)
+
+	_spawn_timer -= dt
+	if _spawn_timer <= 0.0 and crowd.waiting_count() < target:
+		crowd.spawn_walk_in(1)
+		_spawn_timer = randf_range(2.0, 6.0) / maxf(level, 0.2)
+	crowd.update(dt, doors_open)
+
+	# 승강장 이벤트 중이면 플레이어와 가장 가까운 사람에게 "!" 표시
+	var villain: Person = null
+	if session.has_active_event():
+		for p in crowd.people:
+			if villain == null or absf(p.x - player.x) < absf(villain.x - player.x):
+				if p.state == Person.State.WAIT:
+					villain = p
+	for p in crowd.people:
+		p.alert = p == villain
+
+
+# ── 그리기 ─────────────────────────────────────────────────
 
 func _draw() -> void:
 	if session == null:
@@ -29,8 +156,8 @@ func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	var font := get_theme_default_font()
-	var track_top := roundf(h * 0.38)
-	var floor_y := roundf(h * 0.80)
+	var track_top := _track_top()
+	var floor_y := _floor_y()
 
 	# 벽, 조명
 	draw_rect(Rect2(0, 0, w, h), WALL)
@@ -39,42 +166,102 @@ func _draw() -> void:
 	for x in range(10, int(w), 72):
 		draw_rect(Rect2(x, 2, 44, 2), CEILING_LIGHT)
 
-	# 선로 또는 정차 중인 열차
+	# 선로와 열차
 	var track_rect := Rect2(0, track_top, w, floor_y - track_top)
-	var dwelling := session.boardable_trains()
-	if dwelling.is_empty():
-		draw_rect(track_rect, TRACK)
-	else:
-		_draw_train_side(dwelling[0], track_rect, font)
+	draw_rect(track_rect, TRACK)
+	var info := _platform_train()
+	var door := 0.0
+	if not info.is_empty():
+		door = info["door"]
+		_draw_train(info["train"], track_rect, info["offset"], door, font)
 
-	# 스크린도어 기둥
-	for x in range(0, int(w) + 1, 80):
-		draw_rect(Rect2(x - 2, track_top, 4, floor_y - track_top), PSD_FRAME)
-	draw_rect(Rect2(0, track_top - 4, w, 4), PSD_FRAME)
+	_draw_screen_doors(track_top, floor_y, door)
 
 	# 승강장 바닥 + 안전선
 	draw_rect(Rect2(0, floor_y, w, h - floor_y), FLOOR)
 	draw_rect(Rect2(0, floor_y, w, 3), SAFETY_LINE)
+	for d in _door_centers():
+		draw_rect(Rect2(d - DOOR_W * 0.5, floor_y + 3, DOOR_W, 2), Color("8a8f98"))  # 탑승 위치 표시
 
-	_draw_station_sign(Rect2(roundf(w * 0.5 - 140), 8, 280, 50), font)
+	# 승객 (뒷줄부터)
+	var all := crowd.sorted_for_draw()
+	if session.player_state == GameSession.PlayerState.ON_PLATFORM:
+		all.insert(all.size(), player)
+	for p in all:
+		p.draw(self, Vector2(p.x, floor_y + 20.0 - p.lane * 7.0))
+
+	_draw_station_sign(Rect2(roundf(w * 0.5 - 140), 6, 280, 46), font)
+
+
+func _draw_screen_doors(top: float, bottom: float, open: float) -> void:
+	var w := size.x
+	draw_rect(Rect2(0, top - 4, w, 4), PSD_FRAME)
+	var centers := _door_centers()
+	var prev_right := 0.0
+	for c in centers:
+		var left := c - DOOR_W * 0.5
+		# 고정 유리벽
+		draw_rect(Rect2(prev_right, top, left - prev_right, bottom - top), PSD_GLASS)
+		draw_rect(Rect2(left - 3, top, 3, bottom - top), PSD_FRAME)
+		draw_rect(Rect2(c + DOOR_W * 0.5, top, 3, bottom - top), PSD_FRAME)
+		# 미닫이 문 두 짝
+		var slide := roundf(open * (DOOR_W * 0.5 - 2.0))
+		draw_rect(Rect2(left - slide, top, DOOR_W * 0.5, bottom - top), PSD_DOOR)
+		draw_rect(Rect2(c + slide, top, DOOR_W * 0.5, bottom - top), PSD_DOOR)
+		prev_right = c + DOOR_W * 0.5 + 3.0
+	draw_rect(Rect2(prev_right, top, w - prev_right, bottom - top), PSD_GLASS)
+
+
+func _draw_train(tr: Train, r: Rect2, ox: float, open: float, font: Font) -> void:
+	var top := r.position.y + 4.0
+	var hgt := r.size.y - 6.0
+	var stripe := EXPRESS_RED if tr.is_express() else LedStyle.LINE1_BLUE
+	for k in CARS:
+		var cx := ox + k * CAR_W
+		if cx > size.x or cx + CAR_W < 0.0:
+			continue
+		draw_rect(Rect2(cx, top, CAR_W - 4.0, hgt), CAR_BODY)
+		draw_rect(Rect2(cx + CAR_W - 4.0, top + 6, 4, hgt - 10), CAR_GAP)
+		draw_rect(Rect2(cx, top + hgt * 0.64, CAR_W - 4.0, 5), stripe)
+		# 창문
+		for win: Vector2 in [Vector2(4, 18), Vector2(60, 40), Vector2(138, 14)]:  # (x, 폭) 문 사이 창
+			draw_rect(Rect2(cx + win.x, top + 7, win.y, hgt * 0.36), CAR_WINDOW)
+		# 출입문 2개 (차량 기준 40, 120)
+		for dcx: float in [40.0, 120.0]:
+			var dl := cx + dcx - DOOR_W * 0.5
+			var slide := roundf(open * (DOOR_W * 0.5 - 2.0))
+			draw_rect(Rect2(dl - 1, top + 2, DOOR_W + 2, hgt - 2), Color("15171c"))  # 문 안쪽(어두움)
+			draw_rect(Rect2(dl - slide, top + 2, DOOR_W * 0.5, hgt - 2), CAR_DOOR)
+			draw_rect(Rect2(dl + DOOR_W * 0.5 + slide, top + 2, DOOR_W * 0.5, hgt - 2), CAR_DOOR)
+			draw_rect(Rect2(dl - slide + 3, top + 8, 8, hgt * 0.3), CAR_WINDOW)
+			draw_rect(Rect2(dl + DOOR_W * 0.5 + slide + 3, top + 8, 8, hgt * 0.3), CAR_WINDOW)
+		# 측면 행선 표시기
+		var led := Rect2(cx + 62, top + hgt * 0.42, 36, 9)
+		draw_rect(led, LedStyle.BG)
+		draw_rect(Rect2(led.position.x + 2, led.position.y + 3, 32, 3), EXPRESS_RED if tr.is_express() else LedStyle.AMBER)
+	# 맨 앞 칸 측면에 큰 행선 표시
+	var front := Rect2(ox + 6, top - 1, 104, 13)
+	if front.end.x > 0.0 and front.position.x < size.x:
+		draw_rect(front, LedStyle.BG)
+		var c := EXPRESS_RED if tr.is_express() else LedStyle.AMBER
+		draw_string(font, Vector2(front.position.x, LedStyle.baseline_y(font, 12, front.position.y, front.size.y)),
+				tr.display_name(), HORIZONTAL_ALIGNMENT_CENTER, front.size.x, 12, c)
+		LedStyle.draw_dot_mask(self, front)
 
 
 func _draw_station_sign(r: Rect2, font: Font) -> void:
 	var net := session.network
 	var sid := session.station_id
 	draw_rect(r, Color.WHITE)
-	var band := Rect2(r.position.x, r.end.y - 14, r.size.x, 14)
+	var band := Rect2(r.position.x, r.end.y - 13, r.size.x, 13)
 	draw_rect(band, LedStyle.LINE1_BLUE)
-	# 노선 번호 표시
-	var badge := Vector2(r.position.x + 14, r.position.y + 14)
-	draw_circle(badge, 8, LedStyle.LINE1_BLUE)
-	draw_string(font, Vector2(badge.x - 4, badge.y + 4), "1", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
-	# 역 이름
-	draw_string(font, Vector2(r.position.x, r.position.y + 22), net.station_name(sid),
+	var badge := Vector2(r.position.x + 13, r.position.y + 12)
+	draw_circle(badge, 7, LedStyle.LINE1_BLUE)
+	draw_string(font, Vector2(badge.x - 3, badge.y + 4), "1", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	draw_string(font, Vector2(r.position.x, r.position.y + 20), net.station_name(sid),
 			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 24, Color("111111"))
-	draw_string(font, Vector2(r.position.x, r.position.y + 34), net.station_name_en(sid),
+	draw_string(font, Vector2(r.position.x, r.position.y + 31), net.station_name_en(sid),
 			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color("555555"))
-	# 이전역 / 다음역 (현재 승강장 방향 기준)
 	var other := Train.Dir.UP if session.direction == Train.Dir.DOWN else Train.Dir.DOWN
 	var prev_names := _names(net.next_stations(sid, other))
 	var next_names := _names(net.next_stations(sid, session.direction))
@@ -90,27 +277,3 @@ func _names(ids: Array) -> String:
 	for sid: String in ids:
 		out.append(session.network.station_name(sid))
 	return "·".join(out)
-
-
-func _draw_train_side(tr: Train, r: Rect2, font: Font) -> void:
-	draw_rect(r, TRACK)
-	var body := Rect2(r.position.x, r.position.y + 4, r.size.x, r.size.y - 8)
-	draw_rect(body, CAR_BODY)
-	var stripe_color := EXPRESS_RED if tr.is_express() else LedStyle.LINE1_BLUE
-	draw_rect(Rect2(body.position.x, body.position.y + body.size.y * 0.62, body.size.x, 5), stripe_color)
-	# 창문과 출입문 (한 칸 = 160px, 문 2개 + 창 2개 반복)
-	var x := body.position.x - 20.0
-	while x < body.end.x:
-		draw_rect(Rect2(x + 8, body.position.y + 8, 40, body.size.y * 0.38), CAR_WINDOW)
-		draw_rect(Rect2(x + 56, body.position.y + 4, 28, body.size.y - 4), CAR_DOOR)
-		draw_rect(Rect2(x + 60, body.position.y + 10, 9, body.size.y * 0.32), CAR_WINDOW)
-		draw_rect(Rect2(x + 71, body.position.y + 10, 9, body.size.y * 0.32), CAR_WINDOW)
-		draw_rect(Rect2(x + 92, body.position.y + 8, 40, body.size.y * 0.38), CAR_WINDOW)
-		x += 160.0
-	# 측면 행선 표시기
-	var led := Rect2(body.position.x + 150, body.position.y + 6, 110, 14)
-	draw_rect(led, LedStyle.BG)
-	var c := LedStyle.RED if tr.is_express() else LedStyle.AMBER
-	draw_string(font, Vector2(led.position.x, LedStyle.baseline_y(font, 12, led.position.y, led.size.y)),
-			tr.display_name(), HORIZONTAL_ALIGNMENT_CENTER, led.size.x, 12, c)
-	LedStyle.draw_dot_mask(self, led)

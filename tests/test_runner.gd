@@ -16,6 +16,9 @@ func _initialize() -> void:
 	_test_villains()
 	_test_missions_solvable()
 	_test_update_info()
+	_test_animation_helpers()
+	_test_new_events()
+	_test_map_and_crowd()
 	_test_scenes_load()
 	print("")
 	if _failures == 0:
@@ -78,6 +81,25 @@ func _test_schedule() -> void:
 	for info in sch.upcoming("guro", Train.Dir.DOWN, t, 10):
 		dests[(info["train"] as Train).dest_label] = true
 	check(dests.size() >= 3, "구로 하행에 여러 행선지가 섞여 들어온다: %s" % ", ".join(PackedStringArray(dests.keys())))
+
+	var t0 := Time.get_ticks_msec()
+	var sch2 := TrainScheduler.new(_net)
+	sch2.build(GameClock.parse_hhmm("05:00"), GameClock.parse_hhmm("09:30"))
+	var elapsed := Time.get_ticks_msec() - t0
+	var overlaps := 0
+	for st_id: String in _net.stations:
+		for dir in [Train.Dir.DOWN, Train.Dir.UP]:
+			for express in [false, true]:
+				var spans: Array = []
+				for tr2 in sch2.trains:
+					var i := tr2.index_of(st_id)
+					if i >= 0 and tr2.direction == dir and tr2.is_express() == express:
+						spans.append([tr2.arr(i), tr2.dep(i)])
+				spans.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+				for k in range(1, spans.size()):
+					if spans[k][0] < spans[k - 1][1] + TrainScheduler.MIN_GAP_SEC - 1.0:
+						overlaps += 1
+	check(overlaps == 0, "한 선로에 두 열차가 동시에 서지 않는다 (열차 %d편, 겹침 %d, %dms)" % [sch2.trains.size(), overlaps, elapsed])
 
 	var arrivals := [0]
 	sch.train_arrived.connect(func(_tr: Train, _i: int) -> void: arrivals[0] += 1)
@@ -195,6 +217,96 @@ func _test_update_info() -> void:
 	var sums := "%s  Line1_v0.2.0_Setup.exe\r\n%s  other.zip\r\n" % [h, "cd".repeat(32)]
 	check(UpdateInfo.find_checksum(sums, "Line1_v0.2.0_Setup.exe") == h, "SHA256SUMS.txt에서 해시 찾기")
 	check(UpdateInfo.find_checksum(sums, "missing.exe") == "", "없는 파일은 빈 문자열")
+
+
+func _test_animation_helpers() -> void:
+	print("[애니메이션 보조]")
+	var sch := TrainScheduler.new(_net)
+	sch.build(GameClock.parse_hhmm("08:00"), GameClock.parse_hhmm("08:00"))
+	var tr: Train = null
+	for x in sch.trains:
+		if x.service.id == "L_INCHEON" and x.direction == Train.Dir.DOWN:
+			tr = x
+	var mid := (tr.dep(1) + tr.arr(2)) * 0.5
+	var pos := tr.position_at(mid)
+	check(pos.get("a", -1) == 1 and pos.get("b", -1) == 2 and absf(pos["f"] - 0.5) < 0.01, "역 사이 위치 보간")
+	check(tr.position_at(tr.arr(1) + 1.0)["a"] == 1 and tr.position_at(tr.arr(1) + 1.0)["b"] == 1, "정차 중 위치")
+	check(tr.door_open_at(1, tr.arr(1)) == 0.0 and tr.door_open_at(1, tr.arr(1) + Train.DOOR_SEC) == 1.0, "출입문이 서서히 열린다")
+	check(tr.door_open_at(1, tr.dep(1)) == 0.0, "출발 시각엔 문이 닫혀 있다")
+	check(tr.speed_at(tr.arr(1) + 5.0) == 0.0 and tr.speed_at(mid) > 0.5, "정차 중 속도 0, 운행 중 가속")
+	check(tr.speed_at(tr.arr(2) - 2.0) < 0.2, "도착 직전 감속")
+	var before := tr.stops.size()
+	tr.truncate_at(5, "테스트")
+	check(tr.stops.size() == 6 and tr.last_index() == 5 and tr.dest_label == "테스트" and tr.index_of("incheon") == -1, "행선지 변경(운행 단축)")
+	check(before > 6, "단축 전 정차역 수 %d" % before)
+
+
+func _test_new_events() -> void:
+	print("[새 이벤트]")
+	var vd := VillainDirector.load_from_file("res://data/villains.json")
+	vd.base_chance = 100.0
+	vd.platform_chance = 100.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var ok_platform := true
+	var ok_train := true
+	for k in 50:
+		if str(vd.roll(0.0, rng, "platform").get("where", "")) != "platform":
+			ok_platform = false
+		if vd.roll(0.0, rng, "train").has("where"):
+			ok_train = false
+	check(ok_platform and ok_train, "승강장/차내 이벤트가 섞이지 않는다")
+
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "bupyeong", "start_time": "07:40", "time_limit_min": 40 }
+	# 다음 열차 못 탐
+	var s := GameSession.new()
+	s.setup(_net, VillainDirector.new(), m, 5)
+	s.block_next_board = true
+	var first_train: Train = null
+	while s.boardable_trains().is_empty() and s.time_left() > 0.0:
+		s.advance_game_time(1.0)
+		if first_train == null:
+			var d := s.scheduler.trains_dwelling_at(s.station_id, s.direction, s.clock.time_sec)
+			if not d.is_empty():
+				first_train = d[0]
+	check(first_train != null and s.is_train_blocked(first_train), "붐비는 열차는 탈 수 없다")
+	check(not s.boardable_trains().is_empty() and s.boardable_trains()[0] != first_train, "그다음 열차는 탈 수 있다")
+
+	# 선행 열차 지연
+	var s2 := GameSession.new()
+	s2.setup(_net, VillainDirector.new(), m, 5)
+	var nxt: Train = s2.scheduler.upcoming(s2.station_id, s2.direction, s2.clock.time_sec, 1)[0]["train"]
+	var eta_before := nxt.arr(nxt.index_of(s2.station_id))
+	s2.active_event = { "choices": [{ "label": "x", "line_delay": 240 }] }
+	s2.choose_option(0)
+	check(is_equal_approx(nxt.arr(nxt.index_of(s2.station_id)), eta_before + 240.0), "선행 열차 지연: 들어올 열차 4분 지연")
+
+	# 행선지 변경 이벤트
+	while s2.boardable_trains().is_empty():
+		s2.advance_game_time(1.0)
+	var tr := s2.boardable_trains()[0]
+	s2.board(tr)
+	while s2.train.status_at(s2.clock.time_sec)["phase"] == Train.Phase.DWELLING:
+		s2.advance_game_time(1.0)
+	var expected := tr.station_at(tr.next_stop_index(tr.status_at(s2.clock.time_sec)["index"]))
+	s2.active_event = { "choices": [{ "label": "x", "terminate_next_stop": true }] }
+	s2.choose_option(0)
+	var guard := 0
+	while s2.player_state == GameSession.PlayerState.ON_TRAIN and guard < 2000:
+		s2.advance_game_time(1.0)
+		guard += 1
+	check(s2.player_state == GameSession.PlayerState.ON_PLATFORM and s2.station_id == expected,
+			"행선지 변경: %s 열차가 다음 정차역(%s)에서 운행 종료 → %s" % [tr.service.id, expected, s2.station_id])
+
+
+func _test_map_and_crowd() -> void:
+	print("[노선도/혼잡도]")
+	check(_net.map_pos["guro"] == Vector2i(8, 1) and _net.map_pos["guil"] == Vector2i(9, 0), "구로 분기: 경인선은 위 줄")
+	check(_net.map_pos["gasan"] == Vector2i(9, 2) and _net.map_pos["gwangmyeong"] == Vector2i(12, 3), "경부선 아래 줄, 광명셔틀 맨 아래")
+	check(_net.map_cols == 29 and _net.map_rows == 4, "노선도 크기 %d×%d" % [_net.map_cols, _net.map_rows])
+	var rush := CrowdModel.level(GameClock.parse_hhmm("08:10"))
+	var noon := CrowdModel.level(GameClock.parse_hhmm("13:00"))
+	check(rush > 0.8 and noon < 0.35, "혼잡도: 출근 %.2f / 낮 %.2f" % [rush, noon])
 
 
 func _test_scenes_load() -> void:

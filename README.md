@@ -13,6 +13,15 @@
 
 > 현재 그래픽은 모두 **임시 도형**(코드로 그린 사각형)입니다. 도트 그림이 준비되면 교체합니다.
 
+### UI 개편 시안 (검토 중)
+
+실제 게임 부품으로 배치해 본 시안입니다. 에디터에서 `mockups/mockup_a.tscn`, `mockup_b.tscn`을 열고 F6으로 실행할 수 있습니다.
+
+| 시안 A: 안내판형 | 시안 B: 스마트폰형 |
+|---|---|
+| ![A](docs/mockups/a_platform.png) | ![B](docs/mockups/b_platform.png) |
+| ![A 차내](docs/mockups/a_train.png) | ![B 차내](docs/mockups/b_train.png) |
+
 ## 다운로드 (플레이어용)
 
 [**Releases 페이지**](https://github.com/Nevery0506/Line1/releases/latest)에서 받습니다.
@@ -84,7 +93,8 @@ scripts/
     train.gd             열차 1편성 (역별 도착/출발 시각, 지연)
     train_scheduler.gd   열차 생성, 시간 진행에 따른 도착/출발 신호, 전광판 조회
     route_planner.gd     시간표 기반 최단 도착 경로 (미션 검증, 힌트용)
-    villain_director.gd  빌런 이벤트 추첨과 결과 계산
+    villain_director.gd  빌런 이벤트 추첨과 결과 계산 (차내/승강장)
+    crowd_model.gd       시간대·역별 혼잡도
     game_session.gd      미션 한 판: 플레이어 상태, 탑승/하차/환승, 안내방송, 승패
     game_clock.gd        게임 시각 (실제 1초 = 게임 6초, 빨리 감기 30초)
   autoload/game.gd       전역 싱글턴: 데이터 로딩, 현재 세션
@@ -97,9 +107,13 @@ scripts/
     led_board.gd         승강장 열차 도착 안내 전광판 (LED 도트 효과)
     led_ticker.gd        흐르는 안내방송 자막 (LED)
     led_style.gd         LED 색상과 도트 마스크
+    line_map.gd          화면 위 실시간 노선도 (모든 열차 위치)
+    people/person.gd     승객 한 명 (임시 도트, 정수 배율)
+    people/crowd.gd      승객 무리: 대기, 탑승, 하차, 걸어 다니기
 scenes/                  title.tscn (미션 선택), main.tscn (플레이)
 assets/                  폰트, UI 테마
 tests/test_runner.gd     헤드리스 테스트
+mockups/                 UI 개편 시안 (내보내기 제외)
 installer/               Inno Setup 설치 프로그램 스크립트
 .github/workflows/       ci.yml(푸시마다 테스트), release.yml(태그 → 배포)
 export_presets.cfg       Godot Windows 내보내기 설정

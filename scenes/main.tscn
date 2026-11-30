@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/ui/train_view.gd" id="3_train"]
 [ext_resource type="Script" path="res://scripts/ui/led_ticker.gd" id="4_ticker"]
 [ext_resource type="Script" path="res://scripts/ui/led_board.gd" id="5_board"]
+[ext_resource type="Script" path="res://scripts/ui/line_map.gd" id="6_map"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -70,6 +71,12 @@ size_flags_vertical = 4
 value = 100.0
 show_percentage = false
 
+[node name="LineMap" type="Control" parent="Layout"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+script = ExtResource("6_map")
+
 [node name="Stage" type="Control" parent="Layout"]
 clip_contents = true
 layout_mode = 2
@@ -103,7 +110,7 @@ layout_mode = 2
 script = ExtResource("4_ticker")
 
 [node name="Bottom" type="HBoxContainer" parent="Layout"]
-custom_minimum_size = Vector2(0, 108)
+custom_minimum_size = Vector2(0, 96)
 layout_mode = 2
 theme_override_constants/separation = 6
 
@@ -114,7 +121,7 @@ theme_override_constants/separation = 2
 
 [node name="Board" type="Control" parent="Layout/Bottom/Info"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
 script = ExtResource("5_board")
 

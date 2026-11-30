@@ -1,8 +1,18 @@
 {
-  "_comment": "차내 이벤트. 열차가 역을 출발할 때 base_chance 확률(출퇴근 시간대에는 rush_multiplier 배)로 하나가 발생한다. 빌런은 '특정 집단'이 아니라 '행동'을 기준으로 만든다. choice 효과: mental(멘탈 증감), block_next_alight(다음 정차역에서 못 내림), train_delay(열차 지연 초), result(결과 문구). chance가 있으면 success/fail 중 하나가 적용된다.",
   "base_chance": 0.3,
+  "platform_chance": 0.18,
   "rush_multiplier": 1.5,
-  "rush_hours": [[7, 9], [18, 20]],
+  "rush_hours": [
+    [
+      7,
+      9
+    ],
+    [
+      18,
+      20
+    ]
+  ],
+  "_comment": "차내/승강장 이벤트. where: train(열차가 역을 출발할 때 굴림) / platform(승강장에서 기다리는 동안 1분마다 굴림). 발생 확률 = base_chance(또는 platform_chance) × 혼잡도 보정 × 출퇴근 시간대 배율. 빌런은 '특정 집단'이 아니라 '행동'을 기준으로 만든다. choice 효과: mental(멘탈 증감), block_next_alight(다음 정차역에서 못 내림), block_next_board(다음에 들어오는 열차를 못 탐), train_delay(타고 있는 열차 지연 초), line_delay(이 승강장으로 올 열차 전부 지연 초), terminate_next_stop(타고 있는 열차가 다음 정차역에서 운행 종료), result(결과 문구). chance가 있으면 success/fail 중 하나가 적용된다.",
   "events": [
     {
       "id": "speakerphone",
@@ -10,11 +20,28 @@
       "text": "건너편 승객이 스피커폰으로 영상통화를 시작했다. 상대방 목소리까지 객차에 울려 퍼진다.",
       "weight": 10,
       "choices": [
-        { "label": "이어폰을 꽂고 볼륨을 올린다", "mental": -6, "result": "음악 사이로 통화 내용이 새어 들어온다…" },
-        { "label": "옆 칸으로 피신한다", "mental": -2, "result": "조용한 칸을 찾았다. 대신 사람이 더 많다." },
-        { "label": "소리를 줄여 달라고 부탁한다", "chance": 0.5,
-          "success": { "mental": 3, "result": "의외로 순순히 줄여 주었다. 작은 승리!" },
-          "fail": { "mental": -12, "result": "통화가 더 커졌다. 이제 내 얘기까지 하는 것 같다." } }
+        {
+          "label": "이어폰을 꽂고 볼륨을 올린다",
+          "mental": -6,
+          "result": "음악 사이로 통화 내용이 새어 들어온다…"
+        },
+        {
+          "label": "옆 칸으로 피신한다",
+          "mental": -2,
+          "result": "조용한 칸을 찾았다. 대신 사람이 더 많다."
+        },
+        {
+          "label": "소리를 줄여 달라고 부탁한다",
+          "chance": 0.5,
+          "success": {
+            "mental": 3,
+            "result": "의외로 순순히 줄여 주었다. 작은 승리!"
+          },
+          "fail": {
+            "mental": -12,
+            "result": "통화가 더 커졌다. 이제 내 얘기까지 하는 것 같다."
+          }
+        }
       ]
     },
     {
@@ -23,11 +50,28 @@
       "text": "옆자리 승객의 다리가 역을 지날 때마다 영역을 넓혀 온다.",
       "weight": 10,
       "choices": [
-        { "label": "그냥 버틴다", "mental": -5, "result": "몸이 점점 작아지는 기분이다." },
-        { "label": "일어나서 서서 간다", "mental": -3, "result": "다리는 아프지만 마음은 편하다." },
-        { "label": "무릎으로 조용히 국경을 지킨다", "chance": 0.6,
-          "success": { "mental": 2, "result": "국경선 사수 성공." },
-          "fail": { "mental": -8, "result": "상대는 더 강했다…" } }
+        {
+          "label": "그냥 버틴다",
+          "mental": -5,
+          "result": "몸이 점점 작아지는 기분이다."
+        },
+        {
+          "label": "일어나서 서서 간다",
+          "mental": -3,
+          "result": "다리는 아프지만 마음은 편하다."
+        },
+        {
+          "label": "무릎으로 조용히 국경을 지킨다",
+          "chance": 0.6,
+          "success": {
+            "mental": 2,
+            "result": "국경선 사수 성공."
+          },
+          "fail": {
+            "mental": -8,
+            "result": "상대는 더 강했다…"
+          }
+        }
       ]
     },
     {
@@ -36,10 +80,24 @@
       "text": "출입문 바로 앞에 선 승객이 이어폰을 낀 채 미동도 하지 않는다.",
       "weight": 10,
       "choices": [
-        { "label": "미리 \"내릴게요!\"라고 말해 둔다", "mental": -2, "result": "살짝 비켜 주었다. 다음 역에서 내릴 수 있을 것 같다." },
-        { "label": "다음 역에서 어떻게든 되겠지", "chance": 0.5,
-          "success": { "mental": 0, "result": "운 좋게 길이 열렸다." },
-          "fail": { "mental": -4, "block_next_alight": true, "result": "다음 정차역에서는 도저히 빠져나갈 수 없을 것 같다…" } }
+        {
+          "label": "미리 \"내릴게요!\"라고 말해 둔다",
+          "mental": -2,
+          "result": "살짝 비켜 주었다. 다음 역에서 내릴 수 있을 것 같다."
+        },
+        {
+          "label": "다음 역에서 어떻게든 되겠지",
+          "chance": 0.5,
+          "success": {
+            "mental": 0,
+            "result": "운 좋게 길이 열렸다."
+          },
+          "fail": {
+            "mental": -4,
+            "block_next_alight": true,
+            "result": "다음 정차역에서는 도저히 빠져나갈 수 없을 것 같다…"
+          }
+        }
       ]
     },
     {
@@ -48,10 +106,23 @@
       "text": "빈자리라고 생각했는데, 가방이 앉아 있다. 주인은 스마트폰에 몰두 중이다.",
       "weight": 10,
       "choices": [
-        { "label": "포기하고 서서 간다", "mental": -4, "result": "가방은 편안해 보인다." },
-        { "label": "\"여기 자리 있나요?\" 물어본다", "chance": 0.5,
-          "success": { "mental": 6, "result": "가방이 치워졌다. 앉았다!" },
-          "fail": { "mental": -6, "result": "\"사람 와요.\" 종점까지 아무도 오지 않았다." } }
+        {
+          "label": "포기하고 서서 간다",
+          "mental": -4,
+          "result": "가방은 편안해 보인다."
+        },
+        {
+          "label": "\"여기 자리 있나요?\" 물어본다",
+          "chance": 0.5,
+          "success": {
+            "mental": 6,
+            "result": "가방이 치워졌다. 앉았다!"
+          },
+          "fail": {
+            "mental": -6,
+            "result": "\"사람 와요.\" 종점까지 아무도 오지 않았다."
+          }
+        }
       ]
     },
     {
@@ -60,10 +131,23 @@
       "text": "술 냄새를 풍기는 승객이 휘청이며 다가온다. 지금이 아침인지 밤인지 헷갈린다.",
       "weight": 8,
       "choices": [
-        { "label": "슬쩍 자리를 피한다", "mental": -3, "result": "무사히 거리를 벌렸다." },
-        { "label": "눈을 마주치지 않는다", "chance": 0.6,
-          "success": { "mental": -1, "result": "그냥 지나갔다." },
-          "fail": { "mental": -10, "result": "결국 인생 상담이 시작되었다…" } }
+        {
+          "label": "슬쩍 자리를 피한다",
+          "mental": -3,
+          "result": "무사히 거리를 벌렸다."
+        },
+        {
+          "label": "눈을 마주치지 않는다",
+          "chance": 0.6,
+          "success": {
+            "mental": -1,
+            "result": "그냥 지나갔다."
+          },
+          "fail": {
+            "mental": -10,
+            "result": "결국 인생 상담이 시작되었다…"
+          }
+        }
       ]
     },
     {
@@ -72,8 +156,16 @@
       "text": "객차 끝에서 판매원이 우렁찬 목소리로 '만능 충전 케이블'을 소개하기 시작했다.",
       "weight": 8,
       "choices": [
-        { "label": "못 들은 척한다", "mental": -3, "result": "케이블의 장점을 다섯 가지나 알게 되었다." },
-        { "label": "하나 산다", "mental": -1, "result": "생각보다 쓸 만하다? 지갑은 가벼워졌다." }
+        {
+          "label": "못 들은 척한다",
+          "mental": -3,
+          "result": "케이블의 장점을 다섯 가지나 알게 되었다."
+        },
+        {
+          "label": "하나 산다",
+          "mental": -1,
+          "result": "생각보다 쓸 만하다? 지갑은 가벼워졌다."
+        }
       ]
     },
     {
@@ -82,8 +174,16 @@
       "text": "누군가는 덥다고, 누군가는 춥다고 한다. 객차 안 공기가 미묘하다.",
       "weight": 6,
       "choices": [
-        { "label": "약냉방칸으로 옮긴다", "mental": -2, "result": "조금 낫다." },
-        { "label": "그냥 참는다", "mental": -5, "result": "땀인지 한기인지 모를 무언가가 흐른다." }
+        {
+          "label": "약냉방칸으로 옮긴다",
+          "mental": -2,
+          "result": "조금 낫다."
+        },
+        {
+          "label": "그냥 참는다",
+          "mental": -5,
+          "result": "땀인지 한기인지 모를 무언가가 흐른다."
+        }
       ]
     },
     {
@@ -92,8 +192,16 @@
       "text": "여행객이 노선도를 가리키며 길을 묻는다. 같은 1호선인데 왜 행선지가 이렇게 많냐고 한다.",
       "weight": 6,
       "choices": [
-        { "label": "친절하게 알려 준다", "mental": 6, "result": "\"Thank you!\" 마음이 따뜻해졌다." },
-        { "label": "모른 척한다", "mental": -2, "result": "괜히 마음이 불편하다." }
+        {
+          "label": "친절하게 알려 준다",
+          "mental": 6,
+          "result": "\"Thank you!\" 마음이 따뜻해졌다."
+        },
+        {
+          "label": "모른 척한다",
+          "mental": -2,
+          "result": "괜히 마음이 불편하다."
+        }
       ]
     },
     {
@@ -103,7 +211,12 @@
       "text": "[안내방송] 앞 열차와의 간격 조정을 위해 잠시 정차하겠습니다. 바쁘신 고객 여러분께 양해 말씀 드립니다.",
       "weight": 6,
       "choices": [
-        { "label": "…기다린다", "mental": -4, "train_delay": 150, "result": "2분 넘게 멈춰 있었다." }
+        {
+          "label": "…기다린다",
+          "mental": -4,
+          "train_delay": 150,
+          "result": "2분 넘게 멈춰 있었다."
+        }
       ]
     },
     {
@@ -113,7 +226,368 @@
       "text": "[안내방송] 출입문에 가방이 끼어 문을 다시 열겠습니다.",
       "weight": 6,
       "choices": [
-        { "label": "한숨을 쉰다", "mental": -2, "train_delay": 45, "result": "열차가 조금 늦어졌다." }
+        {
+          "label": "한숨을 쉰다",
+          "mental": -2,
+          "train_delay": 45,
+          "result": "열차가 조금 늦어졌다."
+        }
+      ]
+    },
+    {
+      "id": "backpack",
+      "name": "백팩 공격",
+      "text": "앞사람이 멘 커다란 백팩이 열차가 흔들릴 때마다 얼굴을 친다.",
+      "weight": 10,
+      "choices": [
+        {
+          "label": "한 발 물러선다",
+          "mental": -3,
+          "result": "물러섰더니 뒷사람 백팩이 기다리고 있었다."
+        },
+        {
+          "label": "가방을 앞으로 메 달라고 부탁한다",
+          "chance": 0.6,
+          "success": {
+            "mental": 4,
+            "result": "\"아, 죄송해요!\" 평화가 찾아왔다."
+          },
+          "fail": {
+            "mental": -7,
+            "result": "못 들은 척한다. 백팩은 계속 흔들린다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "pole_hugger",
+      "name": "기둥 독점",
+      "text": "승객 한 명이 손잡이 기둥을 온몸으로 끌어안고 기대 서 있다. 잡을 곳이 없다.",
+      "weight": 8,
+      "choices": [
+        {
+          "label": "다리에 힘을 주고 버틴다",
+          "mental": -5,
+          "result": "급정거 때마다 코어 운동이 된다."
+        },
+        {
+          "label": "\"기둥 좀 같이 잡을게요\"",
+          "chance": 0.5,
+          "success": {
+            "mental": 2,
+            "result": "손 하나 들어갈 틈이 생겼다."
+          },
+          "fail": {
+            "mental": -6,
+            "result": "기둥과 한 몸이 된 것 같다. 포기했다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "food_smell",
+      "name": "객차 안 식사",
+      "text": "옆 승객이 뜨끈한 햄버거 봉지를 열었다. 객차 안 공기가 바뀐다.",
+      "weight": 7,
+      "choices": [
+        {
+          "label": "숨을 참는다",
+          "mental": -4,
+          "result": "세 정거장은 무리였다."
+        },
+        {
+          "label": "다른 칸으로 옮긴다",
+          "mental": -2,
+          "result": "이번 칸에서는 김밥 냄새가 난다."
+        }
+      ]
+    },
+    {
+      "id": "livestream",
+      "name": "생방송 중",
+      "text": "누군가 셀카봉을 들고 객차 안에서 생방송을 시작했다. 화면에 내 얼굴이 잡힌다.",
+      "weight": 6,
+      "choices": [
+        {
+          "label": "고개를 돌린다",
+          "mental": -3,
+          "result": "뒤통수만 방송을 탔다."
+        },
+        {
+          "label": "카메라를 향해 손을 흔든다",
+          "chance": 0.5,
+          "success": {
+            "mental": 5,
+            "result": "시청자들이 '출근 화이팅'을 보내 줬다."
+          },
+          "fail": {
+            "mental": -6,
+            "result": "\"방송 방해하지 마세요.\" 왜 내가 혼나지."
+          }
+        }
+      ]
+    },
+    {
+      "id": "wet_umbrella",
+      "name": "젖은 우산",
+      "text": "옆 승객의 젖은 장우산이 바지에 딱 붙어 있다. 물이 스며든다.",
+      "weight": 6,
+      "choices": [
+        {
+          "label": "슬쩍 다리를 뺀다",
+          "mental": -3,
+          "result": "이미 늦었다. 무릎이 축축하다."
+        },
+        {
+          "label": "우산 좀 치워 달라고 한다",
+          "chance": 0.7,
+          "success": {
+            "mental": 1,
+            "result": "우산이 반대편으로 옮겨졌다."
+          },
+          "fail": {
+            "mental": -5,
+            "result": "우산이 오히려 더 가까이 왔다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "sleepy_shoulder",
+      "name": "어깨 정거장",
+      "text": "옆자리 승객이 깊이 잠들어 내 어깨에 머리를 기대 왔다.",
+      "weight": 7,
+      "choices": [
+        {
+          "label": "그냥 어깨를 빌려준다",
+          "mental": -2,
+          "result": "착한 일을 했다. 어깨가 저리다."
+        },
+        {
+          "label": "어깨를 살짝 들썩인다",
+          "chance": 0.6,
+          "success": {
+            "mental": 1,
+            "result": "깜짝 놀라 깨더니 반대쪽으로 기울었다."
+          },
+          "fail": {
+            "mental": -5,
+            "result": "더 깊이 기대 온다. 이제 코까지 곤다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "singalong",
+      "name": "객차 가수",
+      "text": "이어폰을 낀 승객이 노래를 흥얼거리다 점점 목청을 높인다. 고음 구간이 다가온다.",
+      "weight": 6,
+      "choices": [
+        {
+          "label": "내 이어폰 볼륨을 높인다",
+          "mental": -3,
+          "result": "화음이 되어 버렸다."
+        },
+        {
+          "label": "조용히 박수를 친다",
+          "chance": 0.4,
+          "success": {
+            "mental": 4,
+            "result": "민망해하며 노래를 멈췄다."
+          },
+          "fail": {
+            "mental": -5,
+            "result": "앙코르로 알아들었다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "wallet_found",
+      "name": "떨어진 지갑",
+      "text": "좌석 아래에 지갑이 떨어져 있다. 방금 내린 승객 것 같다.",
+      "weight": 5,
+      "choices": [
+        {
+          "label": "역무원에게 맡기겠다고 챙긴다",
+          "mental": 6,
+          "result": "주인에게 돌아갈 것이다. 뿌듯하다."
+        },
+        {
+          "label": "못 본 척한다",
+          "mental": -3,
+          "result": "계속 신경 쓰인다."
+        }
+      ]
+    },
+    {
+      "id": "door_rush",
+      "name": "하차 전 탑승",
+      "text": "문이 열리자마자 밖에서 사람들이 밀고 들어온다. 내리는 사람은 아직 내리지도 못했다.",
+      "weight": 7,
+      "choices": [
+        {
+          "label": "\"내리고 타세요!\" 외친다",
+          "chance": 0.6,
+          "success": {
+            "mental": 3,
+            "result": "잠깐 길이 열렸다. 정의는 살아 있다."
+          },
+          "fail": {
+            "mental": -6,
+            "block_next_alight": true,
+            "result": "인파에 밀려 객차 안쪽으로 떠밀렸다. 다음 역에서 못 내릴 것 같다."
+          }
+        },
+        {
+          "label": "벽에 붙어 버틴다",
+          "mental": -4,
+          "result": "납작해졌지만 자리는 지켰다."
+        }
+      ]
+    },
+    {
+      "id": "emergency_brake",
+      "name": "급정거",
+      "kind": "incident",
+      "text": "[안내방송] 선로 위 장애물 확인으로 열차가 급정거했습니다. 잠시 후 출발하겠습니다.",
+      "weight": 4,
+      "choices": [
+        {
+          "label": "손잡이를 꽉 잡는다",
+          "mental": -5,
+          "train_delay": 120,
+          "result": "모두가 한 방향으로 쏠렸다. 2분 지연."
+        }
+      ]
+    },
+    {
+      "id": "short_turn",
+      "name": "행선지 변경",
+      "kind": "incident",
+      "text": "[안내방송] 차량 고장으로 이 열차는 다음 정차역까지만 운행합니다. 다음 열차를 이용해 주시기 바랍니다.",
+      "weight": 3,
+      "choices": [
+        {
+          "label": "…1호선답다",
+          "mental": -8,
+          "terminate_next_stop": true,
+          "result": "다음 역에서 모두 내려야 한다."
+        }
+      ]
+    },
+    {
+      "id": "line_cutter",
+      "where": "platform",
+      "name": "새치기",
+      "text": "열차를 기다리는 줄 맨 앞에 누군가 자연스럽게 끼어들었다.",
+      "weight": 10,
+      "choices": [
+        {
+          "label": "\"줄 서 있는데요\"",
+          "chance": 0.5,
+          "success": {
+            "mental": 3,
+            "result": "머쓱해하며 뒤로 갔다."
+          },
+          "fail": {
+            "mental": -6,
+            "result": "못 들은 척한다. 뒤에서 한숨 소리가 들린다."
+          }
+        },
+        {
+          "label": "그냥 둔다",
+          "mental": -3,
+          "result": "한 명쯤이야… 하지만 기분은 별로다."
+        }
+      ]
+    },
+    {
+      "id": "rush_crowd",
+      "where": "platform",
+      "name": "승강장 인파",
+      "text": "출근 인파가 승강장을 가득 메웠다. 다음 열차는 탈 수 없을지도 모른다.",
+      "weight": 8,
+      "choices": [
+        {
+          "label": "사람이 적은 끝 칸 쪽으로 걸어간다",
+          "mental": -2,
+          "result": "끝 칸 쪽은 조금 한산하다."
+        },
+        {
+          "label": "이 자리에서 버틴다",
+          "chance": 0.4,
+          "success": {
+            "mental": 0,
+            "result": "운 좋게 앞줄로 밀려났다."
+          },
+          "fail": {
+            "mental": -4,
+            "block_next_board": true,
+            "result": "다음 열차는 이미 꽉 찰 것 같다…"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pigeon",
+      "where": "platform",
+      "name": "승강장 비둘기",
+      "text": "지상 승강장에 비둘기 한 마리가 당당하게 걸어온다. 발밑까지 왔다.",
+      "weight": 5,
+      "choices": [
+        {
+          "label": "조용히 비켜 준다",
+          "mental": -1,
+          "result": "비둘기는 고개도 안 돌린다."
+        },
+        {
+          "label": "발을 굴러 쫓는다",
+          "chance": 0.5,
+          "success": {
+            "mental": 2,
+            "result": "푸드덕. 승리했다."
+          },
+          "fail": {
+            "mental": -5,
+            "result": "푸드덕… 머리 위로 날아갔다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "preceding_delay",
+      "where": "platform",
+      "kind": "incident",
+      "name": "선행 열차 지연",
+      "text": "[안내방송] 선행 열차 고장으로 열차 운행이 지연되고 있습니다. 바쁘신 고객께서는 다른 교통수단을 이용해 주시기 바랍니다.",
+      "weight": 4,
+      "choices": [
+        {
+          "label": "…전광판을 노려본다",
+          "mental": -5,
+          "line_delay": 240,
+          "result": "이쪽 방향 열차가 모두 4분씩 늦어진다."
+        }
+      ]
+    },
+    {
+      "id": "psd_lean",
+      "where": "platform",
+      "name": "스크린도어 기대기",
+      "text": "한 승객이 스크린도어에 등을 기대고 통화 중이다. 바로 그 문 앞이 내 탑승 위치다.",
+      "weight": 5,
+      "choices": [
+        {
+          "label": "옆 문으로 옮긴다",
+          "mental": -1,
+          "result": "옆 문도 줄이 길다."
+        },
+        {
+          "label": "\"거기 기대시면 위험해요\"",
+          "mental": 2,
+          "result": "화들짝 놀라 비켜섰다."
+        }
       ]
     }
   ]

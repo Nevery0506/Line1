@@ -45,14 +45,22 @@ func _draw() -> void:
 		var tr: Train = info["train"]
 		var c := LedStyle.RED if tr.is_express() else LedStyle.AMBER
 		draw_string(font, Vector2(4, y), "%s  %s" % [prefix, tr.display_name()], HORIZONTAL_ALIGNMENT_LEFT, size.x * 0.7, font_size, c)
-		draw_string(font, Vector2(0, y), _eta_text(info), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4, font_size, c)
+		draw_string(font, Vector2(0, y), _eta_text(info, session.station_id, session.clock.time_sec), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4, font_size, c)
 	LedStyle.draw_dot_mask(self, rect)
 
 
-static func _eta_text(info: Dictionary) -> String:
+## 실제 전광판처럼: 도착 / 전역 도착 / 전역 출발 / N분 후
+static func _eta_text(info: Dictionary, station_id: String, t: float) -> String:
 	if info["dwelling"]:
 		return "도착"
+	var tr: Train = info["train"]
+	var i := tr.index_of(station_id)
+	var prev := tr.prev_stop_index(i - 1)
+	if prev >= 0:
+		var st := tr.status_at(t)
+		if st["phase"] == Train.Phase.DWELLING and st["index"] == prev:
+			return "전역 도착"
+		if st["phase"] == Train.Phase.RUNNING and st["index"] > prev and st["index"] <= i:
+			return "전역 출발"
 	var eta: float = info["eta"]
-	if eta <= 60.0:
-		return "곧 도착"
-	return "%d분 후" % int(ceil(eta / 60.0))
+	return "%d분 후" % maxi(1, int(ceil(eta / 60.0)))

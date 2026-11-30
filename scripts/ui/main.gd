@@ -12,6 +12,7 @@ const MAX_LOG_LINES := 3
 @onready var train_view: TrainView = %TrainView
 @onready var ticker: LedTicker = %Ticker
 @onready var board: LedBoard = %Board
+@onready var line_map: LineMap = %LineMap
 @onready var stop_list: Label = %StopList
 @onready var log_label: Label = %LogLabel
 @onready var actions: VBoxContainer = %Actions
@@ -39,6 +40,7 @@ func _ready() -> void:
 	platform_view.session = session
 	train_view.session = session
 	board.session = session
+	line_map.session = session
 
 	session.announcement.connect(_on_announcement)
 	session.notice.connect(_add_log)

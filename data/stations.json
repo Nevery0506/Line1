@@ -1,5 +1,5 @@
 {
-  "_comment": "역 목록과 구간(chain). chain의 stations는 반드시 '하행' 순서(서울에서 멀어지는 방향)로 적는다. run_sec[i]는 stations[i] → stations[i+1] 표준 주행시간(초, 완행 기준 근사치).",
+  "_comment": "역 목록과 구간(chain). map_row는 화면 위쪽 노선도에서 그 구간이 그려질 줄(0=맨 위). chain의 stations는 반드시 '하행' 순서(서울에서 멀어지는 방향)로 적는다. run_sec[i]는 stations[i] → stations[i+1] 표준 주행시간(초, 완행 기준 근사치).",
   "stations": [
     { "id": "seoul",        "name": "서울역",          "name_en": "Seoul Station",       "transfer": ["4호선", "경의·중앙선", "공항철도", "GTX-A"] },
     { "id": "namyeong",     "name": "남영",            "name_en": "Namyeong" },
@@ -52,6 +52,7 @@
   "chains": [
     {
       "id": "trunk",
+      "map_row": 1,
       "_comment": "서울역~구로 공용 구간",
       "down_dir": "인천·천안", "up_dir": "서울",
       "stations": ["seoul", "namyeong", "yongsan", "noryangjin", "daebang", "singil", "yeongdeungpo", "sindorim", "guro"],
@@ -59,6 +60,7 @@
     },
     {
       "id": "gyeongin",
+      "map_row": 0,
       "_comment": "경인선 구로~인천",
       "down_dir": "인천", "up_dir": "서울",
       "stations": ["guro", "guil", "gaebong", "oryu_dong", "onsu", "yeokgok", "sosa", "bucheon", "jung_dong", "songnae", "bugae", "bupyeong", "baegun", "dongam", "ganseok", "juan", "dohwa", "jemulpo", "dowon", "dongincheon", "incheon"],
@@ -66,6 +68,7 @@
     },
     {
       "id": "gyeongbu",
+      "map_row": 2,
       "_comment": "경부선 구로~수원 (실제 노선은 천안·신창까지 이어짐)",
       "down_dir": "천안", "up_dir": "서울",
       "stations": ["guro", "gasan", "doksan", "geumcheon", "seoksu", "gwanak", "anyang", "myeonghak", "geumjeong", "gunpo", "dangjeong", "uiwang", "skku", "hwaseo", "suwon"],
@@ -73,6 +76,7 @@
     },
     {
       "id": "gwangmyeong_shuttle",
+      "map_row": 3,
       "_comment": "광명셔틀 분기",
       "down_dir": "광명", "up_dir": "영등포",
       "stations": ["geumcheon", "gwangmyeong"],

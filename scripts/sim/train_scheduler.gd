@@ -33,6 +33,41 @@ func build(from_sec: float, to_sec: float, rng: RandomNumberGenerator = null,
 				t += sp.headway_sec
 				seq += 1
 	trains.sort_custom(func(a: Train, b: Train) -> bool: return a.dep(0) < b.dep(0))
+	enforce_headways(-INF)
+
+
+## 같은 선로(같은 역·같은 방향·완행/급행 구분)에는 한 번에 한 열차만 설 수 있다.
+## 앞 열차가 떠난 뒤 MIN_GAP_SEC가 지나야 다음 열차가 도착하도록 뒤 열차를 늦춘다.
+## 지연이 뒤따르는 열차로 번지는 효과(열차 몰림)도 이것으로 생긴다.
+## from_t 이전에 이미 도착한 열차는 건드리지 않는다.
+const MIN_GAP_SEC := 45.0
+
+func enforce_headways(from_t: float) -> void:
+	for _pass in 8:
+		var changed := false
+		var groups: Dictionary = {}  # "역|방향|급행" -> [[Train, index], ...]
+		for tr in trains:
+			for i in tr.stops.size():
+				var key := "%s|%d|%d" % [tr.station_at(i), tr.direction, 1 if tr.is_express() else 0]
+				if not groups.has(key):
+					groups[key] = []
+				(groups[key] as Array).append([tr, i])
+		for key: String in groups:
+			var list: Array = groups[key]
+			list.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Train).arr(a[1]) < (b[0] as Train).arr(b[1]))
+			for k in range(1, list.size()):
+				var prev: Train = list[k - 1][0]
+				var pi: int = list[k - 1][1]
+				var cur: Train = list[k][0]
+				var ci: int = list[k][1]
+				if cur.arr(ci) <= from_t:
+					continue
+				var need := prev.dep(pi) + MIN_GAP_SEC - cur.arr(ci)
+				if need > 0.5:
+					cur.delay_from(cur.arr(ci) - 0.001, need)
+					changed = true
+		if not changed:
+			return
 
 
 func _make_train(sp: ServicePattern, dir: int, start_sec: float, seq: int) -> Train:
@@ -123,3 +158,41 @@ func upcoming(station_id: String, direction: int, t: float, limit: int = 3) -> A
 
 func delay_train(tr: Train, t: float, sec: float) -> void:
 	tr.delay_from(t, sec)
+	enforce_headways(t)
+
+
+## station_id 승강장(direction 방향)에 아직 도착하지 않은 열차를 모두 sec만큼 늦춘다 (선행 열차 고장 등).
+func delay_trains_to(station_id: String, direction: int, t: float, sec: float) -> void:
+	for tr in trains:
+		if tr.direction != direction:
+			continue
+		var i := tr.index_of(station_id)
+		if i >= 0 and tr.arr(i) > t:
+			tr.delay_from(t, sec)
+	enforce_headways(t)
+
+
+## 승강장 화면용: station_id(direction 방향)에 접근 중·정차 중·막 출발한 열차.
+## 반환: { "train": Train, "index": int } 또는 빈 Dictionary
+func train_near_platform(station_id: String, direction: int, t: float, approach_sec: float, depart_sec: float) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score := INF
+	for tr in trains:
+		if tr.direction != direction:
+			continue
+		var i := tr.index_of(station_id)
+		if i < 0 or not tr.stops_at_index(i):
+			continue
+		var leave := tr.dep(i) if i < tr.last_index() else tr.arr(i) + 60.0
+		if t < tr.arr(i) - approach_sec or t > leave + depart_sec:
+			continue
+		# 정차 중인 열차 > 접근 중 > 출발 중 순으로 우선
+		var score := 0.0
+		if t < tr.arr(i):
+			score = tr.arr(i) - t
+		elif t > leave:
+			score = 1000.0 + t - leave
+		if score < best_score:
+			best_score = score
+			best = { "train": tr, "index": i }
+	return best
