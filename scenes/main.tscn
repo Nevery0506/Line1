@@ -73,7 +73,7 @@ show_percentage = false
 
 [node name="LineMap" type="Control" parent="Layout"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
 script = ExtResource("6_map")
 

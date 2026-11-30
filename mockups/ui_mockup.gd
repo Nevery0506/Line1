@@ -156,7 +156,7 @@ func _build_a() -> void:
 	hb.add_child(_mental_bar(64))
 	col.add_child(bar)
 
-	col.add_child(_line_map(54))
+	col.add_child(_line_map(52))
 
 	# 장면 + 오버레이
 	var stage := _stage()
@@ -243,7 +243,7 @@ func _build_b() -> void:
 	col.set_anchors_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 0)
 	add_child(col)
-	col.add_child(_line_map(54))
+	col.add_child(_line_map(52))
 	var tick := LedTicker.new()
 	tick.custom_minimum_size = Vector2(0, 14)
 	col.add_child(tick)

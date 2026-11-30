@@ -107,7 +107,7 @@ scripts/
     led_board.gd         승강장 열차 도착 안내 전광판 (LED 도트 효과)
     led_ticker.gd        흐르는 안내방송 자막 (LED)
     led_style.gd         LED 색상과 도트 마스크
-    line_map.gd          화면 위 실시간 노선도 (모든 열차 위치)
+    line_map.gd          화면 위 열차 위치 정보 (내 진행 방향: 뒤 2역 + 앞 5역, 같은 방향 완행·급행)
     people/person.gd     승객 한 명 (임시 도트, 정수 배율)
     people/crowd.gd      승객 무리: 대기, 탑승, 하차, 걸어 다니기
 scenes/                  title.tscn (미션 선택), main.tscn (플레이)

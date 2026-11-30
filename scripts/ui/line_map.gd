@@ -1,24 +1,32 @@
 class_name LineMap
 extends Control
-## 화면 위쪽 실시간 노선도 (열차 위치 정보).
-## - 노선 모식도: stations.json의 chain마다 map_row 줄에 그린다 (경인선 위, 경부선 아래 등)
-## - 모든 열차 위치: 하행은 선 아래, 상행은 선 위. 급행 빨강, 완행 주황.
-## - 내가 탄 열차는 크게 깜빡이고, 승강장에 있으면 내 위치(노란 표시), 목적지는 깃발.
+## 화면 위쪽 "내 진행 방향" 열차 위치 정보.
+##   지나온 역 2개(흐리게) ─ 현재 역 ─ 앞으로 5개 역
+##   (위에서부터: 열차 이름표 / 급행 줄 / 완행 줄 / 노선과 역 / 역 이름)
+## - 내가 가는 방향의 열차만 표시 (완행·급행 모두). 내 앞/뒤 열차를 한눈에 본다.
+## - 분기역에서는 목적지 쪽 노선을 따라간다 (열차에 타고 있으면 그 열차의 경로).
+## - 내 열차는 노란색으로 깜빡이고, 승강장에 있으면 현재 역에 내 위치 표시.
 
 const SMALL_FONT := preload("res://assets/fonts/Galmuri9.ttf")
-const SMALL := 10                      ## 갈무리9 크기
+const SMALL := 10
+const BEHIND := 2
+const AHEAD := 5
+
 const BG := Color("10141c")
 const LINE := Color("0052a4")
 const LINE_LIGHT := Color("3b78c4")
+const LINE_DIM := Color("1d3557")
 const DOT := Color("dfe6f0")
-const LABEL := Color("9aa7b8")
+const LABEL := Color("c3cdd9")
+const LABEL_DIM := Color("5f6b7a")
 const LOCAL_TRAIN := Color("ffb000")
 const EXPRESS_TRAIN := Color("ff3b30")
 const ME := Color("f2c230")
 const GOAL := Color("3dff6e")
 
-const PAD_X := 12.0
-const ROW_Y := [13.0, 26.0, 38.0, 47.0]  ## map_row별 y
+const PAD_X := 26.0
+const LINE_Y := 30.0
+const EXPRESS_LANE := 8.0  ## 급행은 완행 위 한 줄 (실제로도 급행선을 따로 달리는 구간이 많다)
 
 var session: GameSession
 var _blink := 0.0
@@ -30,14 +38,64 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
-func station_point(station_id: String) -> Vector2:
+## 표시할 역 목록(진행 방향 순서)과 현재 역의 위치.
+## 반환: { "stations": PackedStringArray, "current": int, "direction": int }
+func build_strip() -> Dictionary:
 	var net := session.network
-	if not net.map_pos.has(station_id):
-		return Vector2(-100, -100)
-	var mp: Vector2i = net.map_pos[station_id]
-	var dx := (size.x - PAD_X * 2.0) / float(maxi(1, net.map_cols - 1))
-	var row_y: float = ROW_Y[clampi(mp.y, 0, ROW_Y.size() - 1)]
-	return Vector2(roundf(PAD_X + mp.x * dx), row_y)
+	var dir := session.direction
+	var anchor := session.station_id
+	var ahead := PackedStringArray()
+
+	var tr := session.train
+	if tr != null:
+		dir = tr.direction
+		var pos := tr.position_at(session.clock.time_sec)
+		var ai: int = pos.get("a", tr.status_at(session.clock.time_sec)["index"])
+		anchor = tr.station_at(ai)
+		for i in range(ai + 1, tr.stops.size()):
+			ahead.append(tr.station_at(i))
+	else:
+		# 목적지가 이 방향에 있으면 목적지 경로를 따라간다
+		var path := net.find_path(anchor, session.destination_id)
+		if path.size() > 1 and net.next_stations(anchor, dir).has(path[1]):
+			for k in range(1, path.size()):
+				var prev := path[k - 1]
+				if not net.next_stations(prev, dir).has(path[k]):
+					break
+				ahead.append(path[k])
+	# 모자라면 같은 방향으로 계속 이어 붙인다
+	var last := anchor if ahead.is_empty() else ahead[ahead.size() - 1]
+	while ahead.size() < AHEAD:
+		var nexts := net.next_stations(last, dir)
+		if nexts.is_empty():
+			break
+		last = nexts[0]
+		ahead.append(last)
+	if ahead.size() > AHEAD:
+		ahead = ahead.slice(0, AHEAD)
+
+	# 지나온 역
+	var behind := PackedStringArray()
+	var back := Train.Dir.UP if dir == Train.Dir.DOWN else Train.Dir.DOWN
+	var cur := anchor
+	if tr != null:
+		var ai2 := tr.index_of(anchor)
+		for i in range(ai2 - 1, maxi(-1, ai2 - 1 - BEHIND), -1):
+			behind.append(tr.station_at(i))
+		if not behind.is_empty():
+			cur = behind[behind.size() - 1]
+	while behind.size() < BEHIND:
+		var prevs := net.next_stations(cur, back)
+		if prevs.is_empty():
+			break
+		cur = prevs[0]
+		behind.append(cur)
+	behind.reverse()
+
+	var stations := behind.duplicate()
+	stations.append(anchor)
+	stations.append_array(ahead)
+	return { "stations": stations, "current": behind.size(), "direction": dir }
 
 
 func _draw() -> void:
@@ -46,98 +104,127 @@ func _draw() -> void:
 		return
 	var net := session.network
 	var t := session.clock.time_sec
+	var strip := build_strip()
+	var stations: PackedStringArray = strip["stations"]
+	var current: int = strip["current"]
+	var dir: int = strip["direction"]
+	if stations.size() < 2:
+		return
+	var dx := (size.x - PAD_X * 2.0) / float(stations.size() - 1)
+	var xs := PackedFloat32Array()
+	var index := {}
+	for k in stations.size():
+		xs.append(roundf(PAD_X + k * dx))
+		index[stations[k]] = k
 
-	# 노선
-	for link in net.map_links:
-		var a := station_point(link[0])
-		var b := station_point(link[1])
-		draw_line(a, b, LINE, 3.0)
-		draw_line(a, b, LINE_LIGHT, 1.0)
+	# 선: 지나온 구간은 어둡게
+	for k in range(stations.size() - 1):
+		var c := LINE_DIM if k < current else LINE
+		draw_rect(Rect2(xs[k], LINE_Y - 1, xs[k + 1] - xs[k], 3), c)
+		if k >= current:
+			draw_rect(Rect2(xs[k], LINE_Y, xs[k + 1] - xs[k], 1), LINE_LIGHT)
+	# 진행 방향 화살표
+	var ax := xs[xs.size() - 1] + 6
+	draw_colored_polygon(PackedVector2Array([Vector2(ax, LINE_Y - 4), Vector2(ax + 6, LINE_Y + 0.5), Vector2(ax, LINE_Y + 5)]), LINE_LIGHT)
 
-	# 역 점
-	for sid: String in net.map_pos:
-		var p := station_point(sid)
-		var major := not net.transfers(sid).is_empty()
-		draw_rect(Rect2(p.x - 1, p.y - 1, 3 if major else 2, 3 if major else 2), DOT)
+	# 역
+	var mine := session.train
+	var font := get_theme_default_font()
+	for k in stations.size():
+		var sid := stations[k]
+		var passed := k < current
+		var skipped := mine != null and mine.index_of(sid) >= 0 and not mine.stops_at_index(mine.index_of(sid))
+		var col := LABEL_DIM if passed or skipped else LABEL
+		if sid == session.destination_id:
+			col = GOAL
+		if k == current:
+			col = ME
+		var r := 3.0 if not skipped else 2.0
+		draw_circle(Vector2(xs[k], LINE_Y + 0.5), r, col if not skipped else LABEL_DIM)
+		if not skipped:
+			draw_circle(Vector2(xs[k], LINE_Y + 0.5), r - 1.5, BG)
+		draw_string(font, Vector2(xs[k] - dx * 0.5, LINE_Y + 17), net.station_name(sid),
+				HORIZONTAL_ALIGNMENT_CENTER, dx, 12, col)
+		if sid == session.destination_id:
+			draw_rect(Rect2(xs[k], LINE_Y - 12, 1, 9), GOAL)
+			draw_rect(Rect2(xs[k] + 1, LINE_Y - 12, 5, 3), GOAL)
 
-	# 이름 표시: 현재 역 > 목적지 > 종착·분기역 순으로, 겹치면 낮은 순위는 생략
-	var order: Array = [[session.station_id, ME], [session.destination_id, GOAL]]
-	for sid: String in net.map_pos:
-		var deg := net.next_stations(sid, Train.Dir.DOWN).size() + net.next_stations(sid, Train.Dir.UP).size()
-		if deg != 2:
-			order.append([sid, LABEL])
-	var used: Array[Rect2] = []
-	var done := {}
-	for entry: Array in order:
-		var sid: String = entry[0]
-		if done.has(sid):
+	# 같은 방향 열차 (완행·급행)
+	var tags: Array[Rect2] = []
+	var on := fmod(_blink, 0.6) < 0.4
+	var items: Array[Dictionary] = []
+	for tr in session.scheduler.trains:
+		if tr.direction != dir:
 			continue
-		done[sid] = true
-		var r := _label_rect(sid)
+		var pos := tr.position_at(t)
+		if pos.is_empty():
+			continue
+		var sa := tr.station_at(pos["a"])
+		var sb := tr.station_at(pos["b"])
+		if not index.has(sa) or not index.has(sb):
+			continue
+		var ka: int = index[sa]
+		var kb: int = index[sb]
+		if kb != ka and kb != ka + 1:
+			continue
+		var x := lerpf(xs[ka], xs[kb], smoothstep(0.0, 1.0, pos["f"]))
+		items.append({ "train": tr, "x": roundf(x) })
+	# 이름표 자리는 내 열차 → 급행 → 완행 순으로 차지하고, 그리기는 내 열차를 맨 위에
+	var label_order: Array[Dictionary] = items.duplicate()
+	label_order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _label_rank(a["train"], mine) < _label_rank(b["train"], mine))
+	var shown := {}
+	for it in label_order:
+		var tr: Train = it["train"]
+		var tag := _tag_rect(tr, it["x"], tr == mine)
 		var free := true
-		for u in used:
-			if u.grow(2.0).intersects(r):
+		for u in tags:
+			if u.grow(2.0).intersects(tag):
 				free = false
 				break
 		if free:
-			used.append(r)
-			draw_string(SMALL_FONT, Vector2(r.position.x, r.end.y - 2), net.station_name(sid),
-					HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL, entry[1])
-
-	# 다른 열차들
-	var mine: Train = session.train
-	for tr in session.scheduler.trains:
-		if tr == mine:
-			continue
-		var pos := _train_point(tr, t)
-		if pos.x < 0.0:
-			continue
+			tags.append(tag)
+			shown[tr.id] = tag
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["train"] != mine and b["train"] == mine)
+	for it in items:
+		var tr: Train = it["train"]
+		var x: float = it["x"]
+		var is_me := tr == mine
 		var c := EXPRESS_TRAIN if tr.is_express() else LOCAL_TRAIN
-		var y := pos.y + (2.0 if tr.direction == Train.Dir.DOWN else -4.0)
-		draw_rect(Rect2(roundf(pos.x) - 1, roundf(y), 3, 2), c)
+		if is_me:
+			c = ME if on else Color.WHITE
+		var lane := EXPRESS_LANE if tr.is_express() else 0.0
+		var body := Rect2(x - 6, LINE_Y - 7 - lane, 12, 5)
+		draw_rect(body.grow(1), Color.BLACK)
+		draw_rect(body, c)
+		draw_rect(Rect2(x + 4, body.position.y + 1, 2, 2), Color.BLACK)  # 진행 방향(앞) 창
+		if shown.has(tr.id):
+			var tag: Rect2 = shown[tr.id]
+			draw_string(SMALL_FONT, Vector2(tag.position.x, tag.end.y - 1), _tag_text(tr, is_me),
+					HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL, ME if is_me else c)
 
-	# 목적지 깃발
-	var g := station_point(session.destination_id)
-	draw_rect(Rect2(g.x, g.y - 9, 1, 8), GOAL)
-	draw_rect(Rect2(g.x + 1, g.y - 9, 4, 3), GOAL)
-
-	# 나
-	var on := fmod(_blink, 0.6) < 0.4
-	if mine != null:
-		var mp := _train_point(mine, t)
-		if mp.x >= 0.0:
-			var y := mp.y + (2.0 if mine.direction == Train.Dir.DOWN else -5.0)
-			draw_rect(Rect2(roundf(mp.x) - 3, roundf(y) - 1, 7, 4), Color.BLACK)
-			draw_rect(Rect2(roundf(mp.x) - 2, roundf(y), 5, 2), ME if on else Color.WHITE)
-	elif session.player_state == GameSession.PlayerState.ON_PLATFORM and on:
-		var p := station_point(session.station_id)
-		var y := p.y + (4.0 if session.direction == Train.Dir.DOWN else -7.0)
-		draw_rect(Rect2(p.x - 2, y, 5, 3), ME)
+	# 승강장에 있는 나
+	if mine == null and session.player_state == GameSession.PlayerState.ON_PLATFORM and on:
+		var px := xs[current]
+		draw_rect(Rect2(px - 2, LINE_Y + 4, 5, 3), ME)
 
 
-func _train_point(tr: Train, t: float) -> Vector2:
-	var pos := tr.position_at(t)
-	if pos.is_empty():
-		return Vector2(-1, -1)
-	var a := station_point(tr.station_at(pos["a"]))
-	var b := station_point(tr.station_at(pos["b"]))
-	return a.lerp(b, smoothstep(0.0, 1.0, pos["f"]))
+## 이름표 우선순위: 내 열차 → 급행 → 완행
+static func _label_rank(tr: Train, mine: Train) -> int:
+	if tr == mine:
+		return 0
+	return 1 if tr.is_express() else 2
 
 
-## 역 이름이 그려질 사각형 (줄에 따라 위/아래/오른쪽)
-func _label_rect(sid: String) -> Rect2:
-	var net := session.network
-	var p := station_point(sid)
-	var mp: Vector2i = net.map_pos[sid]
-	var w := SMALL_FONT.get_string_size(net.station_name(sid), HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL).x
-	var h := 10.0
-	var pos: Vector2
-	match mp.y:
-		0, 1:
-			pos = Vector2(p.x - w * 0.5, p.y - 3 - h)      # 위
-		2:
-			pos = Vector2(p.x - w * 0.5, p.y + 5)          # 아래
-		_:
-			pos = Vector2(p.x + 5, p.y - h * 0.5 + 1)      # 오른쪽
-	pos.x = clampf(pos.x, 1.0, size.x - w - 1.0)
-	return Rect2(pos.round(), Vector2(w, h))
+func _tag_text(tr: Train, is_me: bool) -> String:
+	return ("나 · " if is_me else "") + _short_name(tr)
+
+
+func _tag_rect(tr: Train, x: float, is_me: bool) -> Rect2:
+	var tw := SMALL_FONT.get_string_size(_tag_text(tr, is_me), HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL).x
+	return Rect2(clampf(roundf(x - tw * 0.5), 1.0, size.x - tw - 1.0), 1, tw, 10)
+
+
+## "급행 동인천", "인천", "광명"
+static func _short_name(tr: Train) -> String:
+	var k := tr.service.kind_label()
+	return tr.dest_label if k.is_empty() else "%s %s" % [k, tr.dest_label]

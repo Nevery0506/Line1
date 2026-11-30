@@ -304,6 +304,19 @@ func _test_map_and_crowd() -> void:
 	check(_net.map_pos["guro"] == Vector2i(8, 1) and _net.map_pos["guil"] == Vector2i(9, 0), "구로 분기: 경인선은 위 줄")
 	check(_net.map_pos["gasan"] == Vector2i(9, 2) and _net.map_pos["gwangmyeong"] == Vector2i(12, 3), "경부선 아래 줄, 광명셔틀 맨 아래")
 	check(_net.map_cols == 29 and _net.map_rows == 4, "노선도 크기 %d×%d" % [_net.map_cols, _net.map_rows])
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "bupyeong", "start_time": "07:40", "time_limit_min": 40 }
+	var s := GameSession.new()
+	s.setup(_net, VillainDirector.new(), m, 5)
+	var lm := LineMap.new()
+	lm.session = s
+	var strip := lm.build_strip()
+	check(",".join(strip["stations"]) == "daebang,singil,yeongdeungpo,sindorim,guro,guil,gaebong,oryu_dong" and strip["current"] == 2,
+			"진행 방향 표시: 뒤 2역 + 현재 + 앞 5역, 구로에서 목적지(경인선) 쪽: %s" % ",".join(strip["stations"]))
+	s.switch_platform()
+	strip = lm.build_strip()
+	check(",".join(strip["stations"]) == "guro,sindorim,yeongdeungpo,singil,daebang,noryangjin,yongsan,namyeong" and strip["current"] == 2,
+			"반대 방향(상행): 뒤 구로·신도림, 앞 신길~남영: %s" % ",".join(strip["stations"]))
+	lm.free()
 	var rush := CrowdModel.level(GameClock.parse_hhmm("08:10"))
 	var noon := CrowdModel.level(GameClock.parse_hhmm("13:00"))
 	check(rush > 0.8 and noon < 0.35, "혼잡도: 출근 %.2f / 낮 %.2f" % [rush, noon])
