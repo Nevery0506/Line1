@@ -18,7 +18,10 @@
 [**Releases 페이지**](https://github.com/Nevery0506/Line1/releases/latest)에서 받습니다.
 
 - `Line1_vX.Y.Z_Setup.exe`: 설치 프로그램 (추천). 바탕화면 바로가기를 만들고 **자동 업데이트**를 지원합니다.
-- `Line1_vX.Y.Z_Windows_Portable.zip`: 설치 없이 실행하는 압축판. 새 버전이 나오면 다운로드 페이지로 안내만 합니다.
+  일반 PC(x64)와 ARM 노트북(Snapdragon 등 ARM64)을 자동으로 구분해 맞는 버전을 설치합니다.
+- `Line1_vX.Y.Z_Windows_x64_Portable.zip` / `..._Windows_ARM64_Portable.zip`: 설치 없이 실행하는 압축판. 새 버전이 나오면 다운로드 페이지로 안내만 합니다.
+
+그래픽은 Windows에서 DirectX 11 기반(ANGLE)으로 그려서, OpenGL 드라이버가 없는 ARM 노트북에서도 동작합니다.
 
 > 처음 실행할 때 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
 > 코드 서명 인증서가 없는 개인 제작 프로그램이라 뜨는 경고입니다.

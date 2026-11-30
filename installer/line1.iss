@@ -1,6 +1,7 @@
 ﻿; 1호선 생존기 Windows 설치 프로그램 (Inno Setup 6)
 ; 빌드: ISCC.exe /DAppVersion=0.1.0 installer\line1.iss
-; 입력: build\windows\Line1.exe (Godot 내보내기 결과)
+; 입력: build\windows\Line1.exe (x64), build\windows-arm64\Line1.exe (ARM64) — Godot 내보내기 결과
+; 설치하는 PC가 ARM64(Snapdragon 등)면 ARM64 빌드를, 아니면 x64 빌드를 설치한다.
 ; 출력: dist\Line1_v<버전>_Setup.exe
 
 #ifndef AppVersion
@@ -34,8 +35,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed=x64compatible or arm64
+ArchitecturesInstallIn64BitMode=x64compatible or arm64
 
 [Languages]
 #if FileExists(AddBackslash(CompilerPath) + "Languages\Korean.isl")
@@ -48,7 +49,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\build\windows\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\windows\{#AppExeName}"; DestDir: "{app}"; Check: not IsArm64; Flags: ignoreversion
+Source: "..\build\windows-arm64\{#AppExeName}"; DestDir: "{app}"; Check: IsArm64; Flags: ignoreversion
 Source: "..\assets\icon\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; 설치판 표시 파일: 게임의 자동 업데이트 기능이 이 파일이 있을 때만 설치 프로그램을 내려받아 실행한다.
 Source: "installed.txt"; DestDir: "{app}"; Flags: ignoreversion

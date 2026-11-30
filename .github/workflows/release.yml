@@ -76,7 +76,7 @@ jobs:
           path: |
             ~/godot
             ~/.local/share/godot/export_templates
-          key: godot-${{ env.GODOT_VERSION }}-win64
+          key: godot-${{ env.GODOT_VERSION }}-win64-arm64
 
       - name: Godot 및 Windows 내보내기 템플릿 설치
         if: steps.cache.outputs.cache-hit != 'true'
@@ -89,7 +89,7 @@ jobs:
           curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
           dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           mkdir -p "$dest"
-          unzip -q -o -j templates.tpz "templates/windows_*_x86_64*" "templates/version.txt" -d "$dest"
+          unzip -q -o -j templates.tpz "templates/windows_*_x86_64*" "templates/windows_*_arm64*" "templates/version.txt" -d "$dest"
           rm templates.tpz
 
       - name: 게임 버전 기록
@@ -101,16 +101,18 @@ jobs:
       - name: 테스트
         run: ~/godot/godot --headless --path . -s res://tests/test_runner.gd
 
-      - name: Windows 내보내기
+      - name: Windows 내보내기 (x64, ARM64)
         run: |
-          mkdir -p build/windows
+          mkdir -p build/windows build/windows-arm64
           ~/godot/godot --headless --path . --export-release "Windows Desktop" build/windows/Line1.exe
-          test -s build/windows/Line1.exe
+          ~/godot/godot --headless --path . --export-release "Windows ARM64" build/windows-arm64/Line1.exe
+          file build/windows/Line1.exe | grep -q "x86-64"
+          file build/windows-arm64/Line1.exe | grep -q "Aarch64"
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows-build
-          path: build/windows/Line1.exe
+          path: build/
           if-no-files-found: error
 
   package:
@@ -125,7 +127,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows-build
-          path: build/windows
+          path: build
 
       - name: Inno Setup 준비
         shell: pwsh
@@ -143,7 +145,8 @@ jobs:
       - name: 압축판과 체크섬
         shell: pwsh
         run: |
-          Compress-Archive -Path build\windows\Line1.exe -DestinationPath "dist\Line1_v$($env:VERSION)_Windows_Portable.zip"
+          Compress-Archive -Path build\windows\Line1.exe -DestinationPath "dist\Line1_v$($env:VERSION)_Windows_x64_Portable.zip"
+          Compress-Archive -Path build\windows-arm64\Line1.exe -DestinationPath "dist\Line1_v$($env:VERSION)_Windows_ARM64_Portable.zip"
           Get-ChildItem dist -File |
             ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
             Set-Content -Encoding ascii dist\SHA256SUMS.txt
