@@ -4,6 +4,7 @@ extends Control
 ## - 출발 가속/도착 감속에 맞춰 창밖 풍경 속도가 변하고, 달리는 동안 차체가 흔들린다.
 ## - 역에 가까워지면 창밖에 승강장이 보이고, 정차하면 출입문이 열린다.
 ## - 롱시트에 앉은 승객, 서 있는 승객, 역마다 타고 내리는 승객.
+## (노선·다음 정차역 정보는 화면 위 열차 위치 정보와 아래 LED 콘솔이 보여 준다)
 
 const WALL := Color("d8dde3")
 const CEILING := Color("eef0f2")
@@ -175,7 +176,9 @@ func _draw() -> void:
 
 	draw_rect(Rect2(0, 0, w, h), WALL)
 	draw_rect(Rect2(0, 0, w, 27), CEILING)
-	_draw_route_map(tr, Rect2(8, 2, w - 16, 24), font)
+	# 천장 조명
+	for lx in range(20, int(w), 96):
+		draw_rect(Rect2(lx, 4, 56, 3), Color("fffdf0"))
 
 	var win_top := _win_top() + bob
 	var win_h := roundf(h * 0.30)
@@ -288,28 +291,3 @@ func _sky_color() -> Color:
 	if hour < 19.0:
 		return day.lerp(dusk, (hour - 17.5) / 1.5)
 	return dusk.lerp(night, (hour - 19.0) / 1.0)
-
-
-## 출입문 위 노선도: 지나온 역은 흐리게, 정차역은 점, 통과역은 작은 점, 현재 위치 강조.
-func _draw_route_map(tr: Train, r: Rect2, font: Font) -> void:
-	var st := tr.status_at(session.clock.time_sec)
-	var cur: int = st["index"]
-	var first := maxi(0, cur - 2)
-	var last := mini(tr.last_index(), first + 7)
-	var count := last - first + 1
-	if count < 2:
-		return
-	var step := r.size.x / float(count - 1) * 0.92
-	var y := r.position.y + 3
-	var x0 := r.position.x + 14
-	draw_rect(Rect2(x0, y - 1, step * (count - 1), 3), LedStyle.LINE1_BLUE)
-	for k in count:
-		var i := first + k
-		var px := x0 + step * k
-		var stop := tr.stops_at_index(i)
-		var c := Color("999999") if i < cur else (Color("111111") if stop else Color("8a8a8a"))
-		if i == cur:
-			c = LedStyle.RED
-		draw_circle(Vector2(px, y + 0.5), 3.0 if stop else 1.5, c)
-		draw_string(font, Vector2(px - 30, y + 18), session.network.station_name(tr.station_at(i)),
-				HORIZONTAL_ALIGNMENT_CENTER, 60, 12, c)

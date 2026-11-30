@@ -1,21 +1,33 @@
 extends Control
-## 플레이 화면. GameSession 상태를 그려 주고 플레이어 입력을 전달한다.
+## 플레이 화면 (시안 A: 안내판형).
+##   상태줄(출발→도착 · 시계 · 남은 시간 · 멘탈)
+##   열차 위치 정보(진행 방향 구간)
+##   장면(승강장/차내) + 하단 LED 안내방송 + 좌상단 알림
+##   LED 콘솔: 전광판 또는 다음 정차역 │ 행동 버튼(단축키)
+## 조작: E/R 탑승·하차, Q 건너편, Space 빨리 감기, Tab 알림 기록, 1~9 이벤트 선택
 
 const TITLE_SCENE := "res://scenes/title.tscn"
-const MAX_LOG_LINES := 3
+const MAX_LOG := 60
+const TOAST_SEC := 3.0
 
+@onready var route_label: Label = %RouteLabel
 @onready var clock_label: Label = %ClockLabel
 @onready var time_left_label: Label = %TimeLeftLabel
-@onready var dest_label: Label = %DestLabel
 @onready var mental_bar: ProgressBar = %MentalBar
+@onready var line_map: LineMap = %LineMap
 @onready var platform_view: PlatformView = %PlatformView
 @onready var train_view: TrainView = %TrainView
 @onready var ticker: LedTicker = %Ticker
+@onready var toast: PanelContainer = %Toast
+@onready var toast_label: Label = %ToastLabel
 @onready var board: LedBoard = %Board
-@onready var line_map: LineMap = %LineMap
-@onready var stop_list: Label = %StopList
-@onready var log_label: Label = %LogLabel
-@onready var actions: VBoxContainer = %Actions
+@onready var next_stops: PanelContainer = %NextStops
+@onready var next_head: Label = %NextHead
+@onready var next_list: Label = %NextList
+@onready var next_hint: Label = %NextHint
+@onready var actions: GridContainer = %Actions
+@onready var log_panel: PanelContainer = %LogPanel
+@onready var log_text: Label = %LogText
 @onready var event_panel: PanelContainer = %EventPanel
 @onready var event_title: Label = %EventTitle
 @onready var event_body: Label = %EventBody
@@ -28,6 +40,8 @@ const MAX_LOG_LINES := 3
 
 var session: GameSession
 var _log: PackedStringArray = PackedStringArray()
+var _toast_left := 0.0
+var _keys: Dictionary = {}          ## Key -> Callable (현재 행동 버튼의 단축키)
 var _alight_button: Button
 var _fast_button: Button
 
@@ -53,43 +67,52 @@ func _ready() -> void:
 	back_button.pressed.connect(_on_back)
 
 	var net := session.network
-	dest_label.text = "%s → %s" % [net.station_name(session.mission.get("start", "")), net.station_name(session.destination_id)]
-	ticker.show_text("[%s] %s" % [session.mission.get("title", ""), session.mission.get("description", "")], LedStyle.GREEN)
+	route_label.text = "① %s → %s" % [net.station_name(session.mission.get("start", "")), net.station_name(session.destination_id)]
+	ticker.show_text.call_deferred("[%s] %s" % [session.mission.get("title", ""), session.mission.get("description", "")], LedStyle.GREEN)
 	_add_log("%s까지 %d분 안에 도착하라." % [net.station_call(session.destination_id), int(session.mission.get("time_limit_min", 0))])
-	event_panel.hide()
-	result_panel.hide()
 	_rebuild_actions()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	clock_label.text = GameClock.format_hhmm(session.clock.time_sec)
 	var left := session.time_left()
-	time_left_label.text = "남은시간 %s" % GameClock.format_duration(left)
-	time_left_label.modulate = Color(1, 0.35, 0.3) if left < 300.0 else Color.WHITE
+	time_left_label.text = "남은 %s" % GameClock.format_duration(left)
+	time_left_label.modulate = Color(1, 1, 1, 0.4 + 0.6 * float(int(left) % 2)) if left < 300.0 else Color.WHITE
 	mental_bar.value = session.mental
 
 	var on_train := session.player_state == GameSession.PlayerState.ON_TRAIN
 	platform_view.visible = not on_train
 	train_view.visible = on_train
 	board.visible = not on_train
-	stop_list.visible = on_train
+	next_stops.visible = on_train
 	if on_train:
-		stop_list.text = _stop_list_text()
+		_update_next_stops()
 	if _alight_button != null:
 		_alight_button.disabled = not session.can_alight()
 	if _fast_button != null:
 		_fast_button.set_pressed_no_signal(session.clock.fast)
 
+	if _toast_left > 0.0:
+		_toast_left -= delta
+		toast.modulate.a = clampf(_toast_left / 0.5, 0.0, 1.0)
+		if _toast_left <= 0.0:
+			toast.hide()
+
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		var key := (event as InputEventKey).keycode
-		if session.has_active_event() and key >= KEY_1 and key <= KEY_9:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var key := (event as InputEventKey).keycode
+	if key == KEY_TAB:
+		log_panel.visible = not log_panel.visible
+	elif session.has_active_event():
+		if key >= KEY_1 and key <= KEY_9:
 			session.choose_option(key - KEY_1)
-			get_viewport().set_input_as_handled()
-		elif key == KEY_SPACE and not session.is_finished():
-			session.clock.fast = not session.clock.fast
-			get_viewport().set_input_as_handled()
+	elif _keys.has(key) and not session.is_finished():
+		(_keys[key] as Callable).call()
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 
 # ── 행동 버튼 ──────────────────────────────────────────────
@@ -98,6 +121,7 @@ func _rebuild_actions() -> void:
 	for c in actions.get_children():
 		actions.remove_child(c)
 		c.queue_free()
+	_keys.clear()
 	_alight_button = null
 	_fast_button = null
 	if session.is_finished():
@@ -107,50 +131,74 @@ func _rebuild_actions() -> void:
 	match session.player_state:
 		GameSession.PlayerState.ON_PLATFORM:
 			var trains := session.boardable_trains()
-			for tr in trains:
-				_add_button("탑승 ▶ %s" % tr.display_name(), session.board.bind(tr))
+			var board_keys: Array[Key] = [KEY_E, KEY_R]
+			for k in mini(trains.size(), board_keys.size()):
+				var tr := trains[k]
+				_add_action(board_keys[k], "탑승 " + tr.display_name(), session.board.bind(tr))
 			if trains.is_empty():
-				_add_button("열차를 기다리는 중…", Callable()).disabled = true
+				_add_action(KEY_E, "탑승", Callable()).disabled = true
 			var other := Train.Dir.UP if session.direction == Train.Dir.DOWN else Train.Dir.DOWN
-			_add_button("↔ 건너편: %s" % net.direction_label(session.station_id, other), session.switch_platform)
+			_add_action(KEY_Q, "건너편: " + net.direction_label(session.station_id, other).trim_suffix(" 방면"), session.switch_platform)
 		GameSession.PlayerState.ON_TRAIN:
-			_alight_button = _add_button("하차", session.alight)
+			_alight_button = _add_action(KEY_E, "하차", session.alight)
 
-	_fast_button = _add_button("▶▶ 빨리 감기 [Space]", Callable())
+	_fast_button = _add_action(KEY_SPACE, "배속", func() -> void: session.clock.fast = not session.clock.fast)
 	_fast_button.toggle_mode = true
-	_fast_button.toggled.connect(func(on: bool) -> void: session.clock.fast = on)
+	_add_action(KEY_TAB, "알림 기록", func() -> void: log_panel.visible = not log_panel.visible)
 
 
-func _add_button(text: String, action: Callable) -> Button:
+func _add_action(key: Key, text: String, action: Callable) -> Button:
 	var b := Button.new()
-	b.text = text
+	b.text = "[%s] %s" % [OS.get_keycode_string(key), text]
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.clip_text = true
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.custom_minimum_size = Vector2(148, 18)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.focus_mode = Control.FOCUS_NONE
 	if action.is_valid():
 		b.pressed.connect(action)
+		if key != KEY_TAB:
+			_keys[key] = action
 	actions.add_child(b)
 	return b
 
 
-func _stop_list_text() -> String:
+## 차내 LED: 이번 역 / 다음 정차역들 / 목적지 안내
+func _update_next_stops() -> void:
 	var tr := session.train
 	var net := session.network
 	var t := session.clock.time_sec
 	var st := tr.status_at(t)
 	var idx: int = st["index"]
-	var head := "%s | " % tr.display_name()
 	if st["phase"] == Train.Phase.DWELLING:
-		head += "%s 정차 중" % net.station_name(tr.station_at(idx))
+		next_head.text = "%s · %s 정차 중" % [tr.display_name(), net.station_name(tr.station_at(idx))]
 		idx += 1
 	else:
-		head += "운행 중"
+		var j := tr.next_stop_index(idx)
+		next_head.text = "%s · 이번 역은 %s" % [tr.display_name(), net.station_name(tr.station_at(j)) if j >= 0 else "-"]
 	var parts := PackedStringArray()
 	var i := tr.next_stop_index(idx)
-	while i >= 0 and parts.size() < 5:
+	while i >= 0 and parts.size() < 4:
 		parts.append("%s %d분" % [net.station_name(tr.station_at(i)), int(ceil(maxf(0.0, tr.arr(i) - t) / 60.0))])
 		i = tr.next_stop_index(i + 1)
-	return head + "\n다음 정차: " + " → ".join(parts)
+	next_list.text = " → ".join(parts)
+
+	var di := tr.index_of(session.destination_id)
+	var dest := net.station_name(session.destination_id)
+	if di >= 0 and tr.stops_at_index(di) and di >= idx:
+		var count := 0
+		for k in range(idx, di + 1):
+			if tr.stops_at_index(k):
+				count += 1
+		next_hint.text = "%s까지 %d정거장 · 약 %d분" % [dest, count, int(ceil((tr.arr(di) - t) / 60.0))]
+		next_hint.add_theme_color_override("font_color", Color(0.54, 0.58, 0.64))
+	elif di >= 0 and not tr.stops_at_index(di):
+		next_hint.text = "이 열차는 %s에 서지 않습니다!" % dest
+		next_hint.add_theme_color_override("font_color", LedStyle.RED)
+	else:
+		next_hint.text = "이 열차는 %s에 가지 않습니다" % dest
+		next_hint.add_theme_color_override("font_color", LedStyle.RED)
 
 
 # ── 신호 처리 ──────────────────────────────────────────────
@@ -160,10 +208,15 @@ func _on_announcement(text: String) -> void:
 
 
 func _add_log(text: String) -> void:
-	_log.append(text)
-	while _log.size() > MAX_LOG_LINES:
+	_log.append("%s  %s" % [GameClock.format_hhmm(session.clock.time_sec), text])
+	while _log.size() > MAX_LOG:
 		_log.remove_at(0)
-	log_label.text = "\n".join(_log)
+	log_text.text = "\n".join(_log)
+	toast_label.text = text
+	toast.reset_size()
+	toast.modulate.a = 1.0
+	toast.show()
+	_toast_left = TOAST_SEC
 
 
 func _on_event_started(ev: Dictionary) -> void:
@@ -177,6 +230,7 @@ func _on_event_started(ev: Dictionary) -> void:
 		var b := Button.new()
 		b.text = "%d. %s" % [i + 1, choices[i].get("label", "")]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(session.choose_option.bind(i))
 		event_choices.add_child(b)
 	event_panel.show()

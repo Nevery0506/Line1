@@ -29,7 +29,7 @@ func _init(look_seed: int = 0, start_x: float = 0.0, start_lane: int = 0) -> voi
 	x = start_x
 	target_x = start_x
 	lane = start_lane
-	speed = 9.0 + float(abs(look_seed) % 5)
+	speed = 14.0 + float(abs(look_seed) % 6)
 
 
 ## 목표 지점으로 이동. 도착하면 true.

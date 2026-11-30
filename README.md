@@ -13,15 +13,6 @@
 
 > 현재 그래픽은 모두 **임시 도형**(코드로 그린 사각형)입니다. 도트 그림이 준비되면 교체합니다.
 
-### UI 개편 시안 (검토 중)
-
-실제 게임 부품으로 배치해 본 시안입니다. 에디터에서 `mockups/mockup_a.tscn`, `mockup_b.tscn`을 열고 F6으로 실행할 수 있습니다.
-
-| 시안 A: 안내판형 | 시안 B: 스마트폰형 |
-|---|---|
-| ![A](docs/mockups/a_platform.png) | ![B](docs/mockups/b_platform.png) |
-| ![A 차내](docs/mockups/a_train.png) | ![B 차내](docs/mockups/b_train.png) |
-
 ## 다운로드 (플레이어용)
 
 [**Releases 페이지**](https://github.com/Nevery0506/Line1/releases/latest)에서 받습니다.
@@ -40,12 +31,18 @@
 1. [Godot 4.4](https://godotengine.org/download)를 설치합니다 (.NET 버전 아님, 표준 버전).
 2. Godot에서 `project.godot`을 열고 **F5**를 누릅니다.
 
-조작:
-- 승강장에서 열차가 서 있을 때 **탑승** 버튼을 누릅니다.
-- 열차가 역에 서 있을 때 **하차** 버튼을 누릅니다.
-- **건너편** 버튼: 반대 방향 승강장으로 건너갑니다 (게임 시간 1분 소요).
-- **Space**: 빨리 감기. 열차가 들어오면 자동으로 풀립니다.
-- 빌런 이벤트가 뜨면 선택지를 누르거나 **숫자키 1~9**를 누릅니다. 이벤트 중에는 시간이 멈춥니다.
+조작 (버튼을 클릭해도 됩니다):
+
+| 키 | 동작 |
+|---|---|
+| **E** | 탑승 / 하차 (열차가 서 있을 때) |
+| **R** | 두 번째 열차에 탑승 (급행·완행이 동시에 서 있을 때) |
+| **Q** | 건너편 승강장으로 (게임 시간 1분) |
+| **Space** | 배속. 열차가 들어오면 자동으로 풀립니다 |
+| **Tab** | 알림 기록 |
+| **1~9** | 빌런 이벤트 선택지. 이벤트 중에는 시간이 멈춥니다 |
+
+화면 구성: 위에서부터 상태줄(출발→도착, 시계, 남은 시간, 멘탈) · 열차 위치 정보(내 진행 방향 앞 5역, 같은 방향 완행·급행) · 장면(승강장/차내, 아래 LED 안내방송) · LED 콘솔(승강장 전광판 또는 다음 정차역 │ 행동 버튼).
 
 ## 테스트
 
@@ -113,7 +110,6 @@ scripts/
 scenes/                  title.tscn (미션 선택), main.tscn (플레이)
 assets/                  폰트, UI 테마
 tests/test_runner.gd     헤드리스 테스트
-mockups/                 UI 개편 시안 (내보내기 제외)
 installer/               Inno Setup 설치 프로그램 스크립트
 .github/workflows/       ci.yml(푸시마다 테스트), release.yml(태그 → 배포)
 export_presets.cfg       Godot Windows 내보내기 설정

@@ -24,6 +24,7 @@ const CARS := 10
 const DOOR_W := 28.0
 const APPROACH_SEC := 18.0   ## 접근 애니메이션 길이(게임 초)
 const DEPART_SEC := 18.0
+const PEOPLE_SCALE := 2      ## 열차 높이 대비 실제 사람 키 비율에 맞춘 배율
 
 var session: GameSession
 var crowd := Crowd.new(1)
@@ -112,8 +113,8 @@ func _update_crowd(dt: float) -> void:
 		crowd.clear()
 		crowd.spots = PackedFloat32Array()
 		for d in _door_centers():
-			crowd.spots.append(d - DOOR_W * 0.5 - 6.0)
-			crowd.spots.append(d + DOOR_W * 0.5 + 6.0)
+			crowd.spots.append(d - DOOR_W * 0.5 - 8.0)
+			crowd.spots.append(d + DOOR_W * 0.5 + 8.0)
 		crowd.fill(target)
 		player.x = crowd.spots[mini(3, crowd.spots.size() - 1)] if not crowd.spots.is_empty() else size.x * 0.5
 		player.target_x = player.x
@@ -188,7 +189,8 @@ func _draw() -> void:
 	if session.player_state == GameSession.PlayerState.ON_PLATFORM:
 		all.insert(all.size(), player)
 	for p in all:
-		p.draw(self, Vector2(p.x, floor_y + 20.0 - p.lane * 7.0))
+		var feet_y := minf(size.y - 3.0, floor_y + 30.0 + (1 - p.lane) * 12.0)
+		p.draw(self, Vector2(p.x, feet_y), false, PEOPLE_SCALE)
 
 	_draw_station_sign(Rect2(roundf(w * 0.5 - 140), 6, 280, 46), font)
 

@@ -7,6 +7,47 @@
 [ext_resource type="Script" path="res://scripts/ui/led_board.gd" id="5_board"]
 [ext_resource type="Script" path="res://scripts/ui/line_map.gd" id="6_map"]
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_status"]
+content_margin_left = 4.0
+content_margin_top = 1.0
+content_margin_right = 4.0
+content_margin_bottom = 1.0
+bg_color = Color(0.043, 0.102, 0.2, 1)
+border_width_bottom = 1
+border_color = Color(0, 0.32, 0.64, 1)
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_console"]
+content_margin_left = 3.0
+content_margin_top = 3.0
+content_margin_right = 3.0
+content_margin_bottom = 3.0
+bg_color = Color(0.051, 0.063, 0.09, 1)
+border_width_top = 1
+border_color = Color(0.165, 0.2, 0.259, 1)
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_led"]
+content_margin_left = 4.0
+content_margin_top = 2.0
+content_margin_right = 4.0
+content_margin_bottom = 2.0
+bg_color = Color(0.043, 0.043, 0.043, 1)
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_toast"]
+content_margin_left = 4.0
+content_margin_top = 2.0
+content_margin_right = 4.0
+content_margin_bottom = 2.0
+bg_color = Color(0, 0, 0, 0.75)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.69, 0, 1)
+anti_aliasing = false
+
 [node name="Main" type="Control"]
 layout_mode = 3
 anchors_preset = 15
@@ -23,49 +64,54 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.05, 0.06, 0.08, 1)
+color = Color(0.027, 0.035, 0.051, 1)
 
 [node name="Layout" type="VBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 4.0
-offset_top = 3.0
-offset_right = -4.0
-offset_bottom = -4.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 3
+theme_override_constants/separation = 0
 
-[node name="TopBar" type="HBoxContainer" parent="Layout"]
+[node name="StatusBar" type="PanelContainer" parent="Layout"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_styles/panel = SubResource("StyleBoxFlat_status")
 
-[node name="ClockLabel" type="Label" parent="Layout/TopBar"]
+[node name="Row" type="HBoxContainer" parent="Layout/StatusBar"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="RouteLabel" type="Label" parent="Layout/StatusBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "① 출발 → 도착"
+
+[node name="Spacer" type="Control" parent="Layout/StatusBar/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ClockLabel" type="Label" parent="Layout/StatusBar/Row"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.69, 0, 1)
 text = "07:40"
 
-[node name="TimeLeftLabel" type="Label" parent="Layout/TopBar"]
+[node name="TimeLeftLabel" type="Label" parent="Layout/StatusBar/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "남은시간 40:00"
+theme_override_colors/font_color = Color(1, 0.42, 0.37, 1)
+text = "남은 40:00"
 
-[node name="DestLabel" type="Label" parent="Layout/TopBar"]
-unique_name_in_owner = true
+[node name="MentalCaption" type="Label" parent="Layout/StatusBar/Row"]
 layout_mode = 2
-size_flags_horizontal = 3
-text = "출발 → 도착"
-
-[node name="MentalCaption" type="Label" parent="Layout/TopBar"]
-layout_mode = 2
+theme_override_colors/font_color = Color(0.54, 0.58, 0.64, 1)
 text = "멘탈"
 
-[node name="MentalBar" type="ProgressBar" parent="Layout/TopBar"]
+[node name="MentalBar" type="ProgressBar" parent="Layout/StatusBar/Row"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(90, 8)
+custom_minimum_size = Vector2(64, 6)
 layout_mode = 2
 size_flags_vertical = 4
 value = 100.0
@@ -103,47 +149,121 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("3_train")
 
-[node name="Ticker" type="Control" parent="Layout"]
+[node name="Ticker" type="Control" parent="Layout/Stage"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 16)
-layout_mode = 2
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -14.0
+grow_horizontal = 2
+grow_vertical = 0
 script = ExtResource("4_ticker")
 
-[node name="Bottom" type="HBoxContainer" parent="Layout"]
-custom_minimum_size = Vector2(0, 96)
+[node name="Toast" type="PanelContainer" parent="Layout/Stage"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+offset_left = 6.0
+offset_top = 6.0
+offset_right = 60.0
+offset_bottom = 24.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_toast")
+
+[node name="ToastLabel" type="Label" parent="Layout/Stage/Toast"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.69, 0, 1)
+text = "알림"
+
+[node name="Console" type="PanelContainer" parent="Layout"]
+custom_minimum_size = Vector2(0, 66)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_console")
+
+[node name="Row" type="HBoxContainer" parent="Layout/Console"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="Info" type="VBoxContainer" parent="Layout/Bottom"]
+[node name="Board" type="Control" parent="Layout/Console/Row"]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 2
-
-[node name="Board" type="Control" parent="Layout/Bottom/Info"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
-layout_mode = 2
 script = ExtResource("5_board")
 
-[node name="StopList" type="Label" parent="Layout/Bottom/Info"]
+[node name="NextStops" type="PanelContainer" parent="Layout/Console/Row"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
-autowrap_mode = 3
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_led")
 
-[node name="LogLabel" type="Label" parent="Layout/Bottom/Info"]
+[node name="Lines" type="VBoxContainer" parent="Layout/Console/Row/NextStops"]
+layout_mode = 2
+theme_override_constants/separation = 1
+
+[node name="NextHead" type="Label" parent="Layout/Console/Row/NextStops/Lines"]
 unique_name_in_owner = true
 layout_mode = 2
-size_flags_vertical = 3
-theme_override_colors/font_color = Color(0.65, 0.72, 0.8, 1)
+theme_override_colors/font_color = Color(0.24, 1, 0.43, 1)
+text = "열차 · 이번 역은"
 clip_text = true
 
-[node name="Actions" type="VBoxContainer" parent="Layout/Bottom"]
+[node name="NextList" type="Label" parent="Layout/Console/Row/NextStops/Lines"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 0)
 layout_mode = 2
-theme_override_constants/separation = 2
+theme_override_colors/font_color = Color(1, 0.69, 0, 1)
+text = "다음 정차역"
+clip_text = true
+
+[node name="NextHint" type="Label" parent="Layout/Console/Row/NextStops/Lines"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.54, 0.58, 0.64, 1)
+text = "목적지 안내"
+clip_text = true
+
+[node name="Actions" type="GridContainer" parent="Layout/Console/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+theme_override_constants/h_separation = 3
+theme_override_constants/v_separation = 2
+columns = 2
+
+[node name="LogPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -200.0
+offset_top = -110.0
+offset_right = 200.0
+offset_bottom = 110.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Box" type="VBoxContainer" parent="LogPanel"]
+layout_mode = 2
+
+[node name="LogTitle" type="Label" parent="LogPanel/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.69, 0, 1)
+text = "알림 기록  [Tab] 닫기"
+
+[node name="LogText" type="Label" parent="LogPanel/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(380, 180)
+layout_mode = 2
+size_flags_vertical = 3
+autowrap_mode = 3
+clip_text = true
+vertical_alignment = 2
 
 [node name="EventPanel" type="PanelContainer" parent="."]
 unique_name_in_owner = true
@@ -155,7 +275,7 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -180.0
-offset_top = -90.0
+offset_top = -80.0
 offset_right = 180.0
 offset_bottom = 70.0
 grow_horizontal = 2
@@ -220,8 +340,8 @@ autowrap_mode = 3
 
 [node name="Buttons" type="HBoxContainer" parent="ResultPanel/Box"]
 layout_mode = 2
-alignment = 1
 theme_override_constants/separation = 8
+alignment = 1
 
 [node name="RetryButton" type="Button" parent="ResultPanel/Box/Buttons"]
 unique_name_in_owner = true
