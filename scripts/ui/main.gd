@@ -1,7 +1,7 @@
 extends Control
 ## 플레이 화면 (시안 A: 안내판형).
 ##   상태줄(출발→도착 · 시계 · 남은 시간 · 멘탈)
-##   열차 위치 정보(진행 방향 구간)
+##   열차 위치 정보(진행 방향 구간, 탑승 중에만)
 ##   장면(승강장/차내) + 하단 LED 안내방송 + 좌상단 알림
 ##   LED 콘솔: 전광판 또는 다음 정차역 │ 행동 버튼(단축키)
 ## 조작: E/R 탑승·하차, Q 건너편, Space 빨리 감기, Tab 알림 기록, 1~9 이벤트 선택
@@ -83,6 +83,7 @@ func _process(delta: float) -> void:
 	var on_train := session.player_state == GameSession.PlayerState.ON_TRAIN
 	platform_view.visible = not on_train
 	train_view.visible = on_train
+	line_map.visible = on_train   # 열차 위치 안내는 탑승한 뒤에만 보인다
 	board.visible = not on_train
 	next_stops.visible = on_train
 	if on_train:
