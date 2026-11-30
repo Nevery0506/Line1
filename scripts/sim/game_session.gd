@@ -427,6 +427,14 @@ func trigger_incident(cause: Dictionary, delay_sec: float, at_station: String = 
 ## 내가 탄 열차, 또는 내 역으로 오는 같은 방향 열차가 장애·간격 조정으로 역에 묶이면 휴대전화로 알린다.
 func _check_held_trains() -> void:
 	var t := clock.time_sec
+	# 내가 탄 열차가 역과 역 사이에서 앞 열차 때문에 멈췄다
+	if train != null and train.is_signal_waiting(t):
+		var i: int = train.status_at(t)["index"]
+		var skey := "signal:%d:%d" % [train.id, i]
+		if not _held_notified.has(skey):
+			_held_notified[skey] = true
+			announcement.emit("앞 열차와의 간격 조정을 위해 잠시 정차하겠습니다. 바쁘신 고객 여러분께 양해 말씀 드립니다.")
+			phone_alert.emit("타고 있는 열차가 %s 앞에서 열차 간격 조정 때문에 멈췄다 (약 %d분)" % [network.station_call(train.station_at(i)), maxi(1, int(round((train.signal_window(i).y - t) / 60.0)))])
 	var dir := train.direction if train != null else direction
 	for tr in scheduler.trains:
 		var mine := tr == train

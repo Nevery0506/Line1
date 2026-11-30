@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_random_express()
 	_test_generated_network()
 	_test_crowd_lanes()
+	_test_signal_stop()
 	_test_scenes_load()
 	print("")
 	if _failures == 0:
@@ -702,6 +703,35 @@ func _test_crowd_lanes() -> void:
 		if p.state != Person.State.SIT and (p.lane < 0 or p.lane >= c.lanes):
 			floating += 1
 	check(floating == 0, "앉았다 일어난 승객도 서 있는 줄에 선다 (공중에 뜬 승객 %d명)" % floating)
+
+
+func _test_signal_stop() -> void:
+	print("[역 사이 신호 대기]")
+	var sch := TrainScheduler.new(_net)
+	sch.build(GameClock.parse_hhmm("07:00"), GameClock.parse_hhmm("09:00"))
+	var t := GameClock.parse_hhmm("08:00")
+	sch.block_station("bupyeong", [Train.Dir.DOWN], t, t + 8 * 60.0, "열차 고장")
+	var found: Train = null
+	var fi := -1
+	for tr in sch.trains:
+		for i in range(1, tr.stops.size()):
+			if tr.signal_window(i) != Vector2.ZERO:
+				found = tr
+				fi = i
+				break
+		if found != null:
+			break
+	check(found != null, "앞 열차 때문에 역 앞에서 기다리는 열차가 생긴다")
+	if found == null:
+		return
+	var w := found.signal_window(fi)
+	var mid := (w.x + w.y) * 0.5
+	var p1 := found.position_at(w.x + 1.0)
+	var p2 := found.position_at(w.y - 1.0)
+	check(found.speed_at(mid) == 0.0 and found.is_signal_waiting(mid), "%s: %s 앞에서 %d초 동안 완전히 멈춘다 (속도 0)" % [found.display_name(), _net.station_name(found.station_at(fi)), int(w.y - w.x)])
+	check(is_equal_approx(float(p1["f"]), float(p2["f"])), "멈춘 동안 위치도 그대로 (%.2f → %.2f)" % [p1["f"], p2["f"]])
+	check(not found.near_station_at(mid), "신호 대기 중에는 창밖에 승강장이 아니라 바깥 풍경")
+	check(found.speed_at(w.x - 30.0) > 0.0 and found.speed_at(w.y + 5.0) > 0.0, "멈추기 전 감속, 신호가 풀리면 천천히 진입")
 
 
 func _test_scenes_load() -> void:

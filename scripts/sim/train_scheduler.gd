@@ -150,6 +150,7 @@ func simulate() -> void:
 		for st in tr.stops:
 			st["hold"] = ""
 			st["hold_cause"] = ""
+			st["wait_from"] = -1.0
 	for tr in trains:
 		if tr.is_return_trip:
 			continue  # 들어오는 열차가 종착할 때 출발 준비를 시작한다
@@ -244,6 +245,9 @@ func _depart(t: float, tr: Train, i: int, st_key: String) -> void:
 
 
 func _on_arrive(t: float, tr: Train, b: int) -> void:
+	# 처음 역에 닿으려던 시각: 이후 들어가지 못하고 기다린 시간은 역 앞 신호 대기(차내 풍경도 멈춘다)
+	if float(tr.stops[b].get("wait_from", -1.0)) < 0.0:
+		tr.stops[b]["wait_from"] = t
 	t = _apply_extra_delays(tr, t)
 	var sid := tr.station_at(b)
 	var seg := _segment(tr, b - 1)

@@ -143,8 +143,19 @@ func position_at(t: float) -> Dictionary:
 	for i in stops.size():
 		if t < arr(i):
 			var d := dep(i - 1)
-			var span := arr(i) - d
-			var f := clampf((t - d) / span, 0.0, 1.0) if span > 0.0 else 1.0
+			var w := signal_window(i)
+			var f := 1.0
+			if w != Vector2.ZERO:
+				# 역 앞 신호 대기: 85% 지점까지 달려와 멈췄다가 천천히 들어간다
+				if t < w.x:
+					f = 0.85 * clampf((t - d) / maxf(1.0, w.x - d), 0.0, 1.0)
+				elif t <= w.y:
+					f = 0.85
+				else:
+					f = 0.85 + 0.15 * clampf((t - w.y) / maxf(1.0, arr(i) - w.y), 0.0, 1.0)
+			else:
+				var span := arr(i) - d
+				f = clampf((t - d) / span, 0.0, 1.0) if span > 0.0 else 1.0
 			return { "a": i - 1, "b": i, "f": f }
 		if t <= dep(i):
 			return { "a": i, "b": i, "f": 0.0 }
@@ -166,13 +177,58 @@ func speed_at(t: float) -> float:
 	var st := status_at(t)
 	if st["phase"] != Phase.RUNNING:
 		return 0.0
-	var nxt := next_stop_index(st["index"])
-	var prv := prev_stop_index(int(st["index"]) - 1)
+	var i: int = st["index"]
+	var nxt := next_stop_index(i)
+	var prv := prev_stop_index(i - 1)
 	if nxt < 0 or prv < 0:
 		return 1.0
 	const ACCEL_SEC := 25.0
 	const DECEL_SEC := 25.0
-	return clampf(minf((t - dep(prv)) / ACCEL_SEC, (arr(nxt) - t) / DECEL_SEC), 0.0, 1.0)
+	var accel := (t - dep(prv)) / ACCEL_SEC
+	var w := signal_window(i)
+	if w != Vector2.ZERO:
+		if t >= w.x and t <= w.y:
+			return 0.0                                    # 신호 대기: 완전히 멈춤
+		if t > w.y:
+			return 0.35 * clampf(minf((t - w.y) / 8.0, (arr(i) - t) / 8.0), 0.0, 1.0)  # 천천히 진입
+		return clampf(minf(accel, (w.x - t) / DECEL_SEC), 0.0, 1.0)                    # 신호 앞에서 감속
+	return clampf(minf(accel, (arr(nxt) - t) / DECEL_SEC), 0.0, 1.0)
+
+
+const SIGNAL_MIN_SEC := 20.0   ## 이보다 짧게 늦어진 건 신호 대기로 보지 않는다
+const CREEP_SEC := 20.0        ## 신호가 풀린 뒤 역까지 천천히 들어가는 시간
+
+## i번째 역 앞에서 앞 열차 때문에 멈춰 기다리는 구간 (시작, 끝). 없으면 Vector2.ZERO.
+func signal_window(i: int) -> Vector2:
+	if i <= 0 or i >= stops.size():
+		return Vector2.ZERO
+	var wf := float(stops[i].get("wait_from", -1.0))
+	if wf < 0.0 or arr(i) - wf < SIGNAL_MIN_SEC + CREEP_SEC:
+		return Vector2.ZERO
+	return Vector2(maxf(dep(i - 1) + 10.0, wf - 5.0), arr(i) - CREEP_SEC)
+
+
+## 역과 역 사이에서 신호 대기로 멈춰 있는지
+func is_signal_waiting(t: float) -> bool:
+	var st := status_at(t)
+	if st["phase"] != Phase.RUNNING:
+		return false
+	var w := signal_window(st["index"])
+	return w != Vector2.ZERO and t >= w.x and t <= w.y
+
+
+## 창밖에 승강장이 보일 만큼 역에 가까운지 (정차 중이거나 정차역에 막 들어오는 중)
+func near_station_at(t: float) -> bool:
+	var st := status_at(t)
+	if st["phase"] == Phase.DWELLING:
+		return true
+	if st["phase"] != Phase.RUNNING:
+		return false
+	var i: int = st["index"]
+	if not stops_at_index(i) or arr(i) - t > 20.0:
+		return false
+	var w := signal_window(i)
+	return w == Vector2.ZERO or t > w.y
 
 
 ## from_i 이전(포함) 마지막 정차역 인덱스. 없으면 -1.

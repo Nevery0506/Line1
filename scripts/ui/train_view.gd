@@ -183,7 +183,7 @@ func _draw() -> void:
 	var win_top := _win_top() + bob
 	var win_h := roundf(h * 0.30)
 	var floor_y := _floor_y()
-	var near_station := dwelling or speed < 0.35
+	var near_station := tr.near_station_at(t)   # 역 사이 신호 대기 중에는 바깥 풍경 그대로 멈춤
 	var station_name := ""
 	if dwelling:
 		station_name = session.network.station_name(tr.station_at(st["index"]))
