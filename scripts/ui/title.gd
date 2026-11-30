@@ -14,15 +14,35 @@ const MAIN_SCENE := "res://scenes/main.tscn"
 @onready var later_button: Button = %LaterButton
 
 
+var _difficulty_buttons: Dictionary = {}
+
+
 func _ready() -> void:
+	# 난이도: 제한시간 여유(쉬움 +10분 / 보통 +5분 / 어려움 +2분), 운행 장애·빌런 빈도
+	var diff_row := HBoxContainer.new()
+	diff_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	diff_row.add_theme_constant_override("separation", 4)
+	var group := ButtonGroup.new()
+	for id: String in ["easy", "normal", "hard"]:
+		var db := Button.new()
+		db.text = GameSession.DIFFICULTY_NAMES[id]
+		db.toggle_mode = true
+		db.button_group = group
+		db.custom_minimum_size = Vector2(70, 0)
+		db.button_pressed = id == Game.difficulty
+		db.pressed.connect(func() -> void: Game.difficulty = id)
+		diff_row.add_child(db)
+		_difficulty_buttons[id] = db
+	missions_box.get_parent().add_child(diff_row)
+	missions_box.get_parent().move_child(diff_row, missions_box.get_index())
+
 	for i in Game.missions.size():
 		var m: Dictionary = Game.missions[i]
 		var b := Button.new()
-		b.text = "%s   %s → %s  (%d분)" % [
+		b.text = "%s   %s → %s" % [
 			m.get("title", ""),
 			Game.network.station_name(m.get("start", "")),
 			Game.network.station_name(m.get("destination", "")),
-			int(m.get("time_limit_min", 0)),
 		]
 		b.tooltip_text = m.get("description", "")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT

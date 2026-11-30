@@ -232,39 +232,6 @@ theme_override_constants/h_separation = 3
 theme_override_constants/v_separation = 2
 columns = 2
 
-[node name="LogPanel" type="PanelContainer" parent="."]
-unique_name_in_owner = true
-visible = false
-layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -200.0
-offset_top = -110.0
-offset_right = 200.0
-offset_bottom = 110.0
-grow_horizontal = 2
-grow_vertical = 2
-
-[node name="Box" type="VBoxContainer" parent="LogPanel"]
-layout_mode = 2
-
-[node name="LogTitle" type="Label" parent="LogPanel/Box"]
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.69, 0, 1)
-text = "알림 기록  [Tab] 닫기"
-
-[node name="LogText" type="Label" parent="LogPanel/Box"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(380, 180)
-layout_mode = 2
-size_flags_vertical = 3
-autowrap_mode = 3
-clip_text = true
-vertical_alignment = 2
-
 [node name="EventPanel" type="PanelContainer" parent="."]
 unique_name_in_owner = true
 visible = false

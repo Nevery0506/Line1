@@ -9,22 +9,34 @@ signal state_changed                            ## 위치/탑승 가능 열차 �
 signal event_started(event: Dictionary)         ## 빌런/돌발 이벤트 시작 (시계 정지)
 signal event_finished(result_text: String)
 signal mission_finished(success: bool, reason: String)
+signal incident_started(info: Dictionary)       ## 운행 장애 발생 (휴대전화 지연 안내)
 
 enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED }
 
 const PLATFORM_SWITCH_SEC := 60.0   ## 반대편 승강장으로 건너가는 시간
 const APPROACH_NOTICE_SEC := 60.0   ## 열차 접근 안내 시점
 const PLATFORM_EVENT_INTERVAL := 60.0  ## 승강장 이벤트를 굴리는 간격(게임 초)
+const DEPOT_PENALTY_SEC := 1500.0      ## 종착역에서 못 내리고 차고지로 끌려갔을 때 잃는 시간
+## 난이도별 제한시간 여유: 그날 시간표의 가장 빠른 경로 + 여유
+const SLACK_SEC := { "easy": 600.0, "normal": 300.0, "hard": 120.0 }
+const VILLAIN_MULT := { "easy": 0.7, "normal": 1.0, "hard": 1.3 }
+const DIFFICULTY_NAMES := { "easy": "쉬움", "normal": "보통", "hard": "어려움" }
 
 var network: RailNetwork
 var scheduler: TrainScheduler
 var villains: VillainDirector
+var incidents: IncidentDirector
+var difficulty: String = "normal"
 var clock := GameClock.new()
 var rng := RandomNumberGenerator.new()
 
 var mission: Dictionary = {}
 var destination_id: String = ""
+var start_sec: float = 0.0
 var deadline_sec: float = 0.0
+var time_limit_min: int = 0
+var best_plan: Dictionary = {}          ## 시작 시점에 계산한 가장 빠른 경로 (제한시간 기준)
+var incident_log: Array[Dictionary] = []  ## 휴대전화 지연 안내용
 
 var player_state: int = PlayerState.ON_PLATFORM
 var station_id: String = ""            ## 승강장에 있으면 현재 역, 열차 안이면 마지막 정차역
@@ -41,29 +53,49 @@ var _announced_approach: Dictionary = {}  ## train.id -> true
 var _announced_door: Dictionary = {}      ## "열차id:역인덱스" -> true
 var _blocked_trains: Dictionary = {}      ## 못 타는 열차 id -> true
 var _platform_wait: float = 0.0
+var _incident_wait: float = 0.0
+var _pending_depot: bool = false
 
 
-func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Dictionary, seed_value: int = -1) -> void:
+func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Dictionary, seed_value: int = -1,
+		difficulty_id: String = "normal", incident_director: IncidentDirector = null) -> void:
 	network = net
 	villains = villain_director
+	incidents = incident_director
 	mission = mission_data
+	difficulty = difficulty_id if SLACK_SEC.has(difficulty_id) else "normal"
 	if seed_value >= 0:
 		rng.seed = seed_value
 	else:
 		rng.randomize()
 
-	var start := GameClock.parse_hhmm(mission.get("start_time", "08:00"))
-	clock.time_sec = start
-	deadline_sec = start + float(mission.get("time_limit_min", 30)) * 60.0
+	start_sec = GameClock.parse_hhmm(mission.get("start_time", "08:00"))
+	clock.time_sec = start_sec
 	station_id = mission.get("start", "")
 	destination_id = mission.get("destination", "")
 	direction = Train.Dir.UP if mission.get("start_direction", "down") == "up" else Train.Dir.DOWN
 
 	scheduler = TrainScheduler.new(network)
-	scheduler.build(start - 3.0 * 3600.0, deadline_sec + 1800.0, rng)
-	scheduler.sync_to(start)
+	scheduler.build(start_sec - 3.0 * 3600.0, start_sec + 3.0 * 3600.0, rng)
+	scheduler.sync_to(start_sec)
 	scheduler.train_arrived.connect(_on_train_arrived)
 	scheduler.train_departed.connect(_on_train_departed)
+	scheduler.train_short_turned.connect(_on_train_short_turned)
+
+	# 제한시간: 그날 시간표로 가장 빨리 가는 방법 + 난이도별 여유 → 난이도마다 반드시 갈 수 있는 길이 있다
+	best_plan = RoutePlanner.new(scheduler).plan(station_id, direction, start_sec, destination_id)
+	var limit_sec := float(mission.get("time_limit_min", 40)) * 60.0
+	if float(best_plan["arrival"]) < INF:
+		limit_sec = float(best_plan["arrival"]) - start_sec + float(SLACK_SEC[difficulty])
+	time_limit_min = int(ceil(limit_sec / 60.0))
+	deadline_sec = start_sec + time_limit_min * 60.0
+
+
+## 세션이 끝날 때 메모리 정리
+func dispose() -> void:
+	if scheduler != null:
+		scheduler.dispose()
+	train = null
 
 
 # ── 진행 ───────────────────────────────────────────────────
@@ -81,9 +113,15 @@ func advance_game_time(game_sec: float) -> void:
 	scheduler.update(prev, clock.time_sec)
 	if is_finished():
 		return
+	if _pending_depot:
+		_pending_depot = false
+		advance_game_time(DEPOT_PENALTY_SEC)
+		state_changed.emit()
+		return
 	_check_approach()
 	_check_door_close()
 	_tick_platform_events(game_sec)
+	_tick_incidents(game_sec)
 	if clock.time_sec >= deadline_sec:
 		_finish(false, "제한시간 초과! 지각입니다.")
 
@@ -208,10 +246,20 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 		station_id = sid
 		clock.fast = false
 		if i == tr.last_index():
-			announcement.emit("이 역은 종착역인 %s입니다. 한 분도 빠짐없이 내려 주시기 바랍니다." % network.station_call(sid))
-			_alight_at_terminus(tr, i)
+			announcement.emit("이 역은 종착역인 %s입니다. %d초 안에 한 분도 빠짐없이 내려 주시기 바랍니다." % [network.station_call(sid), int(Train.TERMINUS_SEC)])
+			notice.emit("종착역이다! %d초 안에 내려야 한다." % int(Train.TERMINUS_SEC))
+			state_changed.emit()
 			return
-		announcement.emit("%s, %s입니다." % [network.station_name(sid), network.station_call(sid)])
+		var text := "%s, %s입니다." % [network.station_name(sid), network.station_call(sid)]
+		match tr.hold_reason(i):
+			"express":
+				text += " 급행열차를 먼저 보내기 위해 이 역에서 잠시 정차하겠습니다."
+			"incident":
+				text += " 운행 장애로 이 역에서 잠시 정차하겠습니다. 바쁘신 고객 여러분께 양해 말씀 드립니다."
+			"gap":
+				if tr.dep(i) - tr.arr(i) > tr.dwell_sec + 60.0:
+					text += " 앞 열차와의 간격 조정을 위해 잠시 정차하겠습니다."
+		announcement.emit(text)
 		if block_next_alight:
 			notice.emit("문 앞이 꽉 막혀 내릴 수가 없다!")
 		state_changed.emit()
@@ -227,21 +275,11 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 		state_changed.emit()
 
 
-func _alight_at_terminus(tr: Train, i: int) -> void:
-	station_id = tr.station_at(i)
-	direction = tr.direction
-	train = null
-	block_next_alight = false
-	player_state = PlayerState.ON_PLATFORM
-	if station_id == destination_id:
-		_finish(true, "%s 도착! 남은 시간 %s" % [network.station_call(station_id), GameClock.format_duration(time_left())])
-		return
-	notice.emit("종착역 %s에서 내렸다." % network.station_call(station_id))
-	state_changed.emit()
-
-
 func _on_train_departed(tr: Train, i: int) -> void:
 	if is_finished():
+		return
+	if player_state == PlayerState.ON_TRAIN and tr == train and i == tr.last_index():
+		_left_on_terminus(tr, i)
 		return
 	if player_state == PlayerState.ON_TRAIN and tr == train:
 		block_next_alight = false
@@ -252,6 +290,36 @@ func _on_train_departed(tr: Train, i: int) -> void:
 		_maybe_start_event()
 	elif player_state == PlayerState.ON_PLATFORM and tr.station_at(i) == station_id and tr.direction == direction:
 		state_changed.emit()
+
+
+## 종착역에서 30초 안에 못 내렸다: 회차하는 열차면 그대로 반대 방향으로, 아니면 차고지로 끌려간다.
+func _left_on_terminus(tr: Train, i: int) -> void:
+	var end_station := tr.station_at(i)
+	var nxt := scheduler.turns_around(tr)
+	block_next_alight = false
+	if nxt != null:
+		train = nxt
+		station_id = end_station
+		mental = clampf(mental - 5.0, 0.0, 100.0)
+		notice.emit("내리지 못했다! 열차가 그대로 반대 방향으로 돌아간다.")
+		announcement.emit("이 열차는 %s에서 회차하여 %s 열차로 운행합니다." % [network.station_call(end_station), nxt.display_name()])
+		state_changed.emit()
+		return
+	# 차고지
+	train = null
+	player_state = PlayerState.ON_PLATFORM
+	station_id = end_station
+	direction = Train.Dir.UP if tr.direction == Train.Dir.DOWN else Train.Dir.DOWN
+	mental = clampf(mental - 15.0, 0.0, 100.0)
+	notice.emit("차고지로 끌려갔다! 직원에게 발견되어 %s로 돌아오기까지 %d분이 걸렸다." % [network.station_call(end_station), int(DEPOT_PENALTY_SEC / 60.0)])
+	_pending_depot = true
+
+
+func _on_train_short_turned(tr: Train, j: int) -> void:
+	if tr == train and player_state == PlayerState.ON_TRAIN:
+		var dest := network.station_name(tr.station_at(j))
+		announcement.emit("열차 지연으로 이 열차는 %s행으로 변경되었습니다. %s에서 모두 내려 주시기 바랍니다." % [dest, network.station_call(tr.station_at(j))])
+		notice.emit("타고 있는 열차의 행선지가 %s(으)로 바뀌었다!" % dest)
 
 
 func _next_stop_announcement(tr: Train, j: int) -> String:
@@ -270,7 +338,7 @@ func _next_stop_announcement(tr: Train, j: int) -> String:
 func _maybe_start_event(where: String = "train") -> void:
 	if villains == null or has_active_event():
 		return
-	var ev := villains.roll(clock.time_sec, rng, where, crowd_level())
+	var ev := villains.roll(clock.time_sec, rng, where, crowd_level() * float(VILLAIN_MULT[difficulty]))
 	if ev.is_empty():
 		return
 	active_event = ev
@@ -294,9 +362,59 @@ func _short_turn_train() -> void:
 	var j := train.next_stop_index(st["index"])
 	if j < 0 or j >= train.last_index():
 		return
-	var dest_name := network.station_name(train.station_at(j))
-	train.truncate_at(j, dest_name)
-	announcement.emit("이 열차는 %s행으로 변경되었습니다. %s에서 모두 내려 주시기 바랍니다." % [dest_name, network.station_call(train.station_at(j))])
+	scheduler.short_turn_now(train, j, clock.time_sec)
+
+
+# ── 운행 장애 ──────────────────────────────────────────────
+
+func _tick_incidents(game_sec: float) -> void:
+	if incidents == null or clock.time_sec - start_sec < incidents.start_grace_sec:
+		return
+	_incident_wait += game_sec
+	while _incident_wait >= incidents.check_interval_sec:
+		_incident_wait -= incidents.check_interval_sec
+		var rush := villains != null and villains.is_rush_hour(clock.time_sec)
+		var r := incidents.roll(clock.time_sec, rng, difficulty, rush)
+		if not r.is_empty():
+			trigger_incident(r["cause"], r["delay_sec"])
+
+
+## 운행 장애를 일으킨다. 70%는 내가 갈 길 위, 나머지는 노선 어딘가에서.
+func trigger_incident(cause: Dictionary, delay_sec: float, at_station: String = "") -> Dictionary:
+	var t := clock.time_sec
+	var here := station_id
+	var path := network.find_path(here, destination_id)
+	var sid := at_station
+	if sid.is_empty():
+		if path.size() > 1 and rng.randf() < 0.7:
+			sid = path[rng.randi_range(0, path.size() - 2)]
+		else:
+			var keys := network.stations.keys()
+			sid = keys[rng.randi_range(0, keys.size() - 1)]
+	# 영향을 받는 방향: 내 경로의 진행 방향 (경로 밖이면 무작위)
+	var dir := Train.Dir.DOWN if rng.randf() < 0.5 else Train.Dir.UP
+	var k := path.find(sid)
+	if k >= 0 and k < path.size() - 1:
+		dir = Train.Dir.DOWN if network.next_stations(sid, Train.Dir.DOWN).has(path[k + 1]) else Train.Dir.UP
+	var dirs: Array = [Train.Dir.DOWN, Train.Dir.UP] if cause.get("both_directions", false) else [dir]
+	var dir_text := "상·하행" if dirs.size() == 2 else ("하행" if dir == Train.Dir.DOWN else "상행")
+	scheduler.block_station(sid, dirs, t, t + delay_sec)
+	var cancelled := 0
+	if float(cause.get("cancel_ratio", 0.0)) > 0.0:
+		cancelled = scheduler.cancel_trains(-1, t, float(cause["cancel_ratio"]))
+	var info := {
+		"time": t, "until": t + delay_sec, "cause_id": cause.get("id", ""), "name": cause.get("name", ""),
+		"station": sid, "station_name": network.station_name(sid), "dir_text": dir_text,
+		"delay_min": int(round(delay_sec / 60.0)), "cancelled": cancelled,
+		"text": IncidentDirector.describe(cause, network.station_name(sid), dir_text),
+	}
+	incident_log.append(info)
+	announcement.emit(info["text"])
+	notice.emit("[운행 지연] %s · %s역 %s · 약 %d분" % [info["name"], info["station_name"], dir_text, info["delay_min"]])
+	clock.fast = false
+	incident_started.emit(info)
+	state_changed.emit()
+	return info
 
 
 func _check_door_close() -> void:

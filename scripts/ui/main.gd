@@ -4,10 +4,9 @@ extends Control
 ##   열차 위치 정보(진행 방향 구간, 탑승 중에만)
 ##   장면(승강장/차내) + 하단 LED 안내방송 + 좌상단 알림
 ##   LED 콘솔: 전광판 또는 다음 정차역 │ 행동 버튼(단축키)
-## 조작: E/R 탑승·하차, Q 건너편, Space 빨리 감기, Tab 알림 기록, 1~9 이벤트 선택
+## 조작: E/R 탑승·하차, Q 건너편, Space 배속, Tab 휴대전화(1~3 탭), 1~9 이벤트 선택
 
 const TITLE_SCENE := "res://scenes/title.tscn"
-const MAX_LOG := 60
 const TOAST_SEC := 3.0
 
 @onready var route_label: Label = %RouteLabel
@@ -26,8 +25,6 @@ const TOAST_SEC := 3.0
 @onready var next_list: Label = %NextList
 @onready var next_hint: Label = %NextHint
 @onready var actions: GridContainer = %Actions
-@onready var log_panel: PanelContainer = %LogPanel
-@onready var log_text: Label = %LogText
 @onready var event_panel: PanelContainer = %EventPanel
 @onready var event_title: Label = %EventTitle
 @onready var event_body: Label = %EventBody
@@ -39,7 +36,7 @@ const TOAST_SEC := 3.0
 @onready var back_button: Button = %BackButton
 
 var session: GameSession
-var _log: PackedStringArray = PackedStringArray()
+var phone: Phone
 var _toast_left := 0.0
 var _keys: Dictionary = {}          ## Key -> Callable (현재 행동 버튼의 단축키)
 var _alight_button: Button
@@ -56,6 +53,19 @@ func _ready() -> void:
 	board.session = session
 	line_map.session = session
 
+	phone = Phone.new()
+	phone.session = session
+	phone.visible = false
+	phone.anchor_left = 1.0
+	phone.anchor_right = 1.0
+	phone.anchor_bottom = 1.0
+	phone.offset_left = -182.0
+	phone.offset_right = -6.0
+	phone.offset_top = 22.0
+	phone.offset_bottom = -70.0   # 아래 LED 콘솔(행동 버튼)은 가리지 않는다
+	add_child(phone)
+	move_child(phone, event_panel.get_index())   # 이벤트·결과 창보다 아래
+
 	session.announcement.connect(_on_announcement)
 	session.notice.connect(_add_log)
 	# 버튼 콜백 도중에 그 버튼을 지우지 않도록 지연 호출
@@ -69,7 +79,7 @@ func _ready() -> void:
 	var net := session.network
 	route_label.text = "① %s → %s" % [net.station_name(session.mission.get("start", "")), net.station_name(session.destination_id)]
 	ticker.show_text.call_deferred("[%s] %s" % [session.mission.get("title", ""), session.mission.get("description", "")], LedStyle.GREEN)
-	_add_log("%s까지 %d분 안에 도착하라." % [net.station_call(session.destination_id), int(session.mission.get("time_limit_min", 0))])
+	_add_log("[%s] %s까지 %d분 안에 도착하라." % [GameSession.DIFFICULTY_NAMES[session.difficulty], net.station_call(session.destination_id), session.time_limit_min])
 	_rebuild_actions()
 
 
@@ -105,10 +115,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key := (event as InputEventKey).keycode
 	if key == KEY_TAB:
-		log_panel.visible = not log_panel.visible
+		_toggle_phone()
 	elif session.has_active_event():
 		if key >= KEY_1 and key <= KEY_9:
 			session.choose_option(key - KEY_1)
+	elif phone.visible and key >= KEY_1 and key <= KEY_3:
+		phone.set_tab(key - KEY_1)
 	elif _keys.has(key) and not session.is_finished():
 		(_keys[key] as Callable).call()
 	else:
@@ -145,7 +157,7 @@ func _rebuild_actions() -> void:
 
 	_fast_button = _add_action(KEY_SPACE, "배속", func() -> void: session.clock.fast = not session.clock.fast)
 	_fast_button.toggle_mode = true
-	_add_action(KEY_TAB, "알림 기록", func() -> void: log_panel.visible = not log_panel.visible)
+	_add_action(KEY_TAB, "휴대전화", _toggle_phone)
 
 
 func _add_action(key: Key, text: String, action: Callable) -> Button:
@@ -195,11 +207,14 @@ func _on_announcement(text: String) -> void:
 	ticker.show_text(text)
 
 
+func _toggle_phone() -> void:
+	phone.visible = not phone.visible
+	if phone.visible:
+		phone.refresh()
+
+
 func _add_log(text: String) -> void:
-	_log.append("%s  %s" % [GameClock.format_hhmm(session.clock.time_sec), text])
-	while _log.size() > MAX_LOG:
-		_log.remove_at(0)
-	log_text.text = "\n".join(_log)
+	phone.add_log("%s  %s" % [GameClock.format_hhmm(session.clock.time_sec), text])
 	toast_label.text = text
 	toast.reset_size()
 	toast.modulate.a = 1.0

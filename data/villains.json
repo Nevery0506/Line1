@@ -556,22 +556,6 @@
       ]
     },
     {
-      "id": "preceding_delay",
-      "where": "platform",
-      "kind": "incident",
-      "name": "선행 열차 지연",
-      "text": "[안내방송] 선행 열차 고장으로 열차 운행이 지연되고 있습니다. 바쁘신 고객께서는 다른 교통수단을 이용해 주시기 바랍니다.",
-      "weight": 4,
-      "choices": [
-        {
-          "label": "…전광판을 노려본다",
-          "mental": -5,
-          "line_delay": 240,
-          "result": "이쪽 방향 열차가 모두 4분씩 늦어진다."
-        }
-      ]
-    },
-    {
       "id": "psd_lean",
       "where": "platform",
       "name": "스크린도어 기대기",

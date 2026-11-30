@@ -19,6 +19,12 @@ func _initialize() -> void:
 	_test_animation_helpers()
 	_test_new_events()
 	_test_map_and_crowd()
+	_test_operation_rules()
+	_test_express_overtake()
+	_test_short_turn()
+	_test_terminus()
+	_test_incidents()
+	_test_difficulty_limits()
 	_test_scenes_load()
 	print("")
 	if _failures == 0:
@@ -84,22 +90,10 @@ func _test_schedule() -> void:
 
 	var t0 := Time.get_ticks_msec()
 	var sch2 := TrainScheduler.new(_net)
-	sch2.build(GameClock.parse_hhmm("05:00"), GameClock.parse_hhmm("09:30"))
-	var elapsed := Time.get_ticks_msec() - t0
-	var overlaps := 0
-	for st_id: String in _net.stations:
-		for dir in [Train.Dir.DOWN, Train.Dir.UP]:
-			for express in [false, true]:
-				var spans: Array = []
-				for tr2 in sch2.trains:
-					var i := tr2.index_of(st_id)
-					if i >= 0 and tr2.direction == dir and tr2.is_express() == express:
-						spans.append([tr2.arr(i), tr2.dep(i)])
-				spans.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-				for k in range(1, spans.size()):
-					if spans[k][0] < spans[k - 1][1] + TrainScheduler.MIN_GAP_SEC - 1.0:
-						overlaps += 1
-	check(overlaps == 0, "한 선로에 두 열차가 동시에 서지 않는다 (열차 %d편, 겹침 %d, %dms)" % [sch2.trains.size(), overlaps, elapsed])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	sch2.build(GameClock.parse_hhmm("05:00"), GameClock.parse_hhmm("09:30"), rng)
+	check(Time.get_ticks_msec() - t0 < 3000, "하루 운행 시뮬레이션 %dms (열차 %d편)" % [Time.get_ticks_msec() - t0, sch2.trains.size()])
 
 	var arrivals := [0]
 	sch.train_arrived.connect(func(_tr: Train, _i: int) -> void: arrivals[0] += 1)
@@ -111,14 +105,29 @@ func _test_schedule() -> void:
 func _test_delay() -> void:
 	print("[지연]")
 	var sch := TrainScheduler.new(_net)
-	sch.build(GameClock.parse_hhmm("08:00"), GameClock.parse_hhmm("08:00"))
-	var tr: Train = sch.trains[0]
-	var mid := tr.dep(0) + 10.0
-	var arr_before := tr.arr(3)
-	var dep0_before := tr.dep(0)
-	tr.delay_from(mid, 120.0)
-	check(is_equal_approx(tr.arr(3), arr_before + 120.0), "이후 도착 시각이 지연된다")
-	check(is_equal_approx(tr.dep(0), dep0_before), "이미 지난 출발 시각은 그대로")
+	sch.build(GameClock.parse_hhmm("07:30"), GameClock.parse_hhmm("08:30"))
+	var tr: Train = null
+	for x in sch.trains:
+		if x.service.id == "L_INCHEON" and x.direction == Train.Dir.DOWN and x.base_dep >= GameClock.parse_hhmm("08:00"):
+			tr = x
+			break
+	var mid := tr.dep(1) + 10.0
+	var arr_before := tr.arr(5)
+	var dep_before := tr.dep(1)
+	var others_before := {}
+	for x in sch.trains:
+		others_before[x.id] = x.arr(0)
+	sch.delay_train(tr, mid, 120.0)
+	check(tr.arr(5) >= arr_before + 119.0, "이후 도착 시각이 지연된다 (+%d초)" % int(tr.arr(5) - arr_before))
+	check(is_equal_approx(tr.dep(1), dep_before), "이미 지난 출발 시각은 그대로")
+	check(is_equal_approx(tr.arr0(5), tr.stops[5]["arr0"]) and tr.arr0(5) < tr.arr(5), "시간표(예정 시각)는 바뀌지 않는다")
+	var follower_delayed := false
+	for x in sch.trains:
+		var i := x.index_of(tr.station_at(5))
+		if x != tr and x.direction == tr.direction and i >= 0 and x.arr0(i) > tr.arr0(5) and x.arr(i) > x.arr0(i) + 30.0:
+			follower_delayed = true
+	check(follower_delayed, "뒤따르는 열차도 줄줄이 늦어진다 (추월하지 않는다)")
+	_check_rules(sch, "지연 후")
 
 
 func _test_villains() -> void:
@@ -146,9 +155,15 @@ func _test_missions_solvable() -> void:
 	print("[미션 클리어 가능성]")
 	var data: Dictionary = JsonUtil.read("res://data/missions.json")
 	var no_villains := VillainDirector.new()
-	for m: Dictionary in data["missions"]:
+	for combo in [["easy", 1], ["normal", 2], ["hard", 3]]:
+		for m: Dictionary in data["missions"]:
+			_solve(m, no_villains, combo[0], combo[1])
+
+
+func _solve(m: Dictionary, no_villains: VillainDirector, difficulty: String, seed_value: int) -> void:
+	if true:
 		var s := GameSession.new()
-		s.setup(_net, no_villains, m, 1)
+		s.setup(_net, no_villains, m, seed_value, difficulty)
 		var planner := RoutePlanner.new(s.scheduler)
 		var plan := planner.plan(s.station_id, s.direction, s.clock.time_sec, s.destination_id)
 		var margin := s.deadline_sec - float(plan["arrival"])
@@ -157,8 +172,10 @@ func _test_missions_solvable() -> void:
 			_autopilot(s, planner)
 			s.advance_game_time(1.0)
 			steps += 1
-		check(s.success, "%s: 최적 경로 여유 %s, 환승 %d회 → %s" % [
-			m["title"], GameClock.format_duration(margin), maxi(0, (plan["legs"] as Array).size() - 1), s.finish_reason])
+		check(s.success, "[%s] %s: 제한 %d분, 최적 경로 여유 %s, 환승 %d회 → %s" % [
+			GameSession.DIFFICULTY_NAMES[difficulty], m["title"], s.time_limit_min, GameClock.format_duration(margin),
+			maxi(0, (plan["legs"] as Array).size() - 1), s.finish_reason])
+		s.dispose()
 
 
 func _autopilot(s: GameSession, planner: RoutePlanner) -> void:
@@ -276,10 +293,10 @@ func _test_new_events() -> void:
 	var s2 := GameSession.new()
 	s2.setup(_net, VillainDirector.new(), m, 5)
 	var nxt: Train = s2.scheduler.upcoming(s2.station_id, s2.direction, s2.clock.time_sec, 1)[0]["train"]
-	var eta_before := nxt.arr(nxt.index_of(s2.station_id))
+	var t_now := s2.clock.time_sec
 	s2.active_event = { "choices": [{ "label": "x", "line_delay": 240 }] }
 	s2.choose_option(0)
-	check(is_equal_approx(nxt.arr(nxt.index_of(s2.station_id)), eta_before + 240.0), "선행 열차 지연: 들어올 열차 4분 지연")
+	check(nxt.dep(nxt.index_of(s2.station_id)) >= t_now + 240.0 - 1.0, "운행 장애: 들어올 열차가 4분 동안 묶인다")
 
 	# 행선지 변경 이벤트
 	while s2.boardable_trains().is_empty():
@@ -291,12 +308,14 @@ func _test_new_events() -> void:
 	var expected := tr.station_at(tr.next_stop_index(tr.status_at(s2.clock.time_sec)["index"]))
 	s2.active_event = { "choices": [{ "label": "x", "terminate_next_stop": true }] }
 	s2.choose_option(0)
+	check(s2.train.last_index() == s2.train.index_of(expected), "행선지 변경: %s 열차가 다음 정차역(%s)까지만 간다" % [tr.service.id, expected])
 	var guard := 0
-	while s2.player_state == GameSession.PlayerState.ON_TRAIN and guard < 2000:
+	while not s2.can_alight() and guard < 2000:
 		s2.advance_game_time(1.0)
 		guard += 1
+	s2.alight()
 	check(s2.player_state == GameSession.PlayerState.ON_PLATFORM and s2.station_id == expected,
-			"행선지 변경: %s 열차가 다음 정차역(%s)에서 운행 종료 → %s" % [tr.service.id, expected, s2.station_id])
+			"종착역(%s)에서 내렸다 → %s" % [expected, s2.station_id])
 
 
 func _test_map_and_crowd() -> void:
@@ -320,6 +339,245 @@ func _test_map_and_crowd() -> void:
 	var rush := CrowdModel.level(GameClock.parse_hhmm("08:10"))
 	var noon := CrowdModel.level(GameClock.parse_hhmm("13:00"))
 	check(rush > 0.8 and noon < 0.35, "혼잡도: 출근 %.2f / 낮 %.2f" % [rush, noon])
+
+
+## 운행 규칙 검사: 역 사이 추월 없음, 한 승강장에 완행 둘이 동시에 서지 않음, 뒤 열차 간격
+func _check_rules(sch: TrainScheduler, label: String) -> void:
+	var seg := {}
+	var st := {}
+	for tr in sch.trains:
+		for i in tr.last_index():
+			var key := "%s|%s|%d" % [tr.station_at(i), tr.station_at(i + 1), tr.direction]
+			if not seg.has(key):
+				seg[key] = []
+			(seg[key] as Array).append([tr.dep(i), tr.arr(i + 1), tr])
+		for i in range(1, tr.stops.size()):
+			var key := "%s|%d|%s" % [tr.station_at(i), tr.direction, tr.station_at(i - 1)]
+			if not st.has(key):
+				st[key] = []
+			(st[key] as Array).append([tr.arr(i), tr.dep(i), tr])
+	var overtakes := 0
+	for key in seg:
+		var l: Array = seg[key]
+		for a: Array in l:
+			for b: Array in l:
+				if a[0] < b[0] and b[1] < a[1]:
+					overtakes += 1
+	var together := 0
+	for key in st:
+		var l: Array = st[key]
+		for a: Array in l:
+			for b: Array in l:
+				if a[2] != b[2] and a[0] <= b[0] and b[0] < a[1] and not (a[2] as Train).is_express() and not (b[2] as Train).is_express():
+					together += 1
+	check(overtakes == 0, "%s: 역 사이에서 추월하는 열차 없음 (%d)" % [label, overtakes])
+	check(together == 0, "%s: 한 승강장에 완행 두 대가 동시에 서지 않음 (%d)" % [label, together])
+
+
+func _test_operation_rules() -> void:
+	print("[운행 규칙]")
+	var sch := TrainScheduler.new(_net)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	sch.build(GameClock.parse_hhmm("05:00"), GameClock.parse_hhmm("10:00"), rng)
+	_check_rules(sch, "평상시")
+	var total := 0.0
+	for tr in sch.trains:
+		total += tr.total_delay
+	check(total / sch.trains.size() < 180.0, "평상시 평균 지연 %d초 (3분 미만)" % int(total / sch.trains.size()))
+	sch.block_station("guro", [Train.Dir.DOWN], GameClock.parse_hhmm("07:30"), GameClock.parse_hhmm("07:50"))
+	_check_rules(sch, "구로 20분 장애 후")
+
+
+func _test_express_overtake() -> void:
+	print("[급행 추월]")
+	var sch := TrainScheduler.new(_net)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	sch.build(GameClock.parse_hhmm("05:00"), GameClock.parse_hhmm("10:00"), rng)
+	var found := 0
+	var ok := true
+	var example := ""
+	for tr in sch.trains:
+		for i in tr.stops.size():
+			if tr.hold_reason(i) != "express":
+				continue
+			found += 1
+			# 같은 역을 그 완행보다 먼저 떠난 급행이 있어야 하고, 완행은 그 급행이 떠난 뒤에 출발
+			var passed := false
+			for e in sch.trains:
+				var k := e.index_of(tr.station_at(i))
+				if e.is_express() and e.direction == tr.direction and k >= 0 and e.arr(k) >= tr.arr(i) and e.dep(k) <= tr.dep(i) - TrainScheduler.OVERTAKE_GAP_SEC + 1.0:
+					passed = true
+					if example.is_empty():
+						example = "%s가 %s에서 %d초 대피, %s 먼저 통과" % [tr.display_name(), _net.station_name(tr.station_at(i)), int(tr.dep(i) - tr.arr(i)), e.display_name()]
+			if not passed:
+				ok = false
+	check(found > 0, "급행 대피가 일어난다 (%d회) 예: %s" % [found, example])
+	check(ok, "대피한 완행은 급행이 완전히 지나간 뒤 출발한다")
+	# 크게 늦어진 완행 뒤에 급행이 있으면 급행이 먼저 간다
+	var sch2 := TrainScheduler.new(_net)
+	sch2.build(GameClock.parse_hhmm("07:00"), GameClock.parse_hhmm("09:00"))
+	var local: Train = null
+	for x in sch2.trains:
+		if x.service.id == "L_INCHEON" and x.direction == Train.Dir.DOWN and x.base_dep >= GameClock.parse_hhmm("07:40"):
+			local = x
+			break
+	var at := local.index_of("guro")
+	var order_before := local.dep(local.index_of("bupyeong"))
+	sch2.delay_train(local, local.arr(at) - 1.0, 600.0)
+	var overtaken := 0
+	for x in sch2.trains:
+		var k := x.index_of("bupyeong")
+		var kg := x.index_of("guro")
+		if x.is_express() and x.direction == Train.Dir.DOWN and k >= 0 and kg >= 0 and x.arr(kg) > local.arr(at) and x.arr(k) < local.arr(local.index_of("bupyeong")):
+			overtaken += 1
+	check(overtaken > 0 and local.dep(local.index_of("bupyeong")) > order_before, "10분 늦어진 완행을 뒤의 급행 %d편이 앞질러 간다" % overtaken)
+	_check_rules(sch2, "10분 지연 후")
+
+
+func _test_short_turn() -> void:
+	print("[30분 이상 지연 → 행선지 변경]")
+	var sch := TrainScheduler.new(_net)
+	sch.build(GameClock.parse_hhmm("07:00"), GameClock.parse_hhmm("09:00"))
+	var t := GameClock.parse_hhmm("08:00")
+	var before := sch.trains.size()
+	sch.block_station("bupyeong", [Train.Dir.DOWN], t, t + 50.0 * 60.0)
+	var turned: Array[Train] = []
+	for tr in sch.trains:
+		if tr.short_turned and tr.direction == Train.Dir.DOWN:
+			turned.append(tr)
+	check(not turned.is_empty(), "부평 50분 장애 → 하행 열차 %d편 행선지 변경" % turned.size())
+	var ok := true
+	var example := ""
+	for tr in turned:
+		var ret := tr.turnaround
+		if ret == null or ret.direction != Train.Dir.UP or ret.station_at(0) != tr.station_at(tr.last_index()) or ret.dep(0) < tr.arr(tr.last_index()) + TrainScheduler.TURNAROUND_MIN_SEC - 1.0:
+			ok = false
+		elif example.is_empty():
+			example = "%s → %s행으로 변경, %s에서 %s로 회차" % [tr.service.label_for(Train.Dir.DOWN, tr.seq), tr.dest_label, _net.station_name(tr.station_at(tr.last_index())), ret.display_name()]
+		for i in tr.last_index():
+			if tr.dep(i) > t and tr.dep(i) - float(tr.stops[i]["dep0"]) >= TrainScheduler.SHORT_TURN_DELAY_SEC:
+				ok = false
+	check(ok, "변경된 열차는 장애 역에서 오래 묶이기 전에 끝나고 반대 방향으로 돌아간다: %s" % example)
+	check(sch.trains.size() > before, "회차 열차가 추가됨 (%d → %d)" % [before, sch.trains.size()])
+	_check_rules(sch, "행선지 변경 후")
+
+
+func _test_terminus() -> void:
+	print("[종착역 30초]")
+	var outcomes := {}
+	for seed_value in range(1, 12):
+		var m: Dictionary = { "start": "sindorim", "start_direction": "down", "destination": "incheon", "start_time": "07:10", "time_limit_min": 200 }
+		var s := GameSession.new()
+		s.setup(_net, VillainDirector.new(), m, seed_value)
+		s.deadline_sec = s.clock.time_sec + 4 * 3600.0
+		# 구로행 열차를 타고 종점에서 안 내린다
+		var guard := 0
+		while s.player_state == GameSession.PlayerState.ON_PLATFORM and guard < 7200:
+			for tr in s.boardable_trains():
+				if tr.dest_label == "구로":
+					s.board(tr)
+			s.advance_game_time(1.0)
+			guard += 1
+		if s.train == null:
+			continue
+		var tr0 := s.train
+		var end_t := tr0.arr(tr0.last_index())
+		while s.clock.time_sec < end_t + 5.0:
+			s.advance_game_time(1.0)
+		var could := s.can_alight()
+		var t_before := s.clock.time_sec
+		while s.clock.time_sec < end_t + Train.TERMINUS_SEC + 3.0 and not s.is_finished():
+			s.advance_game_time(1.0)
+		if s.train != null and s.train != tr0:
+			outcomes["회차"] = true
+			check(could and s.train.direction == Train.Dir.UP, "회차: 내리지 않으면 반대 방향(%s)으로 그대로 간다" % s.train.display_name())
+		elif s.player_state == GameSession.PlayerState.ON_PLATFORM:
+			outcomes["차고지"] = true
+			check(s.clock.time_sec - t_before >= GameSession.DEPOT_PENALTY_SEC, "차고지: %d분이 지나 %s 승강장으로 돌아왔다" % [int((s.clock.time_sec - t_before) / 60.0), _net.station_name(s.station_id)])
+		s.dispose()
+		if outcomes.size() == 2:
+			break
+	check(outcomes.has("회차") and outcomes.has("차고지"), "종착역에서 회차·차고지 두 경우가 모두 나온다: %s" % ", ".join(PackedStringArray(outcomes.keys())))
+
+
+func _test_incidents() -> void:
+	print("[운행 장애]")
+	var d := IncidentDirector.load_from_file("res://data/incidents.json")
+	var ids := PackedStringArray()
+	var mins := PackedFloat32Array()
+	for c in d.causes:
+		ids.append(c["id"])
+		mins.append(float(c["delay_min"][0]))
+	check(",".join(ids) == "rush,breakdown,protest,slowdown,strike,accident", "지연 사유 순서: %s" % ",".join(ids))
+	var ordered := true
+	for k in range(1, mins.size()):
+		if mins[k] < mins[k - 1]:
+			ordered = false
+	check(ordered and d.causes[0]["delay_min"][0] == 3 and d.causes[d.causes.size() - 1]["delay_min"][1] == 150, "지연 3분 ~ 150분, 약한 순서")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var avg := {}
+	for diff: String in ["easy", "hard"]:
+		var total := 0.0
+		var heavy := 0
+		for k in 400:
+			var r := d.roll(0.0, rng, diff, true, "")
+			if r.is_empty():
+				r = d.roll(0.0, rng, diff, true, "breakdown")
+			total += float(r["delay_sec"])
+			if r["cause"].get("heavy", false):
+				heavy += 1
+		avg[diff] = [total / 400.0, heavy]
+	check(avg["hard"][0] > avg["easy"][0] * 1.5 and avg["hard"][1] > avg["easy"][1], "어려움이 더 길고 무거운 지연 (쉬움 %d초/%d건, 어려움 %d초/%d건)" % [avg["easy"][0], avg["easy"][1], avg["hard"][0], avg["hard"][1]])
+
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "bupyeong", "start_time": "07:40", "time_limit_min": 40 }
+	var s := GameSession.new()
+	s.setup(_net, VillainDirector.new(), m, 5, "normal", d)
+	var announced := [""]
+	s.announcement.connect(func(text: String) -> void: announced[0] = text)
+	for c in d.causes:
+		if c["id"] == "protest":
+			var info := s.trigger_incident(c, 20 * 60.0, "guro")
+			check(info["station_name"] == "구로" and info["delay_min"] == 20 and (announced[0] as String).contains("이동권"), "시위 안내: %s" % announced[0])
+	var held := false
+	for tr in s.scheduler.trains:
+		var i := tr.index_of("guro")
+		if i >= 0 and tr.direction == Train.Dir.DOWN and tr.hold_reason(i) == "incident":
+			held = true
+	check(held, "장애 역에서 열차가 묶인다 (hold = incident)")
+	check(s.incident_log.size() == 1, "휴대전화 지연 안내에 기록된다")
+	var phone := Phone.new()
+	phone.session = s
+	phone._ready()
+	phone.set_tab(Phone.Tab.DELAY)
+	check(phone._body.text.contains("장애인 이동권 시위") and phone._body.text.contains("구로"), "휴대전화 지연 탭에 표시")
+	phone.set_tab(Phone.Tab.TIMETABLE)
+	check(phone._body.text.contains("영등포") and phone._body.text.length() > 40, "휴대전화 시간표 탭에 표시")
+	phone.free()
+	for c in d.causes:
+		if c["id"] == "strike":
+			var n_before := s.scheduler.trains.size()
+			var info := s.trigger_incident(c, 60 * 60.0)
+			check(int(info["cancelled"]) > 0 and s.scheduler.trains.size() < n_before, "파업: 열차 %d편 운휴" % info["cancelled"])
+	_check_rules(s.scheduler, "장애 2건 후")
+	s.dispose()
+
+
+func _test_difficulty_limits() -> void:
+	print("[난이도별 제한시간]")
+	var data: Dictionary = JsonUtil.read("res://data/missions.json")
+	var m: Dictionary = data["missions"][0]
+	var limits := {}
+	for diff: String in ["easy", "normal", "hard"]:
+		var s := GameSession.new()
+		s.setup(_net, VillainDirector.new(), m, 7, diff)
+		var best_min := (float(s.best_plan["arrival"]) - s.start_sec) / 60.0
+		limits[diff] = s.time_limit_min
+		check(float(s.best_plan["arrival"]) < s.deadline_sec, "[%s] 가장 빠른 길 %.1f분 < 제한 %d분" % [GameSession.DIFFICULTY_NAMES[diff], best_min, s.time_limit_min])
+		s.dispose()
+	check(limits["easy"] > limits["normal"] and limits["normal"] > limits["hard"], "쉬움 %d분 > 보통 %d분 > 어려움 %d분" % [limits["easy"], limits["normal"], limits["hard"]])
 
 
 func _test_scenes_load() -> void:

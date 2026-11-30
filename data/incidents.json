@@ -1,0 +1,36 @@
+{
+  "_comment": "운행 장애(지연 사유). 약한 것부터 순서대로. delay_min은 지연 범위(분), 난이도에 따라 범위 안의 위치(severity)가 달라진다. both_directions: 상·하행 모두 영향, rush_only: 출퇴근 시간에만, cancel_ratio: 아직 출발하지 않은 열차 중 운휴시킬 비율. {station}은 역 이름, {dir}은 방향으로 바뀐다.",
+  "check_interval_min": 5,
+  "start_grace_min": 3,
+  "difficulty": {
+    "easy":   { "chance": 0.06, "severity": [0.0, 0.35], "heavy_weight": 0.15 },
+    "normal": { "chance": 0.12, "severity": [0.15, 0.65], "heavy_weight": 1.0 },
+    "hard":   { "chance": 0.20, "severity": [0.4, 1.0], "heavy_weight": 2.5 }
+  },
+  "causes": [
+    {
+      "id": "rush", "name": "출퇴근 혼잡", "delay_min": [3, 8], "weight": 40, "rush_only": true,
+      "text": "승하차 승객이 많아 {dir} 열차 운행이 지연되고 있습니다. 바쁘신 고객 여러분께 양해 말씀 드립니다."
+    },
+    {
+      "id": "breakdown", "name": "열차 고장", "delay_min": [5, 20], "weight": 25,
+      "text": "{station}역 부근 열차 고장으로 {dir} 열차 운행이 지연되고 있습니다."
+    },
+    {
+      "id": "protest", "name": "장애인 이동권 시위", "delay_min": [15, 40], "weight": 10, "heavy": true,
+      "text": "{station}역에서 장애인 단체의 이동권 보장 시위가 진행되어 {dir} 열차 운행이 지연되고 있습니다."
+    },
+    {
+      "id": "slowdown", "name": "철도노조 태업", "delay_min": [20, 60], "weight": 7, "heavy": true, "both_directions": true,
+      "text": "철도노조의 준법투쟁(태업)으로 열차 운행이 지연되고 있습니다."
+    },
+    {
+      "id": "strike", "name": "철도노조 파업", "delay_min": [40, 100], "weight": 4, "heavy": true, "both_directions": true, "cancel_ratio": 0.35,
+      "text": "철도노조 파업으로 열차 운행 횟수가 줄어 운행이 크게 지연되고 있습니다. 다른 교통수단 이용을 부탁드립니다."
+    },
+    {
+      "id": "accident", "name": "열차 사고", "delay_min": [60, 150], "weight": 2, "heavy": true, "both_directions": true,
+      "text": "{station}역 열차 사고로 열차 운행이 중지되었습니다. 운행 재개까지 상당한 시간이 걸릴 예정입니다."
+    }
+  ]
+}

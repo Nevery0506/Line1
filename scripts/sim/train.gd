@@ -1,14 +1,18 @@
 class_name Train
 extends RefCounted
 ## 운행계통으로부터 만들어진 열차 한 편성.
-## stops[i] = { "station": String, "arr": float, "dep": float, "stop": bool }
-##  - stop == false 인 역은 통과(급행).
-##  - 시각은 이미 지연이 반영된 실제 예정 시각.
+## stops[i] = { "station", "arr", "dep", "arr0", "dep0", "stop", "hold" }
+##  - arr/dep: 지연이 반영된 실제 예정 시각, arr0/dep0: 원래 시간표 시각
+##  - stop == false 인 역은 통과(급행)
+##  - hold: 그 역에서 오래 서 있는 이유 ("express" 급행 대피, "gap" 간격 조정, "incident" 운행 장애)
+##  - 종착역에서는 TERMINUS_SEC 동안 문을 열고 서 있다가 차고지로 들어가거나(turnaround == null)
+##    반대 방향 열차(turnaround)로 다시 출발한다.
 
 enum Dir { DOWN, UP }
 enum Phase { NOT_STARTED, DWELLING, RUNNING, FINISHED }
 
-const DOOR_SEC := 3.0   ## 출입문이 열리고/닫히는 데 걸리는 게임 시간(초)
+const DOOR_SEC := 3.0       ## 출입문이 열리고/닫히는 데 걸리는 게임 시간(초)
+const TERMINUS_SEC := 30.0  ## 종착역에서 승객이 내릴 수 있는 시간
 
 var id: int = 0
 var service: ServicePattern
@@ -16,6 +20,19 @@ var direction: int = Dir.DOWN
 var dest_label: String = ""
 var stops: Array[Dictionary] = []
 var total_delay: float = 0.0
+var seq: int = 0                 ## 같은 계통·방향에서 몇 번째 열차인지
+var turnaround: Train = null     ## 종착 후 이 열차가 그대로 반대 방향으로 운행할 다음 열차
+var short_turned: bool = false   ## 지연으로 운행 구간이 단축되었는지
+
+# ── 운행 시뮬레이션 입력 (TrainScheduler가 사용) ──
+var base_dep: float = 0.0                 ## 시발역 출발 예정 시각 (무작위 지연 포함)
+var run_sec: PackedFloat32Array = []      ## 구간별 주행시간: run_sec[i] = i역 → i+1역
+var dwell_sec: float = 30.0
+var extra_delays: Array = []              ## [[시각, 초], ...] 그 시각 이후 첫 동작을 그만큼 늦춘다
+var linked_from: Train = null             ## 이 열차로 회차해 들어오는 열차
+var is_return_trip: bool = false          ## 행선지 변경 후 되돌아가는 열차 (출발은 linked_from 도착에 맞춘다)
+var planned: bool = false                 ## arr0/dep0(공식 시간표)가 정해졌는지
+var sim: Dictionary = {}                  ## 시뮬레이션 중 상태
 var event_cursor: int = 0   ## TrainScheduler 전용: 다음에 처리할 도착/출발 이벤트 위치
 
 var _index: Dictionary = {}  ## station_id -> stops 인덱스
@@ -23,7 +40,8 @@ var _index: Dictionary = {}  ## station_id -> stops 인덱스
 
 func add_stop(station_id: String, arr_sec: float, dep_sec: float, is_stop: bool) -> void:
 	_index[station_id] = stops.size()
-	stops.append({ "station": station_id, "arr": arr_sec, "dep": dep_sec, "stop": is_stop })
+	stops.append({ "station": station_id, "arr": arr_sec, "dep": dep_sec,
+			"arr0": arr_sec, "dep0": dep_sec, "stop": is_stop, "hold": "" })
 
 
 func last_index() -> int:
@@ -40,6 +58,20 @@ func arr(i: int) -> float:
 
 func dep(i: int) -> float:
 	return stops[i]["dep"]
+
+
+## 원래 시간표상 도착 시각
+func arr0(i: int) -> float:
+	return stops[i]["arr0"]
+
+
+## 그 역 도착 기준 지연(초)
+func delay_at(i: int) -> float:
+	return arr(i) - arr0(i)
+
+
+func hold_reason(i: int) -> String:
+	return stops[i]["hold"]
 
 
 func stops_at_index(i: int) -> bool:
@@ -69,7 +101,7 @@ func status_at(t: float) -> Dictionary:
 	for i in stops.size():
 		if t < arr(i):
 			return { "phase": Phase.RUNNING, "index": i }
-		if t <= dep(i) and stops_at_index(i) and i < last_index():
+		if t <= dep(i) and stops_at_index(i):
 			return { "phase": Phase.DWELLING, "index": i }
 	return { "phase": Phase.FINISHED, "index": last_index() }
 
@@ -77,7 +109,7 @@ func status_at(t: float) -> Dictionary:
 ## 노선도 표시용 위치. 운행 중이 아니면 빈 Dictionary.
 ## { "a": 출발 쪽 인덱스, "b": 도착 쪽 인덱스, "f": 0~1 진행률 } — a == b 이면 역에 서 있다.
 func position_at(t: float) -> Dictionary:
-	if stops.is_empty() or t < arr(0) or t > arr(last_index()):
+	if stops.is_empty() or t < arr(0) or t > dep(last_index()):
 		return {}
 	for i in stops.size():
 		if t < arr(i):
@@ -94,7 +126,7 @@ func position_at(t: float) -> Dictionary:
 func door_open_at(i: int, t: float) -> float:
 	if i < 0 or i >= stops.size() or not stops_at_index(i) or t < arr(i):
 		return 0.0
-	var close_t := dep(i) if i < last_index() else arr(i) + 60.0
+	var close_t := dep(i)
 	if t > close_t:
 		return 0.0
 	return clampf((t - arr(i)) / DOOR_SEC, 0.0, 1.0) * clampf((close_t - t) / DOOR_SEC, 0.0, 1.0)
@@ -130,8 +162,11 @@ func truncate_at(j: int, new_dest_label: String) -> void:
 		_index.erase(station_at(k))
 	stops.resize(j + 1)
 	stops[j]["stop"] = true
-	stops[j]["dep"] = stops[j]["arr"]
+	stops[j]["dep"] = stops[j]["arr"] + TERMINUS_SEC
+	stops[j]["hold"] = ""
 	dest_label = new_dest_label
+	short_turned = true
+	turnaround = null
 
 
 ## from_i 이후(포함) 첫 정차역 인덱스. 없으면 -1.
