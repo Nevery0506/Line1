@@ -57,21 +57,18 @@ godot --headless --path . -s res://tests/test_runner.gd
 
 ## 새 버전 배포하기 (개발자용)
 
-1. 변경 사항을 커밋하고 푸시합니다.
-2. 버전 태그를 만들어 푸시합니다. **태그 메시지가 게임 안 업데이트 창에 그대로 표시**됩니다.
-   ```bash
-   git tag -a v0.2.0 -m "- 신규 미션 추가
-   - 급행 정차역 수정"
-   git push origin v0.2.0
-   ```
-3. GitHub Actions(`.github/workflows/release.yml`)가 자동으로 다음을 수행합니다.
-   테스트 → Windows 내보내기 → 설치 프로그램 생성(Inno Setup) → 압축판, `SHA256SUMS.txt` 생성 → Release 업로드.
+1. `project.godot`의 `config/version`을 올립니다 (예: `"0.2.0"`).
+2. `RELEASE_NOTES.md`에 업데이트 내용을 적습니다. **이 내용이 게임 안 업데이트 창에 그대로 표시**됩니다.
+3. 커밋해서 기본 브랜치에 푸시합니다.
+4. GitHub Actions(`.github/workflows/release.yml`)가 자동으로 다음을 수행합니다.
+   테스트 → Windows 내보내기 → 설치 프로그램 생성(Inno Setup) → 압축판, `SHA256SUMS.txt` 생성 → 태그(`v0.2.0`)와 Release 생성.
    진행 상황은 저장소의 **Actions** 탭에서 볼 수 있습니다. 10분 안팎 걸립니다.
 
+버전 태그를 직접 푸시해도 됩니다: `git tag -a v0.2.0 -m "업데이트 내용" && git push origin v0.2.0`
+
 참고:
-- 버전은 `v주.부.수` 형식이어야 합니다(예: `v0.2.0`). 태그의 버전이 게임에 자동으로 기록됩니다.
+- 버전은 `주.부.수` 형식이어야 합니다(예: `0.2.0`). 이미 배포된 버전이면 아무 일도 일어나지 않습니다.
 - 테스트가 하나라도 실패하면 배포가 중단됩니다.
-- 이미 올린 태그는 다시 쓰지 말고 다음 번호로 올리세요.
 - 자동 업데이트를 끄려면(예: 스팀판) `project.godot`의 `line1/updater/enabled`를 `false`로 바꿉니다.
 - `installer/line1.iss`의 `AppId`는 절대 바꾸지 마세요. 바꾸면 기존 설치본이 업데이트되지 않고 따로 설치됩니다.
 

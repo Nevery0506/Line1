@@ -1,16 +1,21 @@
-# 버전 태그(v1.2.3)를 올리면:
+# 새 버전 배포:
 #   1) 테스트 → Godot로 Windows 내보내기 (Linux)
-#   2) Inno Setup 설치 프로그램 + 압축판 + SHA256SUMS.txt 생성 → GitHub Release 업로드 (Windows)
+#   2) Inno Setup 설치 프로그램 + 압축판 + SHA256SUMS.txt 생성 → 태그와 GitHub Release 생성 (Windows)
 #
-# 사용법:
-#   git tag -a v0.2.0 -m "업데이트 내용 (게임 안 업데이트 창에 그대로 표시됩니다)"
-#   git push origin v0.2.0
+# 사용법 (둘 중 하나):
+#   A. project.godot의 config/version을 올리고 RELEASE_NOTES.md에 업데이트 내용을 적어 기본 브랜치에 푸시
+#      → 그 버전의 Release가 아직 없으면 배포한다. (태그는 워크플로가 만든다)
+#   B. 버전 태그를 직접 푸시: git tag -a v0.2.0 -m "업데이트 내용" && git push origin v0.2.0
+# 업데이트 내용(RELEASE_NOTES.md 또는 태그 메시지)은 게임 안 업데이트 창에 그대로 표시된다.
 
 name: Release (Windows)
 
 on:
   push:
     tags: ["v*.*.*"]
+    branches: ["**"]
+    paths: ["project.godot", "RELEASE_NOTES.md"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,23 +24,50 @@ env:
   GODOT_VERSION: "4.4.1"
 
 jobs:
-  build:
-    name: 테스트 및 Windows 내보내기
+  prepare:
+    name: 배포할 버전 확인
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      release: ${{ steps.ver.outputs.release }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: 태그에서 버전 추출
+      - name: 버전 결정
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
+          fi
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::태그는 v1.2.3 형식이어야 합니다: $GITHUB_REF_NAME"
+            echo "::error::버전은 1.2.3 형식이어야 합니다: '$VERSION'"
             exit 1
           fi
+          RELEASE=true
+          if [[ "$GITHUB_REF_TYPE" != "tag" && "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]]; then
+            echo "기본 브랜치($DEFAULT_BRANCH)가 아니라서 배포하지 않습니다."
+            RELEASE=false
+          fi
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$VERSION 은 이미 배포되어 있습니다."
+            RELEASE=false
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "배포 버전: v$VERSION (배포: $RELEASE)"
+
+  build:
+    name: 테스트 및 Windows 내보내기
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Godot 캐시
         id: cache
@@ -61,7 +93,7 @@ jobs:
           rm templates.tpz
 
       - name: 게임 버전 기록
-        run: sed -i "s/^config\/version=.*/config\/version=\"${{ steps.ver.outputs.version }}\"/" project.godot
+        run: sed -i "s/^config\/version=.*/config\/version=\"${{ needs.prepare.outputs.version }}\"/" project.godot
 
       - name: 임포트
         run: ~/godot/godot --headless --path . --import
@@ -83,10 +115,10 @@ jobs:
 
   package:
     name: 설치 프로그램 생성 및 Release 업로드
-    needs: build
+    needs: [prepare, build]
     runs-on: windows-latest
     env:
-      VERSION: ${{ needs.build.outputs.version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -117,11 +149,15 @@ jobs:
             Set-Content -Encoding ascii dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
 
-      - name: 릴리스 노트 (태그 메시지)
+      - name: 릴리스 노트 (태그 메시지 또는 RELEASE_NOTES.md)
         shell: pwsh
         run: |
-          git fetch --force origin "refs/tags/$($env:GITHUB_REF_NAME):refs/tags/$($env:GITHUB_REF_NAME)"
-          $notes = (git tag -l --format='%(contents)' $env:GITHUB_REF_NAME | Out-String).Trim()
+          $notes = ""
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            git fetch --force origin "refs/tags/$($env:GITHUB_REF_NAME):refs/tags/$($env:GITHUB_REF_NAME)"
+            $notes = (git tag -l --format='%(contents)' $env:GITHUB_REF_NAME | Out-String).Trim()
+          }
+          if (-not $notes -and (Test-Path RELEASE_NOTES.md)) { $notes = (Get-Content -Raw -Encoding utf8 RELEASE_NOTES.md).Trim() }
           if (-not $notes) { $notes = "버그 수정 및 개선" }
           Set-Content -Encoding utf8 release_notes.md $notes
 
@@ -131,4 +167,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = (Get-ChildItem dist -File).FullName
-          gh release create $env:GITHUB_REF_NAME @files --repo $env:GITHUB_REPOSITORY --title "1호선 생존기 v$($env:VERSION)" --notes-file release_notes.md
+          gh release create "v$($env:VERSION)" @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "1호선 생존기 v$($env:VERSION)" --notes-file release_notes.md
