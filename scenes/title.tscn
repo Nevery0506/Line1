@@ -68,3 +68,78 @@ theme_override_constants/separation = 3
 unique_name_in_owner = true
 layout_mode = 2
 text = "종료"
+
+[node name="VersionLabel" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -120.0
+offset_top = -18.0
+offset_right = -6.0
+offset_bottom = -4.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.45, 0.5, 0.58, 1)
+text = "v0.0.0"
+horizontal_alignment = 2
+
+[node name="UpdatePanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -170.0
+offset_top = -80.0
+offset_right = 170.0
+offset_bottom = 80.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Box" type="VBoxContainer" parent="UpdatePanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="UpdateTitle" type="Label" parent="UpdatePanel/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.69, 0, 1)
+text = "새 버전이 있습니다"
+
+[node name="UpdateBody" type="Label" parent="UpdatePanel/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+text = "업데이트 내용"
+autowrap_mode = 3
+max_lines_visible = 6
+
+[node name="UpdateProgress" type="ProgressBar" parent="UpdatePanel/Box"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+max_value = 1.0
+show_percentage = false
+
+[node name="Buttons" type="HBoxContainer" parent="UpdatePanel/Box"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="UpdateButton" type="Button" parent="UpdatePanel/Box/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "업데이트"
+
+[node name="LaterButton" type="Button" parent="UpdatePanel/Box/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "나중에"

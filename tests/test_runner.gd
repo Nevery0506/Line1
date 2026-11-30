@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_test_delay()
 	_test_villains()
 	_test_missions_solvable()
+	_test_update_info()
 	_test_scenes_load()
 	print("")
 	if _failures == 0:
@@ -158,6 +159,42 @@ func _autopilot(s: GameSession, planner: RoutePlanner) -> void:
 		s.switch_platform()
 	elif s.boardable_trains().has(tr):
 		s.board(tr)
+
+
+func _test_update_info() -> void:
+	print("[업데이트]")
+	check(UpdateInfo.is_newer("v0.2.0", "0.1.0"), "0.2.0 > 0.1.0")
+	check(UpdateInfo.is_newer("1.0.0", "0.9.9"), "1.0.0 > 0.9.9")
+	check(UpdateInfo.is_newer("0.10.0", "0.9.0"), "0.10.0 > 0.9.0 (문자열 비교 아님)")
+	check(not UpdateInfo.is_newer("v0.1.0", "0.1.0"), "같은 버전은 업데이트 아님")
+	check(not UpdateInfo.is_newer("0.1.0", "0.2.0"), "낮은 버전은 업데이트 아님")
+
+	var repo := "Nevery0506/Line1"
+	var base := "https://github.com/%s/releases/download/v0.2.0/" % repo
+	var release := {
+		"tag_name": "v0.2.0", "body": "신규 미션 추가", "html_url": "https://github.com/%s/releases/tag/v0.2.0" % repo,
+		"assets": [
+			{ "name": "Line1_v0.2.0_Setup.exe", "browser_download_url": base + "Line1_v0.2.0_Setup.exe" },
+			{ "name": "Line1_v0.2.0_Windows_Portable.zip", "browser_download_url": base + "Line1_v0.2.0_Windows_Portable.zip" },
+			{ "name": "SHA256SUMS.txt", "browser_download_url": base + "SHA256SUMS.txt" },
+		],
+	}
+	var info := UpdateInfo.from_release(release, "0.1.0", repo)
+	check(info.get("version", "") == "0.2.0" and info.get("installer_name", "") == "Line1_v0.2.0_Setup.exe", "릴리스에서 설치 파일 찾기")
+	check(UpdateInfo.from_release(release, "0.2.0", repo).is_empty(), "최신 버전이면 알림 없음")
+
+	var evil := release.duplicate(true)
+	evil["assets"][0]["browser_download_url"] = "https://evil.example.com/Line1_v0.2.0_Setup.exe"
+	check(UpdateInfo.from_release(evil, "0.1.0", repo).is_empty(), "다른 주소의 설치 파일은 거부")
+	var no_sums := release.duplicate(true)
+	no_sums["assets"].remove_at(2)
+	check(UpdateInfo.from_release(no_sums, "0.1.0", repo).is_empty(), "체크섬 파일이 없으면 거부")
+	check(UpdateInfo.from_release(null, "0.1.0", repo).is_empty(), "잘못된 응답은 무시")
+
+	var h := "ab".repeat(32)
+	var sums := "%s  Line1_v0.2.0_Setup.exe\r\n%s  other.zip\r\n" % [h, "cd".repeat(32)]
+	check(UpdateInfo.find_checksum(sums, "Line1_v0.2.0_Setup.exe") == h, "SHA256SUMS.txt에서 해시 찾기")
+	check(UpdateInfo.find_checksum(sums, "missing.exe") == "", "없는 파일은 빈 문자열")
 
 
 func _test_scenes_load() -> void:

@@ -3,3 +3,6 @@
 *.ttf binary
 *.png binary
 *.aseprite binary
+installer/*.iss text eol=crlf
+*.ico binary
+*.exe binary

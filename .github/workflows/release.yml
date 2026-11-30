@@ -1,0 +1,134 @@
+# 버전 태그(v1.2.3)를 올리면:
+#   1) 테스트 → Godot로 Windows 내보내기 (Linux)
+#   2) Inno Setup 설치 프로그램 + 압축판 + SHA256SUMS.txt 생성 → GitHub Release 업로드 (Windows)
+#
+# 사용법:
+#   git tag -a v0.2.0 -m "업데이트 내용 (게임 안 업데이트 창에 그대로 표시됩니다)"
+#   git push origin v0.2.0
+
+name: Release (Windows)
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.4.1"
+
+jobs:
+  build:
+    name: 테스트 및 Windows 내보내기
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 태그에서 버전 추출
+        id: ver
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::태그는 v1.2.3 형식이어야 합니다: $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Godot 캐시
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-win64
+
+      - name: Godot 및 Windows 내보내기 템플릿 설치
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && rm godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$dest"
+          unzip -q -o -j templates.tpz "templates/windows_*_x86_64*" "templates/version.txt" -d "$dest"
+          rm templates.tpz
+
+      - name: 게임 버전 기록
+        run: sed -i "s/^config\/version=.*/config\/version=\"${{ steps.ver.outputs.version }}\"/" project.godot
+
+      - name: 임포트
+        run: ~/godot/godot --headless --path . --import
+
+      - name: 테스트
+        run: ~/godot/godot --headless --path . -s res://tests/test_runner.gd
+
+      - name: Windows 내보내기
+        run: |
+          mkdir -p build/windows
+          ~/godot/godot --headless --path . --export-release "Windows Desktop" build/windows/Line1.exe
+          test -s build/windows/Line1.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: build/windows/Line1.exe
+          if-no-files-found: error
+
+  package:
+    name: 설치 프로그램 생성 및 Release 업로드
+    needs: build
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-build
+          path: build/windows
+
+      - name: Inno Setup 준비
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: 설치 프로그램 빌드
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" installer\line1.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 압축판과 체크섬
+        shell: pwsh
+        run: |
+          Compress-Archive -Path build\windows\Line1.exe -DestinationPath "dist\Line1_v$($env:VERSION)_Windows_Portable.zip"
+          Get-ChildItem dist -File |
+            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+            Set-Content -Encoding ascii dist\SHA256SUMS.txt
+          Get-Content dist\SHA256SUMS.txt
+
+      - name: 릴리스 노트 (태그 메시지)
+        shell: pwsh
+        run: |
+          git fetch --force origin "refs/tags/$($env:GITHUB_REF_NAME):refs/tags/$($env:GITHUB_REF_NAME)"
+          $notes = (git tag -l --format='%(contents)' $env:GITHUB_REF_NAME | Out-String).Trim()
+          if (-not $notes) { $notes = "버그 수정 및 개선" }
+          Set-Content -Encoding utf8 release_notes.md $notes
+
+      - name: GitHub Release 생성
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = (Get-ChildItem dist -File).FullName
+          gh release create $env:GITHUB_REF_NAME @files --repo $env:GITHUB_REPOSITORY --title "1호선 생존기 v$($env:VERSION)" --notes-file release_notes.md

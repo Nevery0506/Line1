@@ -13,7 +13,20 @@
 
 > 현재 그래픽은 모두 **임시 도형**(코드로 그린 사각형)입니다. 도트 그림이 준비되면 교체합니다.
 
-## 실행
+## 다운로드 (플레이어용)
+
+[**Releases 페이지**](https://github.com/Nevery0506/Line1/releases/latest)에서 받습니다.
+
+- `Line1_vX.Y.Z_Setup.exe`: 설치 프로그램 (추천). 바탕화면 바로가기를 만들고 **자동 업데이트**를 지원합니다.
+- `Line1_vX.Y.Z_Windows_Portable.zip`: 설치 없이 실행하는 압축판. 새 버전이 나오면 다운로드 페이지로 안내만 합니다.
+
+> 처음 실행할 때 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
+> 코드 서명 인증서가 없는 개인 제작 프로그램이라 뜨는 경고입니다.
+
+게임을 켤 때 새 버전이 있으면 업데이트 여부를 묻습니다.
+**업데이트**를 누르면 설치 파일을 받아 SHA-256으로 검증한 뒤 자동으로 설치하고, 게임이 다시 실행됩니다.
+
+## 개발용 실행
 
 1. [Godot 4.4](https://godotengine.org/download)를 설치합니다 (.NET 버전 아님, 표준 버전).
 2. Godot에서 `project.godot`을 열고 **F5**를 누릅니다.
@@ -36,6 +49,26 @@ godot --headless --path . -s res://tests/test_runner.gd
 또 **자동 플레이어가 모든 미션을 제한시간 안에 깰 수 있는지**도 확인합니다.
 데이터를 고친 뒤에는 꼭 돌려 보세요.
 
+## 새 버전 배포하기 (개발자용)
+
+1. 변경 사항을 커밋하고 푸시합니다.
+2. 버전 태그를 만들어 푸시합니다. **태그 메시지가 게임 안 업데이트 창에 그대로 표시**됩니다.
+   ```bash
+   git tag -a v0.2.0 -m "- 신규 미션 추가
+   - 급행 정차역 수정"
+   git push origin v0.2.0
+   ```
+3. GitHub Actions(`.github/workflows/release.yml`)가 자동으로 다음을 수행합니다.
+   테스트 → Windows 내보내기 → 설치 프로그램 생성(Inno Setup) → 압축판, `SHA256SUMS.txt` 생성 → Release 업로드.
+   진행 상황은 저장소의 **Actions** 탭에서 볼 수 있습니다. 10분 안팎 걸립니다.
+
+참고:
+- 버전은 `v주.부.수` 형식이어야 합니다(예: `v0.2.0`). 태그의 버전이 게임에 자동으로 기록됩니다.
+- 테스트가 하나라도 실패하면 배포가 중단됩니다.
+- 이미 올린 태그는 다시 쓰지 말고 다음 번호로 올리세요.
+- 자동 업데이트를 끄려면(예: 스팀판) `project.godot`의 `line1/updater/enabled`를 `false`로 바꿉니다.
+- `installer/line1.iss`의 `AppId`는 절대 바꾸지 마세요. 바꾸면 기존 설치본이 업데이트되지 않고 따로 설치됩니다.
+
 ## 폴더 구조
 
 ```
@@ -55,6 +88,8 @@ scripts/
     game_session.gd      미션 한 판: 플레이어 상태, 탑승/하차/환승, 안내방송, 승패
     game_clock.gd        게임 시각 (실제 1초 = 게임 6초, 빨리 감기 30초)
   autoload/game.gd       전역 싱글턴: 데이터 로딩, 현재 세션
+  autoload/updater.gd    자동 업데이트: 새 버전 확인, 다운로드, 검증, 설치 실행
+  update/update_info.gd  릴리스 정보 해석, 버전 비교, 체크섬 조회
   ui/                    ← 화면
     main.gd              플레이 화면 (HUD, 버튼, 이벤트 팝업, 결과)
     platform_view.gd     승강장 + 역명판 (임시 도형)
@@ -65,6 +100,9 @@ scripts/
 scenes/                  title.tscn (미션 선택), main.tscn (플레이)
 assets/                  폰트, UI 테마
 tests/test_runner.gd     헤드리스 테스트
+installer/               Inno Setup 설치 프로그램 스크립트
+.github/workflows/       ci.yml(푸시마다 테스트), release.yml(태그 → 배포)
+export_presets.cfg       Godot Windows 내보내기 설정
 ```
 
 설계 원칙: **`scripts/sim`은 화면을 전혀 모릅니다.** UI는 `GameSession`의 신호(`announcement`, `state_changed`, `event_started` 등)를 받아서 그리기만 합니다.
