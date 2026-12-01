@@ -12,6 +12,7 @@ signal mission_finished(success: bool, reason: String)
 signal incident_started(info: Dictionary)       ## 운행 장애 발생 (휴대전화 지연 안내)
 signal phone_alert(text: String)                ## 휴대전화 푸시 알림 (묶인 열차 등)
 signal fell_asleep                              ## 잠들었다 (화면을 검게 가린 뒤 깰 때로 건너뛴다)
+signal item_used(id: String)                    ## 아이템 사용 (화면 연출용)
 signal minigame_changed                         ## 낑겨타기·자리 차지하기·졸음 미니게임 시작/끝
 
 enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED }
@@ -86,6 +87,13 @@ var _incident_wait: float = 0.0
 var _held_check_wait: float = 0.0
 var _held_notified: Dictionary = {}   ## "열차id:역" -> true
 var _pending_depot: bool = false
+## 출근 준비에서 챙겨 온 아이템과 오늘의 변수
+var item_slots: Array[String] = []     ## 슬롯별 아이템 id ("" = 빈칸, 쓰면 비워진다)
+var item_defs: Dictionary = {}         ## id -> items.json 항목
+var passives: Dictionary = {}          ## 챙겨 온 passive 아이템 id -> true
+var items_used: Array[String] = []     ## 이번 출근에서 소모한 아이템 (가방에서 뺀다)
+var mods: Dictionary = {}              ## villain / incident / drain 배율
+var _skip_squeeze_once: bool = false
 var _boarded_at: String = ""          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
 
 
@@ -213,6 +221,16 @@ func board(tr: Train) -> void:
 	if not boardable_trains().has(tr) or not squeeze.is_empty():
 		return
 	var crowd := crowd_level()
+	if crowd >= SQUEEZE_CROWD and _skip_squeeze_once:
+		_skip_squeeze_once = false
+		notice.emit("비둘기 덕분에 맨 앞에서 여유롭게 탔다!")
+		_board_now(tr)
+		return
+	if crowd >= SQUEEZE_CROWD and passives.has("shoulder_pad"):
+		mental = maxf(0.0, mental - 5.0)
+		notice.emit("어깨패드로 밀고 들어갔다! 따가운 시선… (멘탈 -5)")
+		_board_now(tr)
+		return
 	if crowd >= SQUEEZE_CROWD:
 		squeeze = { "train": tr, "progress": 0.0, "decay": lerpf(1.5, 4.0, inverse_lerp(SQUEEZE_CROWD, 1.0, crowd)) }
 		clock.fast = false
@@ -265,7 +283,10 @@ func choose_option(index: int) -> void:
 		return
 	var outcome := villains.resolve(active_event, index, rng)
 	active_event = {}
-	mental = clampf(mental + outcome["mental"], 0.0, 100.0)
+	var dm := float(outcome["mental"])
+	if dm < 0.0 and passives.has("earphone"):
+		dm *= 0.7
+	mental = clampf(mental + dm, 0.0, 100.0)
 	if outcome["block_next_alight"]:
 		block_next_alight = true
 	if outcome["block_next_board"]:
@@ -419,7 +440,7 @@ func _maybe_start_event(where: String = "train") -> void:
 		return
 	if clock.time_sec - _last_event_t < EVENT_COOLDOWN:
 		return
-	var ev := villains.roll(clock.time_sec, rng, where, crowd_level() * float(VILLAIN_MULT[difficulty]))
+	var ev := villains.roll(clock.time_sec, rng, where, crowd_level() * float(VILLAIN_MULT[difficulty]) * float(mods.get("villain", 1.0)))
 	if ev.is_empty():
 		return
 	active_event = ev
@@ -475,7 +496,7 @@ func _tick_comfort(dt: float) -> void:
 		var gain := DROWSY_GAIN * (1.4 if hour < 7.0 or hour >= 21.0 else 1.0)
 		drowsiness = minf(100.0, drowsiness + gain * dt)
 	else:
-		mental = maxf(0.0, mental - (STAND_DRAIN_BASE + STAND_DRAIN_CROWD * crowd) * dt)
+		mental = maxf(0.0, mental - (STAND_DRAIN_BASE + STAND_DRAIN_CROWD * crowd) * float(mods.get("drain", 1.0)) * dt)
 		drowsiness = maxf(0.0, drowsiness - DROWSY_FADE * dt)
 	_tick_drowsy(t)
 	if mental <= 0.0:
@@ -611,6 +632,14 @@ func _tick_drowsy(t: float) -> void:
 		_next_prompt_at = t + rng.randf_range(4.0, 8.0)
 		minigame_changed.emit()
 	if drowsiness >= 100.0:
+		if passives.has("zap"):
+			drowsiness = 0.0
+			drowsy_prompt = {}
+			mental = maxf(0.0, mental - 5.0)
+			notice.emit("찌릿! 전기 팔찌가 잠을 깨웠다. (멘탈 -5)")
+			item_used.emit("zap")
+			minigame_changed.emit()
+			return
 		_fall_asleep(t)
 		return
 	if drowsy_prompt.is_empty() and drowsiness >= DROWSY_ALERT and t >= _next_prompt_at:
@@ -633,6 +662,94 @@ func _fall_asleep(t: float) -> void:
 	state_changed.emit()
 
 
+# ── 아이템 ─────────────────────────────────────────────────
+
+## 출근 준비에서 챙긴 아이템을 넣는다. passive는 출근을 시작하면서 소모된다.
+func equip_items(slots: Array, defs: Array) -> void:
+	item_defs.clear()
+	for d: Dictionary in defs:
+		item_defs[d["id"]] = d
+	item_slots.clear()
+	passives.clear()
+	for id: String in slots:
+		var d: Dictionary = item_defs.get(id, {})
+		if d.is_empty():
+			item_slots.append("")
+		elif d.get("use", "") == "passive":
+			if not passives.has(id):
+				passives[id] = true
+				items_used.append(id)
+			item_slots.append(id)   # 슬롯에는 '착용 중'으로 남는다
+		else:
+			item_slots.append(id)
+
+
+func item_name(id: String) -> String:
+	return str(item_defs.get(id, {}).get("name", id))
+
+
+func is_passive(id: String) -> bool:
+	return item_defs.get(id, {}).get("use", "") == "passive"
+
+
+## 지금 이 슬롯의 아이템을 쓸 수 있으면 "" 아니면 이유
+func item_block_reason(slot: int) -> String:
+	if slot < 0 or slot >= item_slots.size() or item_slots[slot].is_empty():
+		return "빈 슬롯"
+	var id := item_slots[slot]
+	if is_passive(id):
+		return "챙겨 온 것만으로 효과가 있다"
+	if is_finished() or has_active_event() or asleep:
+		return "지금은 쓸 수 없다"
+	match str(item_defs[id].get("where", "any")):
+		"train":
+			if player_state != PlayerState.ON_TRAIN:
+				return "열차 안에서만 쓸 수 있다"
+		"platform":
+			if player_state != PlayerState.ON_PLATFORM:
+				return "승강장에서만 쓸 수 있다"
+		"dwelling":
+			if player_state != PlayerState.ON_TRAIN or train.status_at(clock.time_sec)["phase"] != Train.Phase.DWELLING:
+				return "열차가 역에 서 있을 때만 쓸 수 있다"
+	return ""
+
+
+func use_item(slot: int) -> bool:
+	var why := item_block_reason(slot)
+	if not why.is_empty():
+		notice.emit("%s: %s" % [item_name(item_slots[slot]) if slot >= 0 and slot < item_slots.size() and not item_slots[slot].is_empty() else "아이템", why])
+		return false
+	var id := item_slots[slot]
+	item_slots[slot] = ""
+	items_used.append(id)
+	match id:
+		"coffee":
+			drowsiness = maxf(0.0, drowsiness - 50.0)
+			drowsy_prompt = {}
+			notice.emit("아이스 아메리카노 원샷! 정신이 번쩍 든다. (졸음 -50)")
+		"gimbap":
+			mental = minf(100.0, mental + 15.0)
+			notice.emit("삼각김밥을 먹었다. 살 것 같다. (멘탈 +15)")
+		"garlic":
+			mental = maxf(0.0, mental - 3.0)
+			notice.emit("마늘 도시락 뚜껑을 열었다… 주변 사람들이 슬금슬금 물러난다. (멘탈 -3)")
+		"recorder":
+			announcement.emit("이 역은 종착역입니다. 한 분도 빠짐없이 내려 주시기 바랍니다.")
+			if rng.randf() < 0.2 and not seated:
+				notice.emit("녹음기 소리에 나도 모르게 따라 내려 버렸다!")
+				item_used.emit(id)
+				_alight()
+				return true
+			notice.emit("승객들이 우르르 내린다! 자리가 텅 비었다.")
+		"whistle":
+			_skip_squeeze_once = true
+			notice.emit("삐익! 비둘기 떼가 날아들어 사람들이 흩어졌다. 줄 맨 앞이다!")
+	item_used.emit(id)
+	minigame_changed.emit()
+	state_changed.emit()
+	return true
+
+
 # ── 운행 장애 ──────────────────────────────────────────────
 
 func _tick_incidents(game_sec: float) -> void:
@@ -643,6 +760,9 @@ func _tick_incidents(game_sec: float) -> void:
 		_incident_wait -= incidents.check_interval_sec
 		var rush := villains != null and villains.is_rush_hour(clock.time_sec)
 		var r := incidents.roll(clock.time_sec, rng, difficulty, rush)
+		var extra := float(mods.get("incident", 1.0)) - 1.0
+		if r.is_empty() and extra > 0.0 and rng.randf() < extra:
+			r = incidents.roll(clock.time_sec, rng, difficulty, rush)
 		if not r.is_empty():
 			trigger_incident(r["cause"], r["delay_sec"])
 

@@ -83,23 +83,6 @@ custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 text = "게임 종료"
 
-[node name="StartPage" type="VBoxContainer" parent="Center/Box"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="Missions" type="VBoxContainer" parent="Center/Box/StartPage"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(340, 0)
-layout_mode = 2
-theme_override_constants/separation = 3
-
-[node name="StartBack" type="Button" parent="Center/Box/StartPage"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "뒤로"
-
 [node name="SettingsPage" type="VBoxContainer" parent="Center/Box"]
 unique_name_in_owner = true
 visible = false

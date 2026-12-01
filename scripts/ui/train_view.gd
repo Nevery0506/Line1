@@ -71,6 +71,8 @@ func move_player(dir: float, real_delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
+	if session != null and not session.item_used.is_connected(_on_item_used):
+		session.item_used.connect(_on_item_used)
 	if not is_visible_in_tree() or session == null or session.train == null:
 		return
 	var t := session.clock.time_sec
@@ -178,6 +180,38 @@ func _update_player_seat() -> void:
 		player.x = _seat_x
 		player.target_x = _seat_x
 		_seat_x = -1.0
+
+
+## 아이템 연출: 마늘 도시락(주변이 물러나고 근처 좌석이 빈다), 녹음기(우르르 하차)
+func _on_item_used(id: String) -> void:
+	if session.train == null:
+		return
+	match id:
+		"garlic":
+			var freed := false
+			var seated_near: Array[Person] = []
+			for p in crowd.people:
+				if p.is_player or p.state == Person.State.BOARD or p.state == Person.State.LEAVE:
+					continue
+				var d := p.x - player.x
+				if p.state == Person.State.SIT:
+					if absf(d) < 90.0:
+						seated_near.append(p)
+				elif absf(d) < 70.0:
+					p.target_x = clampf(player.x + signf(d if d != 0.0 else 1.0) * 85.0, 8.0, size.x - 8.0)
+					p.state = Person.State.WALK
+					p.sit_on_arrive = false
+			seated_near.sort_custom(func(a: Person, b: Person) -> bool: return absf(a.x - player.x) < absf(b.x - player.x))
+			for p in seated_near.slice(0, 2):
+				p.state = Person.State.LEAVE
+				p.lane = crowd.lanes - 1
+				p.target_x = -30.0 if p.x < player.x else size.x + 30.0
+				freed = true
+			if freed:
+				player.alert = false
+		"recorder":
+			crowd.leave_some(_door_centers(), 0.85)
+			_wave_at = -1.0
 
 
 ## 비어 있는 좌석인지: 앉은 사람도, 앉으러 가는 사람이 이미 거의 닿은 것도 아니면 빈자리

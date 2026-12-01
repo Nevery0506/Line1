@@ -109,7 +109,30 @@ static func _ease_in(p: float) -> float:
 
 # ── 승객 ───────────────────────────────────────────────────
 
+## 비둘기 호루라기: 비둘기 떼가 날아들고, 내 줄 앞사람들이 흩어져 내가 맨 앞에 선다
+func _on_item_used(id: String) -> void:
+	if id != "whistle" or player.spot < 0:
+		return
+	for p in crowd.people:
+		if p.is_player or p.spot != player.spot or p.lane >= player.lane:
+			continue
+		p.spot = -1
+		p.state = Person.State.LEAVE
+		p.target_x = -30.0 if p.x < size.x * 0.5 else size.x + 30.0
+		p.alert = true
+	player.lane = 0
+	for k in 4:
+		var bird := Person.new(crowd.rng.randi(), player.x + crowd.rng.randf_range(-50.0, 50.0), crowd.max_depth + 1)
+		bird.act = "pigeon"
+		bird.state = Person.State.LEAVE
+		bird.speed = 18.0 + crowd.rng.randf() * 10.0
+		bird.target_x = -30.0 if crowd.rng.randf() < 0.5 else size.x + 30.0
+		crowd.people.append(bird)
+
+
 func _update_crowd(dt: float) -> void:
+	if not session.item_used.is_connected(_on_item_used):
+		session.item_used.connect(_on_item_used)
 	var key := "%s:%d" % [session.station_id, session.direction]
 	var level := session.crowd_level()
 	var target := int(lerpf(8.0, 42.0, level))

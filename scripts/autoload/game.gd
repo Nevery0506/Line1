@@ -7,6 +7,7 @@ const VILLAINS_PATH := "res://data/villains.json"
 const MISSIONS_PATH := "res://data/missions.json"
 const INCIDENTS_PATH := "res://data/incidents.json"
 const SETTINGS_PATH := "user://settings.cfg"
+const ITEMS_PATH := "res://data/items.json"
 
 ## 화면 모드. 게임은 640×360으로 그려서 정수배로 키운다 (1920×1080 = 정확히 3배라 도트가 선명하다)
 const DISPLAY_MODES := {
@@ -24,6 +25,9 @@ var missions: Array[Dictionary] = []
 var session: GameSession
 var mission_index: int = -1      ## -1이면 가상 노선(무작위) 미션
 var mission_seed: int = 0
+var profile := Profile.new()
+var career: bool = false         ## 출근 준비 화면에서 시작한 출근인지 (결과가 경력에 반영된다)
+var today: Dictionary = {}
 
 
 func _ready() -> void:
@@ -34,6 +38,8 @@ func _ready() -> void:
 		push_error("[노선 데이터] " + e)
 	villains = VillainDirector.load_from_file(VILLAINS_PATH)
 	incidents = IncidentDirector.load_from_file(INCIDENTS_PATH)
+	profile.load_items(ITEMS_PATH)
+	profile.load_file()
 	var data: Variant = JsonUtil.read(MISSIONS_PATH)
 	if typeof(data) == TYPE_DICTIONARY:
 		for m: Dictionary in data.get("missions", []):
@@ -90,6 +96,7 @@ func _process(delta: float) -> void:
 
 ## 실제 1호선 미션. 급행 정차역은 플레이할 때마다 무작위로 바뀐다.
 func start_mission(index: int, seed_value: int = -1) -> GameSession:
+	career = false
 	if index < 0 or index >= missions.size():
 		push_error("미션 번호가 올바르지 않습니다: %d" % index)
 		return null
@@ -104,6 +111,7 @@ func start_mission(index: int, seed_value: int = -1) -> GameSession:
 
 ## 어려움 모드: 지어낸 역 이름의 가상 노선을 새로 만들고, 출발역·목적지도 무작위로 정한다.
 func start_random_mission(seed_value: int = -1) -> GameSession:
+	career = false
 	mission_index = -1
 	mission_seed = seed_value if seed_value >= 0 else randi()
 	var rng := RandomNumberGenerator.new()
@@ -129,6 +137,37 @@ func restart_mission() -> GameSession:
 	if mission_index < 0:
 		return start_random_mission(mission_seed)
 	return start_mission(mission_index)
+
+
+## 오늘의 출근 (출근 준비 화면 → 출근하기): 직급에 맞는 출근길 + 오늘의 변수 + 챙긴 아이템
+func start_today() -> GameSession:
+	today = profile.today(missions.size())
+	difficulty = today["difficulty"]
+	var s: GameSession
+	if int(today["mission_index"]) >= 0:
+		s = start_mission(int(today["mission_index"]), int(today["seed"]))
+	else:
+		s = start_random_mission(int(today["seed"]))
+	career = true
+	_prepare_career_session(s)
+	return s
+
+
+func _prepare_career_session(s: GameSession) -> void:
+	var mod: Dictionary = today.get("mod", {})
+	s.mods = mod
+	s.mental = clampf(100.0 + float(mod.get("mental", 0.0)), 0.0, 100.0)
+	s.equip_items(profile.slots, profile.items)
+
+
+## 출근 결과를 경력에 반영하고 저장한다. 돌려주는 값은 Profile.apply_result 참고
+func finish_career(s: GameSession) -> Dictionary:
+	if not career:
+		return {}
+	career = false
+	var r := profile.apply_result(s.success, s.time_left(), s.mental, s.items_used)
+	profile.save()
+	return r
 
 
 func end_session() -> void:

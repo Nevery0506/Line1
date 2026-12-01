@@ -240,7 +240,7 @@ func _timetable_text(sid: String) -> String:
 		if net.next_stations(sid, dir).is_empty():
 			continue
 		out.append("[b]%s[/b]" % net.direction_label(sid, dir))
-		var list := session.scheduler.upcoming(sid, dir, t, 3)
+		var list := session.scheduler.upcoming(sid, dir, t, 6 if session.passives.has("battery") else 3)   # 보조배터리
 		if list.is_empty():
 			out.append("  [color=%s]예정된 열차가 없습니다[/color]" % DIM)
 		for info in list:

@@ -9,6 +9,8 @@ extends Control
 ## 미니게임: 낑겨타기 E 연타, 졸음 이겨내기 W/A/S/D. 잠들면 화면이 검게 가려지고 깰 때로 건너뛴다.
 
 const TITLE_SCENE := "res://scenes/title.tscn"
+const PREP_SCENE := "res://scenes/prep.tscn"
+const ITEM_KEYS: Array[Key] = [KEY_Z, KEY_X, KEY_C]
 const TOAST_SEC := 3.0
 
 @onready var route_label: Label = %RouteLabel
@@ -52,6 +54,8 @@ var _keys: Dictionary = {}          ## Key -> Callable (현재 행동 버튼의 
 var _alight_button: Button
 var _phone_button: Button
 var _fast_button: Button
+var _career_result := false
+var _item_bar: HBoxContainer   ## 챙겨 온 아이템 (Z/X/C)
 var _sleep_cover: ColorRect     ## 잠든 동안 화면 전체를 가린다
 var _sleep_label: Label
 var _sleep_left := 0.0          ## 실제 초
@@ -83,6 +87,8 @@ func _ready() -> void:
 	move_child(phone, event_panel.get_index())   # 이벤트·결과 창보다 아래
 
 	_build_comfort_ui()
+	_build_item_bar()
+	session.item_used.connect(func(_id: String) -> void: _refresh_item_bar())
 	session.announcement.connect(_on_announcement)
 	session.notice.connect(_add_log)
 	session.phone_alert.connect(_on_phone_alert)
@@ -154,6 +160,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		session.squeeze_press()
 	elif not session.drowsy_prompt.is_empty() and key in [KEY_W, KEY_A, KEY_S, KEY_D]:
 		session.drowsy_press(OS.get_keycode_string(key))
+	elif key in ITEM_KEYS and session.item_slots.size() > 0:
+		session.use_item(ITEM_KEYS.find(key))
+		_refresh_item_bar()
 	elif phone.visible and key >= KEY_1 and key <= KEY_4:
 		phone.set_tab(key - KEY_1)
 	elif phone.visible and (key == KEY_LEFT or key == KEY_RIGHT):
@@ -317,6 +326,59 @@ func _build_comfort_ui() -> void:
 	_sleep_cover.add_child(_sleep_label)
 
 
+func _build_item_bar() -> void:
+	var stage := toast.get_parent() as Control
+	_item_bar = HBoxContainer.new()
+	_item_bar.add_theme_constant_override("separation", 2)
+	_item_bar.anchor_left = 1.0
+	_item_bar.anchor_right = 1.0
+	_item_bar.anchor_top = 1.0
+	_item_bar.anchor_bottom = 1.0
+	_item_bar.offset_top = -36.0
+	_item_bar.offset_bottom = -18.0
+	_item_bar.offset_left = -6.0
+	_item_bar.offset_right = -6.0
+	_item_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	stage.add_child(_item_bar)
+	_refresh_item_bar()
+
+
+func _refresh_item_bar() -> void:
+	for c in _item_bar.get_children():
+		_item_bar.remove_child(c)
+		c.queue_free()
+	var any := false
+	for k in session.item_slots.size():
+		var id := session.item_slots[k]
+		if id.is_empty():
+			continue
+		any = true
+		var b := Button.new()
+		var short := str(session.item_defs.get(id, {}).get("short", session.item_name(id)))
+		b.focus_mode = Control.FOCUS_NONE
+		b.tooltip_text = "%s\n%s" % [session.item_name(id), session.item_defs.get(id, {}).get("desc", "")]
+		if session.is_passive(id):
+			b.text = "%s(착용)" % short
+			b.disabled = true
+		else:
+			b.text = "[%s] %s" % [Profile.SLOT_KEYS[k], short]
+			b.pressed.connect(func() -> void:
+				session.use_item(k)
+				_refresh_item_bar())
+		_item_bar.add_child(b)
+	_item_bar.visible = any
+	_place_item_bar.call_deferred()
+
+
+## 오른쪽 아래(안내방송 띠 바로 위)에 붙인다
+func _place_item_bar() -> void:
+	var ms := _item_bar.get_combined_minimum_size()
+	_item_bar.offset_right = -6.0
+	_item_bar.offset_left = -6.0 - ms.x
+	_item_bar.offset_bottom = -16.0
+	_item_bar.offset_top = -16.0 - ms.y
+
+
 func _on_fell_asleep() -> void:
 	_sleep_left = SLEEP_HOLD_SEC + SLEEP_FADE_SEC
 	_sleep_cover.modulate.a = 1.0
@@ -399,7 +461,8 @@ func _show_toast(text: String) -> void:
 	var font := toast_label.get_theme_font("font")
 	var fsize := toast_label.get_theme_font_size("font_size")
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x + 16.0
-	toast.size = Vector2(minf(w, stage.size.x - 12.0), 18.0)
+	var bar_w := _item_bar.size.x + 8.0 if _item_bar != null and _item_bar.visible else 0.0
+	toast.size = Vector2(minf(w, stage.size.x - 12.0 - bar_w), 18.0)
 	toast.position = Vector2(6.0, stage.size.y - 14.0 - 22.0)
 	toast.modulate.a = 1.0
 	toast.show()
@@ -435,14 +498,34 @@ func _on_mission_finished(success: bool, reason: String) -> void:
 	result_title.text = "미션 성공!" if success else "미션 실패"
 	result_title.modulate = LedStyle.GREEN if success else LedStyle.RED
 	result_body.text = reason
+	if Game.career:
+		var r := Game.finish_career(session)
+		if success:
+			result_body.text += "\n\n월급(코인) +%d  ·  보유 %d코인" % [r["coins"], Game.profile.coins]
+			if r["promoted"]:
+				result_body.text += "\n축하합니다! %s(으)로 승진했다!" % r["new_rank"]
+			retry_button.text = "다음 날 출근 준비"
+		else:
+			result_body.text += "\n\n지각… 이번 출근은 감봉이다. (코인 0)"
+			retry_button.text = "다시 출근"
+		back_button.text = "출근 준비로"
+		_career_result = true
 	result_panel.show()
 
 
 func _on_retry() -> void:
+	if _career_result:
+		if session.success:
+			Game.end_session()
+			get_tree().change_scene_to_file(PREP_SCENE)
+			return
+		Game.start_today()
+		get_tree().reload_current_scene()
+		return
 	Game.restart_mission()
 	get_tree().reload_current_scene()
 
 
 func _on_back() -> void:
 	Game.end_session()
-	get_tree().change_scene_to_file(TITLE_SCENE)
+	get_tree().change_scene_to_file(PREP_SCENE if _career_result else TITLE_SCENE)

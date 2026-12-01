@@ -33,6 +33,8 @@ func _initialize() -> void:
 	_test_phone_pick_and_platform()
 	_test_comfort()
 	_test_minigames()
+	_test_career()
+	_test_items()
 	_test_queues_and_villain_actors()
 	_test_scenes_load()
 	print("")
@@ -971,3 +973,88 @@ func _test_scenes_load() -> void:
 			var node := ps.instantiate()
 			check(node != null, "%s 인스턴스화" % path)
 			node.free()
+
+
+func _test_career() -> void:
+	print("[출근 경력·코인·상점]")
+	var pr := Profile.new()
+	pr.path = "user://test_profile.cfg"
+	pr.load_items("res://data/items.json")
+	pr.reset()
+	check(pr.items.size() >= 9, "아이템 %d종" % pr.items.size())
+	var cheap := 0
+	var funny := 0
+	for it in pr.items:
+		if it["kind"] == "basic":
+			cheap += 1
+			check(int(it["price"]) <= 300, "%s: 저렴 (%d)" % [it["name"], it["price"]])
+		else:
+			funny += 1
+			check(int(it["price"]) >= 900, "%s: 비쌈 (%d)" % [it["name"], it["price"]])
+	check(cheap >= 4 and funny >= 4, "편의점 %d종 · 잡화점 %d종" % [cheap, funny])
+	var t1 := pr.today(4)
+	check(t1["difficulty"] == "easy" and t1["mission_index"] == 0 and t1["mod"]["id"] == "clear", "1일차: 인턴 · 쉬움 · 첫 출근 · 맑음")
+	check(pr.buy("coffee") and pr.coins == Profile.START_COINS - 150, "커피 구매 → %d코인" % pr.coins)
+	check(not pr.buy("recorder"), "코인이 모자라면 못 산다")
+	check(pr.equip(0, "coffee") and not pr.equip(1, "coffee"), "가진 개수만큼만 챙긴다")
+	var lose := pr.apply_result(false, 0.0, 50.0, ["coffee"])
+	check(lose["coins"] == 0 and pr.day == 1 and pr.count("coffee") == 0 and pr.slots[0] == "", "지각: 코인 0, 같은 날 다시, 쓴 아이템은 사라짐")
+	var r := {}
+	for k in Profile.PROMOTE_EVERY:
+		r = pr.apply_result(true, 300.0, 80.0, [])
+	check(r["coins"] == Profile.reward(true, 0, 300.0, 80.0) and r["promoted"] and pr.rank_name() == "사원", "성공 %d번 → %s 승진 (1회 +%d코인)" % [Profile.PROMOTE_EVERY, pr.rank_name(), r["coins"]])
+	pr.rank = 4
+	check(pr.today(4)["difficulty"] == "hard" and pr.today(4)["mission_index"] == -1, "과장부터는 가상 노선")
+	pr.save()
+	var pr2 := Profile.new()
+	pr2.path = pr.path
+	pr2.load_file()
+	check(pr2.day == pr.day and pr2.coins == pr.coins and pr2.rank == 4, "저장/불러오기")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(pr.path))
+
+
+func _test_items() -> void:
+	print("[아이템 효과]")
+	var pr := Profile.new()
+	pr.load_items("res://data/items.json")
+	var s := _new_rush_session(11)
+	s.equip_items(["coffee", "shoulder_pad", "whistle"], pr.items)
+	check(s.items_used == ["shoulder_pad"], "착용형은 출근하면서 소모")
+	check(not s.use_item(1), "착용형은 Z/X/C로 쓰는 게 아니다")
+	s.drowsiness = 80.0
+	check(s.use_item(0) and s.drowsiness == 30.0 and s.item_slots[0] == "", "커피: 졸음 -50, 쓰면 사라짐")
+	check(s.use_item(2), "승강장에서 비둘기 호루라기")
+	var guard := 0
+	while s.player_state != GameSession.PlayerState.ON_TRAIN and guard < 3000:
+		if not s.boardable_trains().is_empty():
+			s.board(s.boardable_trains()[0])
+		s.advance_game_time(1.0)
+		guard += 1
+	check(s.player_state == GameSession.PlayerState.ON_TRAIN and s.squeeze.is_empty(), "호루라기 뒤 첫 열차는 낑겨타기 없이 탄다")
+	s.dispose()
+	var s2 := _new_rush_session(12)
+	s2.equip_items(["shoulder_pad", "zap", "garlic"], pr.items)
+	check(not s2.use_item(2), "마늘 도시락은 열차 안에서만")
+	var m0 := s2.mental
+	guard = 0
+	while s2.player_state != GameSession.PlayerState.ON_TRAIN and guard < 3000:
+		if not s2.boardable_trains().is_empty():
+			s2.board(s2.boardable_trains()[0])
+		s2.advance_game_time(1.0)
+		guard += 1
+	check(s2.player_state == GameSession.PlayerState.ON_TRAIN and s2.mental <= m0 - 5.0 + 0.5, "어깨패드: 낑겨타기 자동 성공, 멘탈 -5")
+	s2.seated = true
+	s2.drowsiness = 99.9
+	s2._next_prompt_at = INF
+	s2.advance_game_time(1.0)
+	check(not s2.asleep and s2.drowsiness < 10.0, "전기 팔찌: 잠들기 직전 찌릿")
+	check(s2.use_item(2) and s2.items_used.has("garlic"), "열차 안에서 마늘 도시락")
+	s2.dispose()
+	var s3 := _new_rush_session(13)
+	s3.mods = { "villain": 1.4, "drain": 1.4 }
+	s3.equip_items(["earphone", "", ""], pr.items)
+	s3.active_event = { "name": "테스트", "choices": [{ "label": "참는다", "mental": -10, "result": "" }] }
+	s3.mental = 50.0
+	s3.choose_option(0)
+	check(absf(s3.mental - 43.0) < 0.01, "무선 이어폰: 진상 멘탈 피해 -30%% (50 → %.0f)" % s3.mental)
+	s3.dispose()

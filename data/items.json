@@ -1,0 +1,23 @@
+{
+  "_comment": "상점 아이템. kind: basic(저렴·단순) / funny(비싼 병맛). use: active(출근 중 Z/X/C로 사용, 쓰면 사라짐) / passive(챙겨 나가면 그날 출근 내내 효과, 출근하면 사라짐). where: any / train / platform (active 아이템을 쓸 수 있는 곳).",
+  "items": [
+    { "id": "coffee", "short": "커피", "name": "아이스 아메리카노", "price": 150, "kind": "basic", "use": "active", "where": "any",
+      "desc": "졸음 즉시 -50. 출근길의 영원한 친구." },
+    { "id": "gimbap", "short": "김밥", "name": "삼각김밥", "price": 120, "kind": "basic", "use": "active", "where": "any",
+      "desc": "멘탈 +15. 참치마요는 진리다." },
+    { "id": "earphone", "short": "이어폰", "name": "무선 이어폰", "price": 250, "kind": "basic", "use": "passive", "where": "any",
+      "desc": "챙겨 가면 그날 진상에게 받는 멘탈 피해 -30%." },
+    { "id": "battery", "short": "배터리", "name": "보조배터리", "price": 200, "kind": "basic", "use": "passive", "where": "any",
+      "desc": "챙겨 가면 그날 휴대전화 시간표에 열차가 두 배로 보인다." },
+    { "id": "shoulder_pad", "short": "어깨패드", "name": "미식축구 어깨패드", "price": 1200, "kind": "funny", "use": "passive", "where": "any",
+      "desc": "챙겨 가면 그날 낑겨타기 자동 성공. 대신 탈 때마다 주변 눈총에 멘탈 -5." },
+    { "id": "garlic", "short": "마늘", "name": "마늘 도시락", "price": 1000, "kind": "funny", "use": "active", "where": "train",
+      "desc": "열차 안에서 뚜껑을 연다. 주변 승객이 슬금슬금 물러나 빈자리가 생긴다. 나도 멘탈 -3." },
+    { "id": "recorder", "short": "녹음기", "name": "\"종착역입니다\" 녹음기", "price": 1500, "kind": "funny", "use": "active", "where": "dwelling",
+      "desc": "정차 중에 튼다. 승객들이 우르르 내려 자리가 텅 빈다. 가끔 나도 속아서 내린다." },
+    { "id": "whistle", "short": "호루라기", "name": "비둘기 호루라기", "price": 1100, "kind": "funny", "use": "active", "where": "platform",
+      "desc": "승강장에서 분다. 비둘기 떼에 놀란 사람들이 흩어져 줄 맨 앞에 선다. 다음 열차는 낑겨타기 없이 탄다." },
+    { "id": "zap", "short": "팔찌", "name": "전기 팔찌", "price": 900, "kind": "funny", "use": "passive", "where": "any",
+      "desc": "챙겨 가면 잠들기 직전마다 찌릿! 졸음이 싹 가신다. 대신 멘탈 -5." }
+  ]
+}
