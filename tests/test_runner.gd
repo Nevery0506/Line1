@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_phone_pick_and_platform()
 	_test_comfort()
 	_test_minigames()
+	_test_queues_and_villain_actors()
 	_test_scenes_load()
 	print("")
 	if _failures == 0:
@@ -507,7 +508,7 @@ func _test_terminus() -> void:
 		while s.player_state == GameSession.PlayerState.ON_PLATFORM and guard < 7200:
 			for tr in s.boardable_trains():
 				if tr.dest_label == "구로":
-					s.board(tr)
+					s._board_now(tr)   # 낑겨타기 없이 (종착역 동작 확인용)
 			s.advance_game_time(1.0)
 			guard += 1
 		if s.train == null:
@@ -897,6 +898,76 @@ func _test_minigames() -> void:
 	s3.choose_option(0)
 	check(not s3.seated and s3.mental > m_before, "양보하면 일어서고 멘탈 +")
 	s3.dispose()
+
+
+func _test_queues_and_villain_actors() -> void:
+	print("[줄 서기 / 진상 연기]")
+	check(CrowdModel.level(GameClock.parse_hhmm("07:05")) >= 0.8 and CrowdModel.level(GameClock.parse_hhmm("20:30")) >= 0.8, "출퇴근 시간대 내내 붐빈다 (07:05, 20:30 ≥ 0.8)")
+	var c := Crowd.new(7)
+	c.queue_mode = true
+	c.max_depth = 5
+	c.width = 640.0
+	c.spots = PackedFloat32Array([20.0, 60.0, 100.0, 140.0])
+	c.fill(14)
+	var counts := c.queue_counts()
+	check(counts.size() == 4 and counts[0] + counts[1] + counts[2] + counts[3] == 14 and counts[0] >= 3 and counts[3] <= 4, "줄 4개에 고르게 줄 선다: %s" % str(counts))
+	var front_ok := true
+	for p in c.people:
+		if p.lane < 0 or p.lane >= c.max_depth or absf(p.x - c.spots[p.spot]) > 2.0:
+			front_ok = false
+	check(front_ok, "모두 자기 줄 위치에, 맨 앞부터 순서대로")
+	c.board_all(PackedFloat32Array([40.0, 120.0]), 0.5)
+	for k in 30:
+		c.update(1.0, true)
+	var compact := true
+	var by := {}
+	for p in c.people:
+		if p.spot >= 0:
+			by[p.spot] = (by.get(p.spot, []) as Array) + [p.lane]
+	for spot in by:
+		var lanes: Array = by[spot]
+		lanes.sort()
+		for k in lanes.size():
+			if lanes[k] != k:
+				compact = false
+	check(compact, "앞사람이 타면 뒷사람이 한 칸씩 앞으로 (%d명 남음)" % c.waiting_count())
+	c.fill(100)
+	check(c.waiting_count() <= 4 * c.max_depth, "줄이 다 차면 더 서지 않는다 (%d명)" % c.waiting_count())
+
+	var vd := VillainDirector.load_from_file("res://data/villains.json")
+	var motions_ok := true
+	var with_motion := 0
+	for e in vd.events:
+		if e.has("motion"):
+			with_motion += 1
+	check(vd.events.size() >= 35 and with_motion >= 30, "진상 %d종, 그중 %d종은 승객이 직접 연기" % [vd.events.size(), with_motion])
+	check(vd.base_chance >= 0.4, "진상 빈도: 출발할 때마다 %.0f%% (혼잡·출퇴근 보정 전)" % (vd.base_chance * 100.0))
+
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "bupyeong", "start_time": "07:40", "time_limit_min": 40 }
+	var s := GameSession.new()
+	s.setup(_net, VillainDirector.new(), m, 5)
+	var tc := Crowd.new(3)
+	tc.width = 640.0
+	tc.lanes = 3
+	tc.fill(10)
+	var player := Person.new(1, 300.0, 0)
+	player.is_player = true
+	var actor := VillainActor.new(tc)
+	s.active_event = { "name": "스피커폰 빌런", "motion": "phone", "choices": [{ "label": "x", "mental": -1, "result": "r" }] }
+	actor.update(s, player)
+	check(actor.actor != null and actor.actor.act == "phone" and actor.actor.alert, "진상 이벤트 → 근처 승객이 통화 동작 + \"!\"")
+	var who := actor.actor
+	s.choose_option(0)
+	actor.update(s, player)
+	check(who.act == "phone" and not who.alert, "이벤트가 끝나도 잠시 동작을 이어 간다")
+	s.clock.time_sec += VillainActor.LINGER_SEC + 1.0
+	actor.update(s, player)
+	check(who.act == "", "잠시 뒤 원래대로")
+	s.active_event = { "name": "승강장 비둘기", "motion": "pigeon", "choices": [] }
+	var before := tc.people.size()
+	actor.update(s, player)
+	check(tc.people.size() == before + 1 and actor.actor.act == "pigeon", "비둘기 이벤트 → 비둘기가 나타난다")
+	s.dispose()
 
 
 func _test_scenes_load() -> void:

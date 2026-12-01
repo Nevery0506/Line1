@@ -1,6 +1,6 @@
 {
-  "base_chance": 0.3,
-  "platform_chance": 0.18,
+  "base_chance": 0.45,
+  "platform_chance": 0.28,
   "rush_multiplier": 1.5,
   "rush_hours": [
     [
@@ -12,7 +12,7 @@
       20
     ]
   ],
-  "_comment": "차내/승강장 이벤트. where: train(열차가 역을 출발할 때 굴림) / platform(승강장에서 기다리는 동안 1분마다 굴림). 발생 확률 = base_chance(또는 platform_chance) × 혼잡도 보정 × 출퇴근 시간대 배율. 빌런은 '특정 집단'이 아니라 '행동'을 기준으로 만든다. choice 효과: mental(멘탈 증감), block_next_alight(다음 정차역에서 못 내림), block_next_board(다음에 들어오는 열차를 못 탐), train_delay(타고 있는 열차 지연 초), line_delay(이 승강장으로 올 열차 전부 지연 초), terminate_next_stop(타고 있는 열차가 다음 정차역에서 운행 종료), result(결과 문구). chance가 있으면 success/fail 중 하나가 적용된다.",
+  "_comment": "차내/승강장 이벤트. where: train(열차가 역을 출발할 때 굴림) / platform(승강장에서 기다리는 동안 1분마다 굴림). 발생 확률 = base_chance(또는 platform_chance) × 혼잡도 보정 × 출퇴근 시간대 배율. 빌런은 '특정 집단'이 아니라 '행동'을 기준으로 만든다. choice 효과: mental(멘탈 증감), block_next_alight(다음 정차역에서 못 내림), block_next_board(다음에 들어오는 열차를 못 탐), train_delay(타고 있는 열차 지연 초), line_delay(이 승강장으로 올 열차 전부 지연 초), terminate_next_stop(타고 있는 열차가 다음 정차역에서 운행 종료), result(결과 문구). chance가 있으면 success/fail 중 하나가 적용된다. motion: 그 진상을 연기할 승객의 동작(Person.act), actor_seated: 앉은 승객이 연기. 연속 발생을 막기 위해 이벤트 사이에는 최소 간격이 있다.",
   "events": [
     {
       "id": "speakerphone",
@@ -42,7 +42,8 @@
             "result": "통화가 더 커졌다. 이제 내 얘기까지 하는 것 같다."
           }
         }
-      ]
+      ],
+      "motion": "phone"
     },
     {
       "id": "manspreading",
@@ -72,7 +73,9 @@
             "result": "상대는 더 강했다…"
           }
         }
-      ]
+      ],
+      "motion": "spread",
+      "actor_seated": true
     },
     {
       "id": "door_wall",
@@ -98,7 +101,8 @@
             "result": "다음 정차역에서는 도저히 빠져나갈 수 없을 것 같다…"
           }
         }
-      ]
+      ],
+      "motion": "block"
     },
     {
       "id": "bag_seat",
@@ -123,7 +127,9 @@
             "result": "\"사람 와요.\" 종점까지 아무도 오지 않았다."
           }
         }
-      ]
+      ],
+      "motion": "bagseat",
+      "actor_seated": true
     },
     {
       "id": "drunk",
@@ -148,7 +154,8 @@
             "result": "결국 인생 상담이 시작되었다…"
           }
         }
-      ]
+      ],
+      "motion": "sway"
     },
     {
       "id": "vendor",
@@ -166,7 +173,8 @@
           "mental": -1,
           "result": "생각보다 쓸 만하다? 지갑은 가벼워졌다."
         }
-      ]
+      ],
+      "motion": "vendor"
     },
     {
       "id": "air_war",
@@ -184,7 +192,8 @@
           "mental": -5,
           "result": "땀인지 한기인지 모를 무언가가 흐른다."
         }
-      ]
+      ],
+      "motion": "fan"
     },
     {
       "id": "lost_tourist",
@@ -202,7 +211,8 @@
           "mental": -2,
           "result": "괜히 마음이 불편하다."
         }
-      ]
+      ],
+      "motion": "map"
     },
     {
       "id": "signal_hold",
@@ -257,7 +267,8 @@
             "result": "못 들은 척한다. 백팩은 계속 흔들린다."
           }
         }
-      ]
+      ],
+      "motion": "backpack"
     },
     {
       "id": "pole_hugger",
@@ -282,7 +293,8 @@
             "result": "기둥과 한 몸이 된 것 같다. 포기했다."
           }
         }
-      ]
+      ],
+      "motion": "hug"
     },
     {
       "id": "food_smell",
@@ -300,7 +312,8 @@
           "mental": -2,
           "result": "이번 칸에서는 김밥 냄새가 난다."
         }
-      ]
+      ],
+      "motion": "eat"
     },
     {
       "id": "livestream",
@@ -325,7 +338,8 @@
             "result": "\"방송 방해하지 마세요.\" 왜 내가 혼나지."
           }
         }
-      ]
+      ],
+      "motion": "selfie"
     },
     {
       "id": "wet_umbrella",
@@ -350,7 +364,8 @@
             "result": "우산이 오히려 더 가까이 왔다."
           }
         }
-      ]
+      ],
+      "motion": "umbrella"
     },
     {
       "id": "sleepy_shoulder",
@@ -375,7 +390,9 @@
             "result": "더 깊이 기대 온다. 이제 코까지 곤다."
           }
         }
-      ]
+      ],
+      "motion": "lean_sleep",
+      "actor_seated": true
     },
     {
       "id": "singalong",
@@ -400,7 +417,8 @@
             "result": "앙코르로 알아들었다."
           }
         }
-      ]
+      ],
+      "motion": "sing"
     },
     {
       "id": "wallet_found",
@@ -444,7 +462,8 @@
           "mental": -4,
           "result": "납작해졌지만 자리는 지켰다."
         }
-      ]
+      ],
+      "motion": "push"
     },
     {
       "id": "emergency_brake",
@@ -500,7 +519,8 @@
           "mental": -3,
           "result": "한 명쯤이야… 하지만 기분은 별로다."
         }
-      ]
+      ],
+      "motion": "cut"
     },
     {
       "id": "rush_crowd",
@@ -527,7 +547,8 @@
             "result": "다음 열차는 이미 꽉 찰 것 같다…"
           }
         }
-      ]
+      ],
+      "motion": "push"
     },
     {
       "id": "pigeon",
@@ -553,7 +574,8 @@
             "result": "푸드덕… 머리 위로 날아갔다."
           }
         }
-      ]
+      ],
+      "motion": "pigeon"
     },
     {
       "id": "psd_lean",
@@ -571,6 +593,298 @@
           "label": "\"거기 기대시면 위험해요\"",
           "mental": 2,
           "result": "화들짝 놀라 비켜섰다."
+        }
+      ],
+      "motion": "phone"
+    },
+    {
+      "id": "suitcase",
+      "name": "대형 캐리어",
+      "motion": "suitcase",
+      "text": "공항 가는 승객이 대형 캐리어 두 개를 통로 한가운데 세워 두었다. 열차가 흔들릴 때마다 굴러온다.",
+      "weight": 8,
+      "choices": [
+        {
+          "label": "발로 살짝 막는다",
+          "mental": -3,
+          "result": "캐리어와 눈치 싸움 중."
+        },
+        {
+          "label": "캐리어 좀 잡아 달라고 한다",
+          "chance": 0.6,
+          "success": {
+            "mental": 2,
+            "result": "\"아 죄송해요!\" 손잡이를 꽉 잡았다."
+          },
+          "fail": {
+            "mental": -6,
+            "result": "이어폰을 껴서 못 들었다. 정강이가 아프다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "perfume",
+      "name": "향수 폭탄",
+      "motion": "perfume",
+      "text": "옆 승객이 객차 안에서 향수를 몇 번이고 뿌린다. 숨 쉴 때마다 꽃밭이다.",
+      "weight": 7,
+      "choices": [
+        {
+          "label": "코로 숨을 참는다",
+          "mental": -4,
+          "result": "두 정거장 동안 입으로 숨 쉬었다."
+        },
+        {
+          "label": "슬쩍 다른 쪽으로 옮긴다",
+          "mental": -2,
+          "result": "그쪽도 이미 향기가 퍼졌다."
+        }
+      ]
+    },
+    {
+      "id": "leg_shake",
+      "name": "다리 떠는 승객",
+      "motion": "legshake",
+      "actor_seated": true,
+      "text": "옆자리 승객이 다리를 쉴 새 없이 떤다. 의자까지 덜덜 울린다.",
+      "weight": 8,
+      "choices": [
+        {
+          "label": "참는다",
+          "mental": -4,
+          "result": "나까지 떨리는 기분이다."
+        },
+        {
+          "label": "무릎을 가만히 톡 친다",
+          "chance": 0.55,
+          "success": {
+            "mental": 3,
+            "result": "\"앗 죄송합니다.\" 멈췄다."
+          },
+          "fail": {
+            "mental": -6,
+            "result": "더 세게 떤다…"
+          }
+        }
+      ]
+    },
+    {
+      "id": "feet_up",
+      "name": "좌석에 발 올리기",
+      "motion": "feet_up",
+      "actor_seated": true,
+      "text": "맞은편 승객이 신발 신은 발을 옆 좌석에 올려놓았다. 앉고 싶던 자리다.",
+      "weight": 6,
+      "choices": [
+        {
+          "label": "\"거기 앉아도 될까요?\"",
+          "chance": 0.5,
+          "success": {
+            "mental": 4,
+            "result": "마지못해 발을 내렸다."
+          },
+          "fail": {
+            "mental": -7,
+            "result": "못 들은 척 휴대전화만 본다."
+          }
+        },
+        {
+          "label": "그냥 서서 간다",
+          "mental": -3,
+          "result": "좌석 위 신발 자국이 신경 쓰인다."
+        }
+      ]
+    },
+    {
+      "id": "nail_clip",
+      "name": "손톱 깎는 승객",
+      "motion": "clip",
+      "text": "딱. 딱. 누군가 객차 안에서 손톱을 깎는다. 조각이 어디로 튀는지 모르겠다.",
+      "weight": 5,
+      "choices": [
+        {
+          "label": "조용히 멀어진다",
+          "mental": -3,
+          "result": "딱 소리가 귀에서 떠나지 않는다."
+        },
+        {
+          "label": "헛기침을 한다",
+          "chance": 0.4,
+          "success": {
+            "mental": 2,
+            "result": "민망해하며 손톱깎이를 넣었다."
+          },
+          "fail": {
+            "mental": -5,
+            "result": "딱. 딱. 딱."
+          }
+        }
+      ]
+    },
+    {
+      "id": "loud_game",
+      "name": "게임 소리",
+      "motion": "game",
+      "text": "옆 승객이 스피커로 게임을 한다. 효과음과 배경음악이 객차를 가득 채운다.",
+      "weight": 8,
+      "choices": [
+        {
+          "label": "내 이어폰 볼륨을 높인다",
+          "mental": -3,
+          "result": "뿅뿅 소리가 비트처럼 섞인다."
+        },
+        {
+          "label": "소리 좀 줄여 달라고 한다",
+          "chance": 0.55,
+          "success": {
+            "mental": 3,
+            "result": "무음으로 바꿨다."
+          },
+          "fail": {
+            "mental": -6,
+            "result": "보스전이 시작된 모양이다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "bike",
+      "name": "접이식 자전거",
+      "motion": "bike",
+      "text": "출근 시간 꽉 찬 객차에 접지 않은 자전거가 들어왔다. 페달이 무릎에 닿는다.",
+      "weight": 5,
+      "choices": [
+        {
+          "label": "몸을 비틀어 피한다",
+          "mental": -4,
+          "result": "요가 자세로 세 정거장을 버텼다."
+        },
+        {
+          "label": "\"자전거 좀 접어 주세요\"",
+          "chance": 0.5,
+          "success": {
+            "mental": 2,
+            "result": "주섬주섬 접었다."
+          },
+          "fail": {
+            "mental": -6,
+            "result": "\"금방 내려요.\" 종점까지 갔다."
+          }
+        }
+      ]
+    },
+    {
+      "id": "flyer",
+      "name": "전단지 돌리기",
+      "motion": "flyer",
+      "text": "한 사람이 객차를 돌며 사람들 무릎 위에 전단지를 한 장씩 올려놓는다.",
+      "weight": 5,
+      "choices": [
+        {
+          "label": "받아서 접어 둔다",
+          "mental": -1,
+          "result": "헬스장 3개월 50% 할인이란다."
+        },
+        {
+          "label": "손사래 친다",
+          "mental": -2,
+          "result": "그래도 무릎에 올려놓고 갔다."
+        }
+      ]
+    },
+    {
+      "id": "door_front",
+      "where": "platform",
+      "name": "문 정면 막기",
+      "motion": "block",
+      "text": "한 승객이 줄 대신 스크린도어 정면에 딱 붙어 섰다. 내릴 사람이 나올 자리가 없다.",
+      "weight": 8,
+      "choices": [
+        {
+          "label": "\"내리는 사람 먼저요\"",
+          "chance": 0.5,
+          "success": {
+            "mental": 3,
+            "result": "옆으로 비켜섰다."
+          },
+          "fail": {
+            "mental": -5,
+            "block_next_board": true,
+            "result": "문이 열리자 아수라장. 다음 열차는 못 탈 것 같다."
+          }
+        },
+        {
+          "label": "그냥 둔다",
+          "mental": -3,
+          "result": "내리는 사람들과 부딪히는 소리가 들린다."
+        }
+      ]
+    },
+    {
+      "id": "running_late",
+      "where": "platform",
+      "name": "뛰어드는 승객",
+      "motion": "push",
+      "text": "계단에서 누군가 전력 질주로 뛰어 내려오다 내 어깨를 치고 지나갔다.",
+      "weight": 7,
+      "choices": [
+        {
+          "label": "균형을 잡는다",
+          "mental": -3,
+          "result": "휴대전화를 떨어뜨릴 뻔했다."
+        },
+        {
+          "label": "\"조심하세요!\"",
+          "mental": -2,
+          "result": "대답 없이 이미 사라졌다."
+        }
+      ]
+    },
+    {
+      "id": "queue_call",
+      "where": "platform",
+      "name": "줄 안 서고 통화",
+      "motion": "phone",
+      "text": "큰 소리로 통화하는 승객이 줄 옆에 어정쩡하게 서 있다. 줄인지 아닌지 알 수가 없다.",
+      "weight": 7,
+      "choices": [
+        {
+          "label": "\"줄 서신 거예요?\"",
+          "chance": 0.6,
+          "success": {
+            "mental": 2,
+            "result": "\"아뇨~\" 뒤로 갔다."
+          },
+          "fail": {
+            "mental": -5,
+            "result": "통화하느라 대답이 없다. 문이 열리면 끼어들 기세다."
+          }
+        },
+        {
+          "label": "신경 쓰지 않는다",
+          "mental": -2,
+          "result": "통화 내용이 다 들린다."
+        }
+      ]
+    },
+    {
+      "id": "platform_suitcase",
+      "where": "platform",
+      "name": "줄 사이 캐리어",
+      "motion": "suitcase",
+      "text": "대형 캐리어를 끄는 승객이 줄 사이를 비집고 지나간다. 바퀴가 발등을 밟고 지나갔다.",
+      "weight": 6,
+      "choices": [
+        {
+          "label": "발을 문지른다",
+          "mental": -4,
+          "result": "아프다…"
+        },
+        {
+          "label": "\"아야!\"",
+          "mental": -2,
+          "result": "\"쏘리~\" 그대로 갔다."
         }
       ]
     }

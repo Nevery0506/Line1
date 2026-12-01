@@ -3,7 +3,9 @@ extends Control
 ## 승강장 화면 (임시 도형 그래픽).
 ## - 열차 접근(감속) → 정차 → 출입문·스크린도어 열림/닫힘 → 출발(가속) 애니메이션
 ##   열차는 왼쪽에서 들어와 오른쪽으로 떠난다 = 역명판의 "다음역 ▶" 방향 (차내 창밖 풍경 방향과도 같다)
-## - 승객: 문 양옆에 줄 서서 대기, 하차 승객은 흩어지고 대기 승객은 탑승
+## - 승객: 스크린도어 양옆마다 줄을 서서 대기 (맨 앞부터 타고 뒷사람이 앞으로), 하차 승객은 줄 앞쪽으로 흩어진다
+##   환승역에서는 한꺼번에 많이 내린다. 플레이어도 줄 하나에 서 있다.
+## - 진상 이벤트가 일어나면 근처 승객이 그 진상을 연기한다 (VillainActor)
 ## 도트 그림이 준비되면 _draw_*() 함수들을 스프라이트 그리기로 교체하면 된다.
 
 const WALL := Color("2b2f3a")
@@ -30,6 +32,7 @@ const PEOPLE_SCALE := 2      ## 열차 높이 대비 실제 사람 키 비율에
 var session: GameSession
 var crowd := Crowd.new(1)
 var player := Person.new(424242)
+var villain := VillainActor.new(crowd)
 
 var _crowd_key := ""
 var _last_t := -1.0
@@ -39,6 +42,8 @@ var _handled_doors: Dictionary = {}  ## 이미 승하차 처리한 "열차id:역
 
 func _ready() -> void:
 	player.is_player = true
+	crowd.queue_mode = true
+	crowd.max_depth = 5
 
 
 func _process(_delta: float) -> void:
@@ -107,7 +112,7 @@ static func _ease_in(p: float) -> float:
 func _update_crowd(dt: float) -> void:
 	var key := "%s:%d" % [session.station_id, session.direction]
 	var level := session.crowd_level()
-	var target := int(lerpf(3.0, 22.0, level))
+	var target := int(lerpf(8.0, 42.0, level))
 	crowd.width = size.x
 	if key != _crowd_key:
 		_crowd_key = key
@@ -117,9 +122,14 @@ func _update_crowd(dt: float) -> void:
 			crowd.spots.append(d - DOOR_W * 0.5 - 8.0)
 			crowd.spots.append(d + DOOR_W * 0.5 + 8.0)
 		crowd.fill(target)
-		player.x = crowd.spots[mini(3, crowd.spots.size() - 1)] if not crowd.spots.is_empty() else size.x * 0.5
+		# 플레이어는 가운데쯤 줄의 맨 뒤에 선다
+		var mid := clampi(crowd.spots.size() / 2 - 1, 0, crowd.spots.size() - 1)
+		player.spot = mid
+		player.lane = crowd.queue_counts()[mid] if not crowd.spots.is_empty() else 0
+		player.x = crowd.spots[mid] if not crowd.spots.is_empty() else size.x * 0.5
 		player.target_x = player.x
-		player.lane = 0
+		player.state = Person.State.WAIT
+		crowd.people.append(player)
 
 	var info := _platform_train()
 	var doors_open := false
@@ -129,25 +139,18 @@ func _update_crowd(dt: float) -> void:
 		var hkey := "%d:%d" % [tr.id, info["index"]]
 		if doors_open and not _handled_doors.has(hkey):
 			_handled_doors[hkey] = true
-			crowd.spawn_alight(_door_centers(), int(lerpf(2.0, 10.0, level)))
+			var transfer := session.is_transfer_station(session.station_id)
+			var off := int(lerpf(10.0, 30.0, level)) if transfer else int(lerpf(4.0, 14.0, level))
+			crowd.spawn_alight(_door_centers(), off)
 			if info["index"] < tr.last_index():
-				crowd.board_all(_door_centers(), 0.25 if session.is_train_blocked(tr) else 0.9)
+				crowd.board_all(_door_centers(), 0.3 if session.is_train_blocked(tr) else 0.9)
 
 	_spawn_timer -= dt
 	if _spawn_timer <= 0.0 and crowd.waiting_count() < target:
-		crowd.spawn_walk_in(1)
-		_spawn_timer = randf_range(2.0, 6.0) / maxf(level, 0.2)
+		crowd.spawn_walk_in(1 if level < 0.7 else 2)
+		_spawn_timer = randf_range(0.8, 2.5) / maxf(level, 0.2)
 	crowd.update(dt, doors_open)
-
-	# 승강장 이벤트 중이면 플레이어와 가장 가까운 사람에게 "!" 표시
-	var villain: Person = null
-	if session.has_active_event():
-		for p in crowd.people:
-			if villain == null or absf(p.x - player.x) < absf(villain.x - player.x):
-				if p.state == Person.State.WAIT:
-					villain = p
-	for p in crowd.people:
-		p.alert = p == villain
+	villain.update(session, player)
 
 
 # ── 그리기 ─────────────────────────────────────────────────
@@ -186,11 +189,11 @@ func _draw() -> void:
 		draw_rect(Rect2(d - DOOR_W * 0.5, floor_y + 3, DOOR_W, 2), Color("8a8f98"))  # 탑승 위치 표시
 
 	# 승객 (뒷줄부터)
-	var all := crowd.sorted_for_draw()
-	if session.player_state == GameSession.PlayerState.ON_PLATFORM:
-		all.insert(all.size(), player)
-	for p in all:
-		var feet_y := minf(size.y - 3.0, floor_y + 30.0 + (1 - p.lane) * 12.0)
+	# 줄 맨 앞(스크린도어 쪽)부터 그려야 뒷사람이 앞에 보인다
+	for p in crowd.sorted_for_draw(false):
+		if p.is_player and session.player_state != GameSession.PlayerState.ON_PLATFORM:
+			continue
+		var feet_y := minf(size.y - 16.0, floor_y + 12.0 + p.lane * 8.0)
 		p.draw(self, Vector2(p.x, feet_y), false, PEOPLE_SCALE)
 
 	var sign_w := _sign_width(font)

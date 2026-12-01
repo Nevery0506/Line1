@@ -3,7 +3,9 @@ extends Control
 ## 차량 내부 화면 (임시 도형 그래픽).
 ## - 출발 가속/도착 감속에 맞춰 창밖 풍경 속도가 변하고, 달리는 동안 차체가 흔들린다.
 ## - 역에 가까워지면 창밖에 승강장이 보이고, 정차하면 출입문이 열린다.
-## - 롱시트에 앉은 승객, 서 있는 승객, 역마다 타고 내리는 승객.
+## - 롱시트에 앉은 승객, 서 있는 승객(3줄), 역마다 타고 내리는 승객. 출퇴근 시간엔 늘 꽉 찬다.
+## - 환승역: 승객이 한꺼번에 우르르 내린 뒤, 잠시 후 한꺼번에 우르르 탄다 (빈자리도 새 승객이 채운다).
+## - 진상 이벤트가 일어나면 근처 승객이 그 진상을 연기한다 (VillainActor)
 ## (노선·다음 정차역 정보는 화면 위 열차 위치 정보와 아래 LED 콘솔이 보여 준다)
 
 const WALL := Color("d8dde3")
@@ -23,6 +25,9 @@ const PEOPLE_SCALE := 3     ## 차내는 가까이서 보는 화면이라 승객
 var session: GameSession
 var crowd := Crowd.new(2)
 var player := Person.new(424242)
+var villain := VillainActor.new(crowd)
+var _wave_at := -1.0      ## 환승역에서 새 승객이 한꺼번에 타는 시각
+var _wave_count := 0
 
 var _scroll: float = 0.0
 var _seat_x: float = -1.0       ## 플레이어가 앉은 자리 (앉아 있지 않으면 -1)
@@ -33,6 +38,7 @@ var _handled_stop := ""
 
 func _ready() -> void:
 	player.is_player = true
+	crowd.lanes = 3
 
 
 func _process(_delta: float) -> void:
@@ -104,19 +110,22 @@ func _update_crowd(dt: float) -> void:
 		var key := "%d:%d" % [tr.id, st["index"]]
 		if doors_open and _handled_stop != key:
 			_handled_stop = key
-			crowd.leave_some(_door_centers(), 0.25)
-			crowd.enter_from_doors(_door_centers(), int(lerpf(1.0, 7.0, level)))
-			_reseat(0.2, level)
+			if session.is_transfer_station(tr.station_at(st["index"])):
+				# 환승역: 우르르 내리고, 잠시 뒤 우르르 탄다
+				crowd.leave_some(_door_centers(), 0.75)
+				_wave_at = t + 7.0
+				_wave_count = int(lerpf(8.0, 20.0, level))
+			else:
+				crowd.leave_some(_door_centers(), 0.15)
+				crowd.enter_from_doors(_door_centers(), int(lerpf(2.0, 6.0, level)), _free_seats(0.5))
+		if _wave_at > 0.0 and t >= _wave_at and doors_open:
+			_wave_at = -1.0
+			crowd.enter_from_doors(_door_centers(), _wave_count, _free_seats(0.95))
+	else:
+		_wave_at = -1.0
 	crowd.update(dt, doors_open)
 	_update_player_seat()
-
-	var villain: Person = null
-	if session.has_active_event():
-		for p in crowd.people:
-			if villain == null or absf(p.x - player.x) < absf(villain.x - player.x):
-				villain = p
-	for p in crowd.people:
-		p.alert = p == villain
+	villain.update(session, player)
 
 
 ## 플레이어가 앉으면 가까운 좌석을 차지하고(앉아 있던 승객은 비킨다), 일어나면 다시 선다.
@@ -146,35 +155,31 @@ func _build_crowd(level: float) -> void:
 			spots.append(s["seat_x"] + 20.0 + k * 36.0)
 	crowd.spots = spots
 	for sx in _seat_positions():
-		if crowd.rng.randf() < 0.3 + 0.65 * level:
+		if crowd.rng.randf() < 0.3 + 0.68 * level:
 			var p := Person.new(crowd.rng.randi(), sx, 9)
 			p.state = Person.State.SIT
 			crowd.people.append(p)
-	crowd.fill(int(level * 9.0))
+	crowd.fill(int(level * 16.0))
 	var doors := _door_centers()
 	player.x = doors[mini(1, doors.size() - 1)] - 12.0
 	player.target_x = player.x
 	player.lane = 0
 
 
-## 정차할 때 앉은 승객 일부가 바뀌고, 한산하면 빈자리가 채워지기도 한다.
-func _reseat(ratio: float, level: float) -> void:
-	for p in crowd.people:
-		if p.state == Person.State.SIT and crowd.rng.randf() < ratio:
-			p.look = crowd.rng.randi()
-	if crowd.rng.randf() < level:
-		return
+## 비어 있는 좌석 x 위치들 (ratio: 그중 이만큼만 채울 몫으로 돌려준다)
+func _free_seats(ratio: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
 	for sx in _seat_positions():
-		if crowd.rng.randf() < 0.1:
-			var taken := false
-			for p in crowd.people:
-				if p.state == Person.State.SIT and absf(p.x - sx) < 1.0:
-					taken = true
-					break
-			if not taken:
-				var np := Person.new(crowd.rng.randi(), sx, 9)
-				np.state = Person.State.SIT
-				crowd.people.append(np)
+		if sx < 6.0 or sx > size.x - 6.0 or (_seat_x >= 0.0 and absf(sx - _seat_x) < 1.0):
+			continue
+		var taken := false
+		for p in crowd.people:
+			if (p.state == Person.State.SIT or p.sit_on_arrive) and absf(p.x - sx) < 1.0 or (p.sit_on_arrive and absf(p.target_x - sx) < 1.0):
+				taken = true
+				break
+		if not taken and crowd.rng.randf() < ratio:
+			out.append(sx)
+	return out
 
 
 # ── 그리기 ─────────────────────────────────────────────────

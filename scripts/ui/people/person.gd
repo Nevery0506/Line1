@@ -11,6 +11,15 @@ const TOPS := [Color("2f3b52"), Color("5d6b7a"), Color("8a2f3c"), Color("c9c4b8"
 		Color("1f1f22"), Color("b5733a"), Color("6a4c8c"), Color("d7d2c8"), Color("3c5d8f")]
 const BOTTOMS := [Color("1f2430"), Color("3a3f4a"), Color("2b3a55"), Color("5a5048"), Color("15161a")]
 const PLAYER_TOP := Color("f2c230")  ## 플레이어: 노란 점퍼
+const BUBBLE_FONT := preload("res://assets/fonts/Galmuri9.ttf")
+
+## 진상·일상 동작 (act). 진상 이벤트의 "motion" 값과 같다.
+##  phone 통화(말풍선)  sway 비틀비틀  spread 쩍벌  block 팔짱·문 막기  bagseat 옆자리에 가방
+##  vendor 물건 들고 외치며 걷기  fan 부채질  map 지도 펼치기  backpack 큰 백팩 흔들림  hug 기둥 끌어안기
+##  eat 김 나는 음식  selfie 셀카봉  umbrella 물 떨어지는 우산  lean_sleep 어깨에 기대 졸기  sing 음표
+##  push 밀치며 돌진  cut 새치기  pigeon 비둘기  suitcase 대형 캐리어  perfume 향수 뿌리기  legshake 다리 떨기
+##  feet_up 좌석에 발 올리기  clip 손톱 깎기  game 게임 소리  bike 접이식 자전거  flyer 전단지
+##  (일상) look 휴대전화 보기  earphone 이어폰 끄덕끄덕  doze 꾸벅꾸벅
 
 var look: int = 0
 var x: float = 0.0
@@ -22,6 +31,10 @@ var speed: float = 10.0      ## 게임 초당 픽셀
 var walk_phase: float = 0.0
 var is_player: bool = false
 var alert: bool = false      ## 머리 위 "!" (빌런 표시)
+var act: String = ""         ## 지금 하는 동작
+var anim_t: float = 0.0      ## 동작 애니메이션 시간 (게임 초)
+var spot: int = -1           ## 승강장 줄 번호 (줄 서기)
+var sit_on_arrive: bool = false  ## 걸어가 도착하면 앉는다 (차내 빈자리)
 
 
 func _init(look_seed: int = 0, start_x: float = 0.0, start_lane: int = 0) -> void:
@@ -59,8 +72,16 @@ func draw(ci: CanvasItem, feet: Vector2, sitting: bool = false, scale: int = 1) 
 	var top: Color = PLAYER_TOP if is_player else TOPS[(h / 7) % TOPS.size()]
 	var bottom: Color = BOTTOMS[(h / 13) % BOTTOMS.size()]
 	var accessory := (h / 17) % 6   # 0~1 없음, 2 백팩, 3 휴대폰, 4 숄더백, 5 모자
-	var o := Vector2(roundf(feet.x), roundf(feet.y))
 	var s := float(scale)
+	if act == "pigeon":
+		_draw_pigeon(ci, feet, s)
+		return
+	var sway := 0.0
+	if act == "sway":
+		sway = roundf(sin(anim_t * 2.2) * 2.0) * s
+	elif act == "push":
+		sway = roundf(sin(anim_t * 9.0)) * s
+	var o := Vector2(roundf(feet.x) + sway, roundf(feet.y))
 	var px := func(x: float, y: float, w: float, hh: float, c: Color) -> void:
 		ci.draw_rect(Rect2(o.x + x * s, o.y + y * s, w * s, hh * s), c)
 	var step_a := 0.0
@@ -91,6 +112,7 @@ func draw(ci: CanvasItem, feet: Vector2, sitting: bool = false, scale: int = 1) 
 				px.call(3 * facing - (1 if facing < 0 else 0), -10, 3, 4, Color("7a4a2a"))
 
 	var head_top := -16.0 if sitting else -20.0
+	_draw_act(ci, px, o, s, sitting, head_top, top, bottom)
 	if is_player:
 		px.call(-2, head_top - 5, 5, 2, PLAYER_TOP)
 		px.call(-1, head_top - 3, 3, 1, PLAYER_TOP)
@@ -99,6 +121,112 @@ func draw(ci: CanvasItem, feet: Vector2, sitting: bool = false, scale: int = 1) 
 		px.call(-3, by, 7, 8, Color.WHITE)
 		px.call(0, by + 1, 1, 4, Color("d7263d"))
 		px.call(0, by + 6, 1, 1, Color("d7263d"))
+
+
+## 동작별 덧그림 (임시 도트). px(x, y, w, h, color)는 발 기준 좌표 × 배율.
+func _draw_act(ci: CanvasItem, px: Callable, o: Vector2, s: float, sitting: bool, head_top: float, top: Color, bottom: Color) -> void:
+	var blink := fmod(anim_t, 1.2) < 0.6
+	var bob := 1.0 if fmod(anim_t, 0.8) < 0.4 else 0.0
+	match act:
+		"phone", "game":
+			px.call(2 * facing, head_top + 2, 2, 3, Color("222831"))       # 귀에 댄 휴대전화
+			px.call(3 * facing, head_top + 4, 1, 4, top.darkened(0.25))
+			_bubble(ci, o, s, head_top, ("여보세요!!" if blink else "아니 그게~") if act == "phone" else ("뿅뿅♪" if blink else "띠리링"))
+		"look":
+			px.call(1 * facing, -11 if not sitting else -8, 2, 2, Color("9fd3ff") if blink else Color("6fb3e8"))
+		"earphone":
+			px.call(-3, head_top + 2, 1, 1, Color.WHITE)
+			px.call(2, head_top + 2, 1, 1, Color.WHITE)
+		"doze", "lean_sleep":
+			if act == "lean_sleep":
+				px.call(-6 * facing, head_top - 1, 3, 2, Color("ffffff", 0.0))
+			if blink:
+				_bubble(ci, o, s, head_top, "z z", Color("9b6dff"))
+		"sway":
+			px.call(-1, head_top - 3, 1, 1, Color("ff6b6b"))              # 붉은 얼굴
+			_bubble(ci, o, s, head_top, "끄윽~" if blink else "에헤이~")
+		"spread":
+			if sitting:
+				px.call(-7, -3, 4, 3, bottom)                                  # 양옆으로 벌린 다리
+				px.call(5, -3, 4, 3, bottom)
+		"feet_up":
+			if sitting:
+				px.call(4, -6, 6, 2, bottom)
+				px.call(9, -7, 2, 2, Color("eeeeee"))                         # 운동화
+		"legshake":
+			var j := 1.0 if fmod(anim_t, 0.2) < 0.1 else 0.0
+			px.call(-3 + j, -2, 2, 2, bottom.darkened(0.2))
+			px.call(1 - j, -2, 2, 2, bottom.darkened(0.2))
+		"block":
+			px.call(-4, -12, 8, 2, top.darkened(0.35))                     # 팔짱
+			px.call(-3, head_top + 2, 1, 1, Color.WHITE)
+		"bagseat":
+			px.call(6, -7, 6, 6, Color("7a4a2a"))                          # 옆자리에 가방
+		"vendor", "flyer":
+			px.call(3 * facing, -13, 3, 3, Color("e0e0e0") if act == "flyer" else Color("3b82f6"))
+			_bubble(ci, o, s, head_top, ("단돈 천 원!" if blink else "골라 골라~") if act == "vendor" else "한 장씩~")
+		"fan":
+			px.call(3 * facing, head_top + (1 if blink else 3), 3, 3, Color("f5f5f5"))
+		"map":
+			px.call(-4, -14, 8, 5, Color("f4e7c5"))
+			px.call(-2, -13, 1, 3, Color("0052a4"))
+		"backpack":
+			px.call(-3 * facing - (4 if facing > 0 else -1) + bob * facing, -16, 5, 9, Color("2b2b33"))
+		"hug":
+			px.call(4 * facing, head_top - 6, 1, 26, Color("9ea6b0"))       # 기둥
+			px.call(2 * facing, -14, 3, 1, top.darkened(0.25))
+		"eat":
+			px.call(2 * facing, -12, 3, 3, Color("d9a441"))
+			px.call(2 * facing + bob, -16 - bob * 2, 1, 2, Color(1, 1, 1, 0.7))   # 김
+			px.call(3 * facing - bob, -18 + bob, 1, 2, Color(1, 1, 1, 0.5))
+		"selfie":
+			px.call(3 * facing, head_top - 6, 1, 8, Color("9ea6b0"))        # 셀카봉
+			px.call(3 * facing - 1, head_top - 8, 3, 2, Color("ffffff") if blink else Color("222831"))
+		"umbrella":
+			px.call(3 * facing, -14, 1, 14, Color("1f4e79"))
+			px.call(3 * facing, -1 + bob * 2, 1, 1, Color("7cc4ff"))        # 물방울
+		"sing":
+			_bubble(ci, o, s, head_top - bob * 2, "♪~" if blink else "♬")
+		"push", "cut":
+			px.call(4 * facing, -13, 2, 1, top.darkened(0.25))
+			if act == "push":
+				px.call(-6 * facing, -12, 2, 1, Color(1, 1, 1, 0.5))       # 속도선
+				px.call(-7 * facing, -9, 3, 1, Color(1, 1, 1, 0.5))
+		"suitcase":
+			px.call(5 * facing - (5 if facing < 0 else 0), -9, 5, 9, Color("4a5568"))
+			px.call(5 * facing + 1 - (5 if facing < 0 else 0), -11, 3, 2, Color("2d3748"))
+		"perfume":
+			px.call(3 * facing, -14, 2, 3, Color("f9a8d4"))
+			for k in 3:
+				px.call(5 * facing + k * facing, -16 - k - bob, 1, 1, Color("f9a8d4", 0.6))
+		"clip":
+			if blink:
+				_bubble(ci, o, s, head_top, "딱!")
+		"bike":
+			px.call(-6, -6, 5, 5, Color("2d3748"))
+			px.call(3, -6, 5, 5, Color("2d3748"))
+			px.call(-2, -8, 7, 1, Color("e53e3e"))
+
+
+func _bubble(ci: CanvasItem, o: Vector2, s: float, head_top: float, text: String, color := Color("1b1f27")) -> void:
+	var w := BUBBLE_FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	# 머리 옆(오른쪽 위)에 띄워 "!" 표시와 겹치지 않게
+	var r := Rect2(roundf(o.x + 4.0 * s), roundf(o.y + (head_top - 2) * s - 12), w + 4, 11)
+	ci.draw_rect(r, Color.WHITE)
+	ci.draw_rect(Rect2(r.position.x, r.end.y, 2, 2), Color.WHITE)
+	ci.draw_string(BUBBLE_FONT, Vector2(r.position.x + 2, r.end.y - 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)
+
+
+func _draw_pigeon(ci: CanvasItem, feet: Vector2, s: float) -> void:
+	var o := Vector2(roundf(feet.x), roundf(feet.y))
+	var peck := 1.0 if fmod(anim_t, 0.9) < 0.3 else 0.0
+	var px := func(x: float, y: float, w: float, h: float, c: Color) -> void:
+		ci.draw_rect(Rect2(o.x + x * s, o.y + y * s, w * s, h * s), c)
+	px.call(-3, -4, 6, 3, Color("8a8f9c"))                  # 몸통
+	px.call(2 * facing, -6 + peck, 2, 2, Color("6b7280"))   # 머리 (콕콕)
+	px.call(3 * facing, -5 + peck, 1, 1, Color("f6ad55"))   # 부리
+	px.call(-1, -1, 1, 1, Color("f56565"))                  # 다리
+	px.call(1, -1, 1, 1, Color("f56565"))
 
 
 static func _draw_head(px: Callable, top_y: float, skin: Color, hair: Color, accessory: int) -> void:

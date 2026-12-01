@@ -25,8 +25,8 @@ const VILLAIN_MULT := { "easy": 0.7, "normal": 1.0, "hard": 1.3 }
 const DIFFICULTY_NAMES := { "easy": "쉬움", "normal": "보통", "hard": "어려움" }
 
 # ── 서서 가기 / 앉아 가기 (게임 초당) ──
-const STAND_DRAIN_BASE := 0.004      ## 서 있으면 멘탈 감소 (+ 혼잡도 비례)
-const STAND_DRAIN_CROWD := 0.013
+const STAND_DRAIN_BASE := 0.003      ## 서 있으면 멘탈 감소 (+ 혼잡도 비례): 가장 붐빌 때 70분 서서 가면 약 -45
+const STAND_DRAIN_CROWD := 0.008
 const SIT_RECOVER := 0.03            ## 앉아 있으면 멘탈 회복
 const DROWSY_GAIN := 0.22            ## 앉아 있으면 졸음 증가 (이른 아침·밤에는 1.4배)
 const DROWSY_FADE := 0.6             ## 서 있으면 졸음 감소
@@ -40,6 +40,7 @@ const SEAT_PUSH := 9.0               ## ←/→ 한 번에 빈자리로 가는 �
 const SEAT_WRONG := 10.0             ## 반대 방향을 누르면 뒤로 밀림
 const SEAT_TIMEOUT := 25.0
 const DROWSY_KEYS := ["W", "A", "S", "D"]
+const EVENT_COOLDOWN := 75.0         ## 진상 이벤트 사이 최소 간격(게임 초)
 
 var network: RailNetwork
 var scheduler: TrainScheduler
@@ -77,6 +78,7 @@ var squeeze: Dictionary = {}          ## 낑겨타기: { train, progress, decay 
 var seat_contest: Dictionary = {}     ## 자리 차지하기: { me, rival, dir, rate, until }
 var drowsy_prompt: Dictionary = {}    ## 졸음 이겨내기: { key, until, window }
 var _next_prompt_at: float = 0.0
+var _last_event_t: float = -INF
 
 var _announced_approach: Dictionary = {}  ## train.id -> true
 var _announced_door: Dictionary = {}      ## "열차id:역인덱스" -> true
@@ -404,12 +406,15 @@ func _next_stop_announcement(tr: Train, j: int) -> String:
 
 
 func _maybe_start_event(where: String = "train") -> void:
-	if villains == null or has_active_event():
+	if villains == null or has_active_event() or is_minigame_active():
+		return
+	if clock.time_sec - _last_event_t < EVENT_COOLDOWN:
 		return
 	var ev := villains.roll(clock.time_sec, rng, where, crowd_level() * float(VILLAIN_MULT[difficulty]))
 	if ev.is_empty():
 		return
 	active_event = ev
+	_last_event_t = clock.time_sec
 	clock.fast = false
 	event_started.emit(ev)
 
@@ -468,6 +473,13 @@ func _tick_comfort(dt: float) -> void:
 	_tick_drowsy(t)
 	if mental <= 0.0:
 		_finish(false, "멘탈이 바닥났다. 오늘은 그냥 집에 가겠습니다…")
+
+
+## 환승역(다른 노선이 있거나 노선이 갈라지는 역): 승객이 한꺼번에 내리고 탄다
+func is_transfer_station(sid: String) -> bool:
+	if not network.transfers(sid).is_empty():
+		return true
+	return network.next_stations(sid, Train.Dir.DOWN).size() + network.next_stations(sid, Train.Dir.UP).size() > 2
 
 
 func is_minigame_active() -> bool:
@@ -536,7 +548,11 @@ func _on_my_train_stopped(_i: int) -> void:
 			clock.fast = false
 			event_started.emit(active_event)
 		return
-	if seat_contest.is_empty() and rng.randf() < clampf(0.85 - crowd_level() * 0.7, 0.15, 0.85):
+	# 환승역에서는 승객이 한꺼번에 내려 빈자리가 많이 난다
+	var chance := clampf(0.85 - crowd_level() * 0.7, 0.15, 0.85)
+	if is_transfer_station(train.station_at(_i)):
+		chance = minf(0.9, chance + 0.45)
+	if seat_contest.is_empty() and rng.randf() < chance:
 		_start_seat_contest()
 
 
