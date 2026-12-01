@@ -4,6 +4,9 @@ extends Control
 ## - 선택한 계통의 정차역은 빨간 점(급행)·파란 점(완행), 통과역은 속이 빈 작은 점
 ## - 열차: 완행 주황, 급행 보라, 장애·간격 조정으로 묶인 열차는 빨갛게 깜빡임, 내 열차 노랑
 ## - 내 위치(노란 표시)와 목적지(초록 깃발)
+## - 역을 누르면 station_clicked 신호 (휴대전화가 그 역 시간표를 보여 준다), 마우스를 올리면 역 이름 표시
+
+signal station_clicked(station_id: String)
 
 const SMALL_FONT := preload("res://assets/fonts/Galmuri9.ttf")
 const SMALL := 10
@@ -22,7 +25,39 @@ const GOAL := Color("16a34a")
 
 var session: GameSession
 var service_index: int = 0   ## services_list()의 인덱스
+var pick_mode: bool = false  ## true: 시간표용 역 고르기 화면 (운행계통 강조 없음)
+var selected_station: String = ""
+var _hovered: String = ""
 var _blink := 0.0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+func _gui_input(event: InputEvent) -> void:
+	if session == null:
+		return
+	if event is InputEventMouseMotion:
+		_hovered = station_at_point((event as InputEventMouseMotion).position)
+	elif event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var sid := station_at_point((event as InputEventMouseButton).position)
+		if not sid.is_empty():
+			station_clicked.emit(sid)
+			accept_event()
+
+
+## 화면 좌표에서 가장 가까운 역 (8px 안), 없으면 ""
+func station_at_point(p: Vector2) -> String:
+	var best := ""
+	var best_d := 8.0
+	for sid: String in session.network.map_pos:
+		var d := point(sid).distance_to(p)
+		if d < best_d:
+			best_d = d
+			best = sid
+	return best
 
 
 func _process(delta: float) -> void:
@@ -71,7 +106,7 @@ func _draw() -> void:
 		return
 	var net := session.network
 	var t := session.clock.time_sec
-	var sp := selected_service()
+	var sp: ServicePattern = null if pick_mode else selected_service()
 	var on := fmod(_blink, 0.6) < 0.35
 
 	# 노선
@@ -137,6 +172,21 @@ func _draw() -> void:
 			c = ME if on else Color.BLACK
 		var y := p.y + (3.0 if tr.direction == Train.Dir.DOWN else -5.0)
 		draw_rect(Rect2(roundf(p.x) - 1, roundf(y), 3, 2), c)
+
+	# 고른 역 / 마우스를 올린 역
+	for sid: String in [selected_station, _hovered]:
+		if sid.is_empty() or not net.map_pos.has(sid):
+			continue
+		var p := point(sid)
+		draw_rect(Rect2(p.x - 4, p.y - 4, 9, 1), STOP_LOCAL)
+		draw_rect(Rect2(p.x - 4, p.y + 4, 9, 1), STOP_LOCAL)
+		draw_rect(Rect2(p.x - 4, p.y - 4, 1, 9), STOP_LOCAL)
+		draw_rect(Rect2(p.x + 4, p.y - 4, 1, 9), STOP_LOCAL)
+		var text := net.station_name(sid)
+		var tw := SMALL_FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL).x
+		var tr_ := Rect2(clampf(p.x - tw * 0.5 - 2, 0.0, size.x - tw - 4), maxf(0.0, p.y - 18), tw + 4, 11)
+		draw_rect(tr_, Color("1b1f27"))
+		draw_string(SMALL_FONT, Vector2(tr_.position.x + 2, tr_.end.y - 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL, Color.WHITE)
 
 	# 목적지, 나
 	var g := point(session.destination_id)

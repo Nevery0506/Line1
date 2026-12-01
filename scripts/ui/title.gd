@@ -15,6 +15,13 @@ const MAIN_SCENE := "res://scenes/main.tscn"
 
 
 var _difficulty_buttons: Dictionary = {}
+var _display_buttons: Dictionary = {}
+
+
+func _process(_delta: float) -> void:
+	# F11로 바꿨을 때도 버튼 표시를 맞춘다
+	if _display_buttons.has(Game.display_mode) and not _display_buttons[Game.display_mode].button_pressed:
+		_display_buttons[Game.display_mode].set_pressed_no_signal(true)
 
 
 func _ready() -> void:
@@ -32,6 +39,7 @@ func _ready() -> void:
 		db.button_pressed = id == Game.difficulty
 		db.pressed.connect(func() -> void:
 			Game.difficulty = id
+			Game._save_settings()
 			_rebuild_missions())
 		diff_row.add_child(db)
 		_difficulty_buttons[id] = db
@@ -39,6 +47,27 @@ func _ready() -> void:
 	missions_box.get_parent().move_child(diff_row, missions_box.get_index())
 
 	_rebuild_missions()
+
+	# 화면 크기 (F11로도 전체화면 전환)
+	var disp_row := HBoxContainer.new()
+	disp_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	disp_row.add_theme_constant_override("separation", 4)
+	var cap := Label.new()
+	cap.text = "화면"
+	cap.add_theme_color_override("font_color", Color(0.65, 0.72, 0.8))
+	disp_row.add_child(cap)
+	var dgroup := ButtonGroup.new()
+	for mode: String in Game.DISPLAY_MODES:
+		var mb := Button.new()
+		mb.text = Game.DISPLAY_MODES[mode]["name"]
+		mb.toggle_mode = true
+		mb.button_group = dgroup
+		mb.button_pressed = mode == Game.display_mode
+		mb.pressed.connect(Game.apply_display_mode.bind(mode))
+		disp_row.add_child(mb)
+		_display_buttons[mode] = mb
+	quit_button.get_parent().add_child(disp_row)
+	quit_button.get_parent().move_child(disp_row, quit_button.get_index())
 	quit_button.pressed.connect(func() -> void: get_tree().quit())
 
 	version_label.text = "v" + Updater.current_version

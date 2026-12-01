@@ -30,6 +30,7 @@ func _initialize() -> void:
 	_test_generated_network()
 	_test_crowd_lanes()
 	_test_signal_stop()
+	_test_phone_pick_and_platform()
 	_test_scenes_load()
 	print("")
 	if _failures == 0:
@@ -732,6 +733,41 @@ func _test_signal_stop() -> void:
 	check(is_equal_approx(float(p1["f"]), float(p2["f"])), "멈춘 동안 위치도 그대로 (%.2f → %.2f)" % [p1["f"], p2["f"]])
 	check(not found.near_station_at(mid), "신호 대기 중에는 창밖에 승강장이 아니라 바깥 풍경")
 	check(found.speed_at(w.x - 30.0) > 0.0 and found.speed_at(w.y + 5.0) > 0.0, "멈추기 전 감속, 신호가 풀리면 천천히 진입")
+
+
+func _test_phone_pick_and_platform() -> void:
+	print("[역 눌러 시간표 / 열차 방향 / 역명판]")
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "bupyeong", "start_time": "07:40", "time_limit_min": 40 }
+	var s := GameSession.new()
+	s.setup(_net, VillainDirector.new(), m, 5)
+	var phone := Phone.new()
+	phone.session = s
+	phone._ready()
+	phone._map.size = Vector2(430, 150)
+	phone.set_tab(Phone.Tab.MAP)
+	var p := phone._map.point("gwangmyeong")
+	check(phone._map.station_at_point(p + Vector2(2, 1)) == "gwangmyeong", "노선도에서 누른 위치의 역 찾기 (광명)")
+	phone._map.station_clicked.emit("gwangmyeong")
+	check(phone.tab == Phone.Tab.TIMETABLE and phone._nav_label.text.contains("광명") and phone._map.pick_mode, "역을 누르면 바로 그 역 시간표: %s" % phone._nav_label.text)
+	check(phone._body.text.contains("(영등포 > 광명)") or phone._body.text.contains("(광명 > "), "광명역 시간표에 (시발역 > 종착역): %s" % phone._body.text.split("\n")[1])
+	phone.free()
+
+	var pv := PlatformView.new()
+	pv.session = s
+	pv.size = Vector2(640, 220)
+	var info := s.scheduler.upcoming(s.station_id, s.direction, s.clock.time_sec, 1)[0]
+	var tr: Train = info["train"]
+	var i := tr.index_of(s.station_id)
+	s.clock.time_sec = tr.arr(i) - 9.0
+	var approach := pv._platform_train()
+	s.clock.time_sec = tr.dep(i) + 6.0
+	var leaving := pv._platform_train()
+	check(float(approach["offset"]) < 0.0 and float(leaving["offset"]) > 0.0, "열차는 왼쪽(이전역 ◀)에서 들어와 오른쪽(다음역 ▶)으로 떠난다 (%d → %d)" % [approach["offset"], leaving["offset"]])
+	s.station_id = "gasan"
+	var font := ThemeDB.fallback_font
+	check(pv._sign_width(font) > 0.0 and pv._sign_width(font) <= 632.0, "역명판 폭이 화면 안에 들어간다")
+	pv.free()
+	s.dispose()
 
 
 func _test_scenes_load() -> void:

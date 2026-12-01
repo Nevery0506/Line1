@@ -231,9 +231,15 @@ func _add_log(text: String) -> void:
 	_show_toast(text)
 
 
+## 알림은 장면 아래쪽(안내방송 띠 바로 위)에 띄워 역명판을 가리지 않는다
 func _show_toast(text: String) -> void:
 	toast_label.text = text
-	toast.reset_size()
+	var stage := toast.get_parent() as Control
+	var font := toast_label.get_theme_font("font")
+	var fsize := toast_label.get_theme_font_size("font_size")
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x + 16.0
+	toast.size = Vector2(minf(w, stage.size.x - 12.0), 18.0)
+	toast.position = Vector2(6.0, stage.size.y - 14.0 - 22.0)
 	toast.modulate.a = 1.0
 	toast.show()
 	_toast_left = TOAST_SEC

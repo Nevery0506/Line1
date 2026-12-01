@@ -6,11 +6,20 @@ const SERVICES_PATH := "res://data/services.json"
 const VILLAINS_PATH := "res://data/villains.json"
 const MISSIONS_PATH := "res://data/missions.json"
 const INCIDENTS_PATH := "res://data/incidents.json"
+const SETTINGS_PATH := "user://settings.cfg"
+
+## 화면 모드. 게임은 640×360으로 그려서 정수배로 키운다 (1920×1080 = 정확히 3배라 도트가 선명하다)
+const DISPLAY_MODES := {
+	"window_720": { "name": "창 1280×720", "size": Vector2i(1280, 720) },
+	"window_1080": { "name": "창 1920×1080", "size": Vector2i(1920, 1080) },
+	"fullscreen": { "name": "전체화면", "size": Vector2i.ZERO },
+}
 
 var network: RailNetwork
 var villains: VillainDirector
 var incidents: IncidentDirector
 var difficulty: String = "normal"
+var display_mode: String = "window_720"
 var missions: Array[Dictionary] = []
 var session: GameSession
 var mission_index: int = -1      ## -1이면 가상 노선(무작위) 미션
@@ -18,6 +27,8 @@ var mission_seed: int = 0
 
 
 func _ready() -> void:
+	_load_settings()
+	apply_display_mode(display_mode, false)
 	network = RailNetwork.load_from_files(STATIONS_PATH, SERVICES_PATH)
 	for e in network.errors:
 		push_error("[노선 데이터] " + e)
@@ -27,6 +38,49 @@ func _ready() -> void:
 	if typeof(data) == TYPE_DICTIONARY:
 		for m: Dictionary in data.get("missions", []):
 			missions.append(m)
+
+
+## F11 / Alt+Enter: 전체화면 켜고 끄기 (어느 화면에서나)
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k := event as InputEventKey
+		if k.keycode == KEY_F11 or (k.keycode == KEY_ENTER and k.alt_pressed):
+			apply_display_mode("window_720" if display_mode == "fullscreen" else "fullscreen")
+			get_viewport().set_input_as_handled()
+
+
+func apply_display_mode(mode: String, save := true) -> void:
+	if not DISPLAY_MODES.has(mode):
+		mode = "window_720"
+	display_mode = mode
+	if DisplayServer.get_name() == "headless":
+		return
+	if mode == "fullscreen":
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		var want: Vector2i = DISPLAY_MODES[mode]["size"]
+		var screen := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+		# 화면보다 크면 들어가는 만큼만 (작업 표시줄 등)
+		var fit := Vector2i(mini(want.x, screen.size.x), mini(want.y, screen.size.y))
+		DisplayServer.window_set_size(fit)
+		DisplayServer.window_set_position(screen.position + (screen.size - fit) / 2)
+	if save:
+		_save_settings()
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		display_mode = str(cfg.get_value("display", "mode", display_mode))
+		difficulty = str(cfg.get_value("game", "difficulty", difficulty))
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("display", "mode", display_mode)
+	cfg.set_value("game", "difficulty", difficulty)
+	cfg.save(SETTINGS_PATH)
 
 
 func _process(delta: float) -> void:

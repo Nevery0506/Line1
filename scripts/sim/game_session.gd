@@ -442,8 +442,8 @@ func _check_held_trains() -> void:
 			if tr.direction != dir:
 				continue
 			var k := tr.index_of(station_id)
-			if k < 0 or tr.arr(k) < t or not tr.stops_at_index(k):
-				continue
+			if k < 0 or tr.arr(k) < t or tr.arr(k) - t > 900.0 or not tr.stops_at_index(k):
+				continue   # 이미 지나갔거나 15분 넘게 남은 열차는 알리지 않는다
 		var why := tr.held_text(t)
 		if why.is_empty():
 			continue

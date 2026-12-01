@@ -176,6 +176,8 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.69, 0, 1)
 text = "알림"
+clip_text = true
+text_overrun_behavior = 3
 
 [node name="Console" type="PanelContainer" parent="Layout"]
 custom_minimum_size = Vector2(0, 66)

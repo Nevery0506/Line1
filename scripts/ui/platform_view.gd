@@ -2,6 +2,7 @@ class_name PlatformView
 extends Control
 ## 승강장 화면 (임시 도형 그래픽).
 ## - 열차 접근(감속) → 정차 → 출입문·스크린도어 열림/닫힘 → 출발(가속) 애니메이션
+##   열차는 왼쪽에서 들어와 오른쪽으로 떠난다 = 역명판의 "다음역 ▶" 방향 (차내 창밖 풍경 방향과도 같다)
 ## - 승객: 문 양옆에 줄 서서 대기, 하차 승객은 흩어지고 대기 승객은 탑승
 ## 도트 그림이 준비되면 _draw_*() 함수들을 스프라이트 그리기로 교체하면 된다.
 
@@ -82,10 +83,10 @@ func _platform_train() -> Dictionary:
 	var ox := 0.0
 	if t < tr.arr(i):
 		var p := 1.0 - (tr.arr(i) - t) / APPROACH_SEC          # 0 → 1
-		ox = (1.0 - _ease_out(p)) * (size.x + 40.0)             # 오른쪽에서 감속하며 들어옴
+		ox = -(1.0 - _ease_out(p)) * (CAR_W * CARS)             # 왼쪽(이전역 쪽)에서 감속하며 들어옴
 	elif t > leave:
 		var p := (t - leave) / DEPART_SEC
-		ox = -_ease_in(p) * (CAR_W * CARS)                      # 왼쪽으로 가속하며 나감
+		ox = _ease_in(p) * (size.x + 40.0)                      # 오른쪽(다음역 쪽)으로 가속하며 나감
 	info["offset"] = roundf(ox)
 	info["door"] = tr.door_open_at(i, t)
 	return info
@@ -192,7 +193,8 @@ func _draw() -> void:
 		var feet_y := minf(size.y - 3.0, floor_y + 30.0 + (1 - p.lane) * 12.0)
 		p.draw(self, Vector2(p.x, feet_y), false, PEOPLE_SCALE)
 
-	_draw_station_sign(Rect2(roundf(w * 0.5 - 140), 6, 280, 46), font)
+	var sign_w := _sign_width(font)
+	_draw_station_sign(Rect2(roundf((w - sign_w) * 0.5), 6, sign_w, 46), font)
 
 
 func _draw_screen_doors(top: float, bottom: float, open: float) -> void:
@@ -241,14 +243,28 @@ func _draw_train(tr: Train, r: Rect2, ox: float, open: float, font: Font) -> voi
 		var led := Rect2(cx + 62, top + hgt * 0.42, 36, 9)
 		draw_rect(led, LedStyle.BG)
 		draw_rect(Rect2(led.position.x + 2, led.position.y + 3, 32, 3), EXPRESS_RED if tr.is_express() else LedStyle.AMBER)
-	# 맨 앞 칸 측면에 큰 행선 표시
-	var front := Rect2(ox + 6, top - 1, 104, 13)
+	# 측면 큰 행선 표시: 진행 방향(오른쪽)이 앞. 화면에 보이는 칸 중 가장 앞쪽 칸에 표시
+	var front_car := CARS - 1
+	while front_car > 0 and ox + front_car * CAR_W > size.x - 120.0:
+		front_car -= 1
+	var front := Rect2(ox + front_car * CAR_W + 46, top - 1, 104, 13)
 	if front.end.x > 0.0 and front.position.x < size.x:
 		draw_rect(front, LedStyle.BG)
 		var c := EXPRESS_RED if tr.is_express() else LedStyle.AMBER
 		draw_string(font, Vector2(front.position.x, LedStyle.baseline_y(font, 12, front.position.y, front.size.y)),
 				tr.display_name(), HORIZONTAL_ALIGNMENT_CENTER, front.size.x, 12, c)
 		LedStyle.draw_dot_mask(self, front)
+
+
+## 역 이름·이전/다음역 이름이 잘리지 않을 만큼 넓게
+func _sign_width(font: Font) -> float:
+	var net := session.network
+	var sid := session.station_id
+	var other := Train.Dir.UP if session.direction == Train.Dir.DOWN else Train.Dir.DOWN
+	var name_w := font.get_string_size(net.station_name(sid), HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+	var band_w := font.get_string_size("◀ " + _names(net.next_stations(sid, other)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x \
+			+ font.get_string_size(_names(net.next_stations(sid, session.direction)) + " ▶", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	return minf(size.x - 8.0, roundf(maxf(280.0, maxf(name_w + 70.0, band_w + 30.0))))
 
 
 func _draw_station_sign(r: Rect2, font: Font) -> void:
@@ -269,7 +285,7 @@ func _draw_station_sign(r: Rect2, font: Font) -> void:
 	var next_names := _names(net.next_stations(sid, session.direction))
 	var by := band.position.y + 11
 	if not prev_names.is_empty():
-		draw_string(font, Vector2(band.position.x + 4, by), "◀ " + prev_names, HORIZONTAL_ALIGNMENT_LEFT, band.size.x * 0.48, 12, Color.WHITE)
+		draw_string(font, Vector2(band.position.x + 4, by), "◀ " + prev_names, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	if not next_names.is_empty():
 		draw_string(font, Vector2(band.position.x, by), next_names + " ▶", HORIZONTAL_ALIGNMENT_RIGHT, band.size.x - 4, 12, Color.WHITE)
 

@@ -2,7 +2,7 @@ class_name Phone
 extends PanelContainer
 ## 플레이어의 휴대전화 (Tab으로 열고 닫기, 1~4로 탭 전환, ←/→로 역·노선 고르기).
 ##  1. 지연 안내: 운행 장애 목록과 내 쪽으로 오는 열차들의 지연
-##  2. 시간표: 아무 역이나 골라 다음 열차 시각 (예정/예상), 열차마다 (시발역 > 종착역)
+##  2. 시간표: 작은 노선도에서 역을 누르면 바로 그 역의 다음 열차 (예정/예상), 열차마다 (시발역 > 종착역)
 ##  3. 노선도: 전체 노선과 열차 위치, 고른 급행·완행의 정차역
 ##  4. 알림: 받은 알림 (묶인 열차 푸시 알림 포함)
 
@@ -10,7 +10,7 @@ enum Tab { DELAY, TIMETABLE, MAP, LOG }
 
 const SMALL_FONT := preload("res://assets/fonts/Galmuri9.ttf")
 const MAX_LOG := 80
-const WIDTH := { Tab.DELAY: 182.0, Tab.TIMETABLE: 300.0, Tab.MAP: 440.0, Tab.LOG: 230.0 }
+const WIDTH := { Tab.DELAY: 182.0, Tab.TIMETABLE: 440.0, Tab.MAP: 440.0, Tab.LOG: 230.0 }
 const INK := "#1b1f27"
 const DIM := "#6b7280"
 const RED := "#d7263d"
@@ -87,7 +87,7 @@ func _ready() -> void:
 	_map = PhoneMap.new()
 	_map.session = session
 	_map.custom_minimum_size = Vector2(0, 150)
-	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_map.station_clicked.connect(_on_station_clicked)
 	v.add_child(_map)
 
 	_body = RichTextLabel.new()
@@ -101,7 +101,7 @@ func _ready() -> void:
 	_body.add_theme_color_override("default_color", Color(INK))
 	v.add_child(_body)
 
-	v.add_child(_small_label("[Tab] 닫기  [1~4] 탭  [←/→] 역·노선", Color(DIM)))
+	v.add_child(_small_label("[Tab] 닫기  [1~4] 탭  역을 누르면 시간표  [←/→] 역·노선", Color(DIM)))
 	set_tab(tab)
 
 
@@ -153,13 +153,25 @@ func cycle(delta: int) -> void:
 	refresh()
 
 
+## 노선도에서 역을 누르면 그 역 시간표로
+func _on_station_clicked(sid: String) -> void:
+	_tt_station = sid
+	if tab != Tab.TIMETABLE:
+		set_tab(Tab.TIMETABLE)
+	else:
+		refresh()
+
+
 func refresh() -> void:
 	if session == null or _body == null:
 		return
 	_map.session = session
 	_clock_label.text = GameClock.format_hhmm(session.clock.time_sec)
 	_tab_buttons[Tab.LOG].text = "4 알림" if unread == 0 else "4 알림(%d)" % unread
-	_map.visible = tab == Tab.MAP
+	_map.visible = tab == Tab.MAP or tab == Tab.TIMETABLE
+	_map.pick_mode = tab == Tab.TIMETABLE
+	_map.selected_station = _tt_station if tab == Tab.TIMETABLE else ""
+	_map.custom_minimum_size = Vector2(0, 72 if tab == Tab.TIMETABLE else 150)
 	_nav.visible = tab == Tab.TIMETABLE or tab == Tab.MAP
 	_body.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if tab == Tab.MAP else Control.SIZE_EXPAND_FILL
 	_body.fit_content = tab == Tab.MAP
@@ -228,7 +240,7 @@ func _timetable_text(sid: String) -> String:
 		if net.next_stations(sid, dir).is_empty():
 			continue
 		out.append("[b]%s[/b]" % net.direction_label(sid, dir))
-		var list := session.scheduler.upcoming(sid, dir, t, 5)
+		var list := session.scheduler.upcoming(sid, dir, t, 3)
 		if list.is_empty():
 			out.append("  [color=%s]예정된 열차가 없습니다[/color]" % DIM)
 		for info in list:
