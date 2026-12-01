@@ -17,6 +17,7 @@ var map_cols: int = 0
 var map_rows: int = 0
 var map_links: Array[PackedStringArray] = []  ## 노선도에 그릴 인접 역 쌍
 var map_rect: Rect2 = Rect2()                 ## 노선도 좌표 범위
+var chains: Array[Dictionary] = []            ## 구간 원본 데이터 (휴대전화 노선 띠 그리기용)
 
 ## 다른 호선 환승: 이름이 같은 역끼리 이어진다. id -> Array[id]
 var line_links: Dictionary = {}
@@ -86,6 +87,7 @@ func _compute_map_rect() -> void:
 			map_rect = map_rect.expand(p)
 
 func _load_chain(chain: Dictionary) -> void:
+	chains.append(chain)
 	var cid: String = chain.get("id", "?")
 	var ids: Array = chain.get("stations", []).duplicate()
 	var runs: Array = chain.get("run_sec", [])
@@ -192,6 +194,17 @@ func line_color(station_id: String) -> Color:
 
 func line_badge(station_id: String) -> String:
 	return LINE_BADGE.get(line_of(station_id), "①")
+
+
+## 이 노선망에 있는 호선들 ("1", "2", "9" 순서)
+func lines() -> Array[String]:
+	var out: Array[String] = []
+	for sid: String in stations:
+		var l := line_of(sid)
+		if not out.has(l):
+			out.append(l)
+	out.sort()
+	return out
 
 
 ## 걸어서 갈아탈 수 있는 다른 호선 역들
@@ -317,6 +330,7 @@ func _parse_service(d: Dictionary) -> ServicePattern:
 	sp.headway_sec = maxf(60.0, float(d.get("headway_min", 10)) * 60.0)
 	sp.down_offset_sec = float(d.get("down_offset_min", 0)) * 60.0
 	sp.up_offset_sec = float(d.get("up_offset_min", 0)) * 60.0
+	sp.loop = bool(d.get("loop", false))
 	return sp
 
 

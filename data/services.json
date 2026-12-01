@@ -282,14 +282,15 @@
    "dwell_sec": 30
   },
   {
-   "id": "L2_LOOP",
+   "id": "L2_LOOP_A",
    "kind": "local",
    "line": "2",
+   "loop": true,
    "route": [
     "l2_cityhall",
     "l2_seongsu",
     "l2_gangnam",
-    "l2_sindorim",
+    "l2_daerim",
     "l2_chungjeongno"
    ],
    "stops": "all",
@@ -301,9 +302,87 @@
    ],
    "first": "05:30",
    "last": "23:50",
-   "headway_min": 4,
-   "down_offset_min": 0,
-   "up_offset_min": 2,
+   "headway_min": 16,
+   "down_offset_min": 0.0,
+   "up_offset_min": 12.5,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L2_LOOP_B",
+   "kind": "local",
+   "line": "2",
+   "loop": true,
+   "route": [
+    "l2_seongsu",
+    "l2_yeoksam",
+    "l2_guro_digital",
+    "l2_chungjeongno",
+    "l2_ttukseom"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "외선순환"
+   ],
+   "up_labels": [
+    "내선순환"
+   ],
+   "first": "05:30",
+   "last": "23:50",
+   "headway_min": 16,
+   "down_offset_min": 0.5,
+   "up_offset_min": 4.0,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L2_LOOP_C",
+   "kind": "local",
+   "line": "2",
+   "loop": true,
+   "route": [
+    "l2_gangnam",
+    "l2_guro_digital",
+    "l2_chungjeongno",
+    "l2_seongsu",
+    "l2_yeoksam"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "외선순환"
+   ],
+   "up_labels": [
+    "내선순환"
+   ],
+   "first": "05:30",
+   "last": "23:50",
+   "headway_min": 16,
+   "down_offset_min": 11.5,
+   "up_offset_min": 1.0,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L2_LOOP_D",
+   "kind": "local",
+   "line": "2",
+   "loop": true,
+   "route": [
+    "l2_sindorim",
+    "l2_cityhall",
+    "l2_konkuk",
+    "l2_kyodae",
+    "l2_daerim"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "외선순환"
+   ],
+   "up_labels": [
+    "내선순환"
+   ],
+   "first": "05:30",
+   "last": "23:50",
+   "headway_min": 16,
+   "down_offset_min": 7.5,
+   "up_offset_min": 13.0,
    "dwell_sec": 30
   },
   {

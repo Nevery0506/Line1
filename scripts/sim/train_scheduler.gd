@@ -119,8 +119,8 @@ func _freeze_plan(tr: Train) -> void:
 ## 종착한 열차가 같은 계통의 반대 방향 열차로 다시 출발하도록 짝을 짓는다 (나머지는 차고지로).
 func _link_turnarounds() -> void:
 	for tr in trains:
-		if rng.randf() > TURNAROUND_CHANCE:
-			continue
+		if tr.service.loop or rng.randf() > TURNAROUND_CHANCE:
+			continue   # 순환선은 반대 방향으로 회차하지 않는다
 		var end_station := tr.station_at(tr.last_index())
 		var end_t := tr.arr(tr.last_index())
 		var best: Train = null

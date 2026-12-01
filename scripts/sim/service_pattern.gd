@@ -18,6 +18,7 @@ var last_sec: float = 0.0              ## 막차 기준 시각
 var headway_sec: float = 600.0         ## 배차 간격
 var down_offset_sec: float = 0.0
 var up_offset_sec: float = 0.0
+var loop: bool = false                 ## 순환선 계통 (반대 방향으로 회차하지 않는다)
 
 
 static func kind_from_string(s: String) -> int:

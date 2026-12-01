@@ -235,10 +235,7 @@ services = [
      "down_labels": ["광명"], "up_labels": ["영등포"], "first": "06:10", "last": "22:10", "headway_min": 40,
      "down_offset_min": 0, "up_offset_min": 20, "dwell_sec": 30},
     # 2호선: 급행 없음, 아주 자주 (대신 늘 미어터진다)
-    {"id": "L2_LOOP", "kind": "local", "line": "2",
-     "route": ["l2_cityhall", "l2_seongsu", "l2_gangnam", "l2_sindorim", "l2_chungjeongno"], "stops": "all",
-     "down_labels": ["외선순환"], "up_labels": ["내선순환"], "first": "05:30", "last": "23:50", "headway_min": 4,
-     "down_offset_min": 0, "up_offset_min": 2, "dwell_sec": 30},
+    # 2호선 순환 4계통은 아래 LOOP_SERVICES에서 만든다 (출발 시각을 맞춰 어느 역에서든 4분 간격)
     {"id": "L2_SEONGSU", "kind": "local", "line": "2", "route": ["l2_seongsu", "l2_sinseol"], "stops": "all",
      "down_labels": ["신설동"], "up_labels": ["성수"], "first": "05:30", "last": "23:50", "headway_min": 10,
      "down_offset_min": 0, "up_offset_min": 5, "dwell_sec": 30},
@@ -256,6 +253,35 @@ services = [
      "down_labels": ["중앙보훈병원"], "up_labels": ["김포공항"], "first": "05:40", "last": "23:00", "headway_min": 8,
      "down_offset_min": 4, "up_offset_min": 7, "dwell_sec": 30, "run_factor": 0.8},
 ]
+
+# ── 2호선 순환 4계통 ─────────────────────────────────
+# 출발역이 다른 4계통(시청·성수·강남·신도림)이 섞여 달린다. 한 계통은 한 바퀴 돌면 출발역 바로 앞에서 끝나므로
+# 어느 역·어느 방향이든 대부분의 열차를 탈 수 있다. 출발 시각(offset)은 어느 역에서든 도착 간격이 고르게 되도록 계산한다.
+loop_ids = ["l2_" + x[0] for x in L2]
+DWELL = 30
+HEAD = 16 * 60
+cum = [0]
+for k in range(len(loop_ids)):
+    cum.append(cum[-1] + runs2[k] + DWELL)
+LAP = cum[-1]
+def loop_route(start_idx):
+    n = len(loop_ids)
+    idx = [(start_idx + j) % n for j in (0, 10, 21, 32)] + [(start_idx - 1) % n]
+    return [loop_ids[i] for i in idx]
+LOOP_SERVICES = []
+for k, start in enumerate([0, 10, 21, 33]):
+    # 하행(외선): start에서 출발해 시계 방향. 시청(0번)에 닿는 위상을 k×4분으로 맞춘다
+    to_city_down = (LAP - cum[start]) % LAP
+    down_off = (k * 240 - to_city_down) % HEAD
+    # 상행(내선): (start-1)에서 출발해 반시계 방향. 시청까지 거리 = cum[start-1] (start-1 → 0 반시계)
+    end_idx = (start - 1) % len(loop_ids)
+    to_city_up = cum[end_idx] % LAP
+    up_off = (k * 240 + 120 - to_city_up) % HEAD
+    LOOP_SERVICES.append({"id": "L2_LOOP_" + "ABCD"[k], "kind": "local", "line": "2", "loop": True,
+        "route": loop_route(start), "stops": "all", "down_labels": ["외선순환"], "up_labels": ["내선순환"],
+        "first": "05:30", "last": "23:50", "headway_min": 16,
+        "down_offset_min": round(down_off / 60.0, 2), "up_offset_min": round(up_off / 60.0, 2), "dwell_sec": DWELL})
+services[10:10] = LOOP_SERVICES
 
 st_comment = ("역 목록과 구간(chain). tools/gen_network.py로 생성한다. line: 호선, map: 노선도 좌표(대략적인 지리 배치). "
               "chain의 stations는 '하행' 순서, run_sec[i]는 stations[i] → stations[i+1] 표준 주행시간(초). "

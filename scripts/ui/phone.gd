@@ -27,7 +27,8 @@ var _tab_buttons: Array[Button] = []
 var _nav: HBoxContainer
 var _nav_label: Label
 var _body: RichTextLabel
-var _map: PhoneMap
+var _map: PhoneMap               ## 시간표 탭: 역 고르기용 작은 지도
+var _line_map: PhoneLineMap      ## 노선도 탭 (시안 C-2)
 var _refresh_left := 0.0
 var _tt_station: String = ""   ## 시간표로 보고 있는 역
 
@@ -90,6 +91,12 @@ func _ready() -> void:
 	_map.station_clicked.connect(_on_station_clicked)
 	v.add_child(_map)
 
+	_line_map = PhoneLineMap.new()
+	_line_map.session = session
+	_line_map.custom_minimum_size = Vector2(0, 150)
+	_line_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(_line_map)
+
 	_body = RichTextLabel.new()
 	_body.bbcode_enabled = true
 	_body.scroll_active = true      # 내용이 길면 화면 안에서 스크롤 (휴대전화가 아래로 늘어나 잘리지 않게)
@@ -121,6 +128,8 @@ func _process(delta: float) -> void:
 ## 휴대전화를 열 때: 시간표는 지금 있는 역(열차 안이면 다음 정차역)부터 보여 준다
 func on_open() -> void:
 	_tt_station = _default_station()
+	_line_map.session = session
+	_line_map.focus_current()
 	if tab == Tab.LOG:
 		unread = 0
 	refresh()
@@ -153,7 +162,7 @@ func cycle(delta: int) -> void:
 		var k := order.find(_tt_station)
 		_tt_station = order[posmod(k + delta, order.size())]
 	elif tab == Tab.MAP:
-		_map.cycle(delta)
+		_line_map.cycle_line(delta)
 	refresh()
 
 
@@ -172,11 +181,14 @@ func refresh() -> void:
 	_map.session = session
 	_clock_label.text = GameClock.format_hhmm(session.clock.time_sec)
 	_tab_buttons[Tab.LOG].text = "4 알림" if unread == 0 else "4 알림(%d)" % unread
-	_map.visible = tab == Tab.MAP or tab == Tab.TIMETABLE
+	_line_map.session = session
+	_line_map.visible = tab == Tab.MAP
+	_body.visible = tab != Tab.MAP
+	_map.visible = tab == Tab.TIMETABLE
 	_map.pick_mode = tab == Tab.TIMETABLE
 	_map.selected_station = _tt_station if tab == Tab.TIMETABLE else ""
 	_map.custom_minimum_size = Vector2(0, 72 if tab == Tab.TIMETABLE else 150)
-	_nav.visible = tab == Tab.TIMETABLE or tab == Tab.MAP
+	_nav.visible = tab == Tab.TIMETABLE
 	_body.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if tab == Tab.MAP else Control.SIZE_EXPAND_FILL
 	_body.fit_content = tab == Tab.MAP
 	match tab:
@@ -186,9 +198,7 @@ func refresh() -> void:
 			_nav_label.text = "%s역 시간표" % session.network.station_name(_tt_station).trim_suffix("역")
 			_body.text = _timetable_text(_tt_station)
 		Tab.MAP:
-			var sp := _map.selected_service()
-			_nav_label.text = _service_name(sp)
-			_body.text = _map_text(sp)
+			pass   # PhoneLineMap이 직접 그린다
 		_:
 			_body.text = _log_text()
 

@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_test_career()
 	_test_seat_annoy()
 	_test_lines()
+	_test_phone_line_map()
 	_test_items()
 	_test_queues_and_villain_actors()
 	_test_scenes_load()
@@ -617,7 +618,7 @@ func _test_incidents() -> void:
 	phone.cycle(1)
 	check(not phone._nav_label.text.contains("영등포"), "←/→로 다른 역 시간표: %s" % phone._nav_label.text)
 	phone.set_tab(Phone.Tab.MAP)
-	check(phone._body.text.contains("정차역") and phone._nav_label.text.contains("급행"), "노선도 탭: %s / %s" % [phone._nav_label.text, phone._body.text.split("\n")[0]])
+	check(phone._line_map.visible and not phone._body.visible and not phone._map.visible, "노선도 탭은 노선 띠 화면(시안 C-2)")
 	phone.free()
 	for c in d.causes:
 		if c["id"] == "strike":
@@ -1135,6 +1136,31 @@ func _test_lines() -> void:
 			ok = ok and sec >= 120.0 and sec <= 300.0 and sec == net.transfer_time(b, a)
 	check(ok, "환승 소요시간 2~5분 무작위")
 	check(CrowdModel.level(8.0 * 3600.0, net, "l2_gangnam") > CrowdModel.level(8.0 * 3600.0, net, "l9_gayang"), "2호선이 더 붐빈다")
+	# 2호선 모든 역·양방향에서 탈 수 있는 열차가 10분 안에 온다 (한 계통이 끝나는 역에서도)
+	var sch := TrainScheduler.new(net)
+	sch.build(GameClock.parse_hhmm("06:00"), GameClock.parse_hhmm("09:00"))
+	var t8 := GameClock.parse_hhmm("08:00")
+	var stuck := PackedStringArray()
+	var loop_ids: Array = []
+	for c: Dictionary in JsonUtil.read("res://data/stations.json")["chains"]:
+		if c["id"] == "line2":
+			loop_ids = c["stations"]
+	for sid: String in loop_ids:
+		for dir: int in [Train.Dir.DOWN, Train.Dir.UP]:
+			var ok_board := false
+			for tr in sch.trains:
+				var i := tr.index_of(sid)
+				if tr.direction == dir and i >= 0 and i < tr.last_index() and tr.stops_at_index(i) and tr.arr(i) >= t8 and tr.arr(i) <= t8 + 600.0:
+					ok_board = true
+					break
+			if not ok_board:
+				stuck.append("%s(%s)" % [net.station_name(sid), "외선" if dir == Train.Dir.DOWN else "내선"])
+	check(stuck.is_empty(), "2호선 %d역 양방향 모두 10분 안에 탈 열차가 온다 %s" % [loop_ids.size(), ", ".join(stuck)])
+	var reverse := false
+	for tr in sch.trains:
+		if tr.service.loop and tr.turnaround != null:
+			reverse = true
+	check(not reverse, "순환선 열차는 반대 방향으로 회차하지 않는다")
 	# 세션에서 환승해 보기
 	var s := GameSession.new()
 	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null,
@@ -1148,4 +1174,36 @@ func _test_lines() -> void:
 	while s.player_state == GameSession.PlayerState.TRANSFER:
 		s.advance_game_time(1.0)
 	check(s.station_id == "l2_sindorim" and absf(s.clock.time_sec - t0 - sec) <= 1.5, "환승 통로를 지나 2호선 승강장 도착")
+	s.dispose()
+
+
+func _test_phone_line_map() -> void:
+	print("[휴대전화 노선도 (노선 띠)]")
+	var s := GameSession.new()
+	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null,
+			{ "start": "yeongdeungpo", "destination": "l2_gangnam", "start_time": "08:00", "start_direction": "down" }, 7, "normal")
+	var lm := PhoneLineMap.new()
+	lm.session = s
+	lm.size = Vector2(426, 200)
+	lm.focus_current()
+	check(lm.line == "1", "처음에는 지금 있는 호선(1호선)")
+	var p := lm.strip_point("yeongdeungpo")
+	check(lm._strip_rect().has_point(p), "내 역(영등포)이 노선 띠 안에 보인다")
+	var ok := true
+	for sid: String in s.network.stations:
+		if s.network.line_of(sid) == "1" and lm.strip_point(sid) == Vector2.INF:
+			ok = false
+	check(ok, "1호선 모든 역이 노선 띠에 배치된다 (갈래 포함)")
+	lm.click(lm.strip_point("guro"))
+	check(lm.selected == "guro", "역을 누르면 그 역 시간표")
+	lm._on_hit("transfer", "l2_sindorim")
+	check(lm.line == "2" and lm.selected == "l2_sindorim", "환승 호선을 누르면 그 호선 노선 띠로")
+	ok = true
+	for sid: String in s.network.stations:
+		if s.network.line_of(sid) == "2" and not lm._strip_rect().grow(4).has_point(lm.strip_point(sid)):
+			ok = false
+	check(ok, "2호선 순환선·지선 모든 역이 화면 안에")
+	lm.cycle_line(1)
+	check(lm.line == "9", "←/→로 호선 바꾸기 (2 → 9)")
+	lm.free()
 	s.dispose()

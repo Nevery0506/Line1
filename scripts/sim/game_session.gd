@@ -359,6 +359,10 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 	if player_state == PlayerState.ON_TRAIN and tr == train:
 		station_id = sid
 		clock.fast = false
+		if i == tr.last_index() and tr.service.loop:
+			announcement.emit("이 열차는 %s까지 운행합니다. 계속 가실 고객께서는 다음 %s 열차를 이용해 주시기 바랍니다." % [network.station_call(sid), tr.dest_label])
+			state_changed.emit()
+			return
 		if i == tr.last_index():
 			announcement.emit("이 역은 종착역인 %s입니다. %d초 안에 한 분도 빠짐없이 내려 주시기 바랍니다." % [network.station_call(sid), int(Train.TERMINUS_SEC)])
 			notice.emit("종착역이다! %d초 안에 내려야 한다." % int(Train.TERMINUS_SEC))
@@ -410,8 +414,22 @@ func _on_train_departed(tr: Train, i: int) -> void:
 ## 종착역에서 30초 안에 못 내렸다: 회차하는 열차면 그대로 반대 방향으로, 아니면 차고지로 끌려간다.
 func _left_on_terminus(tr: Train, i: int) -> void:
 	var end_station := tr.station_at(i)
-	var nxt := scheduler.turns_around(tr)
 	block_next_alight = false
+	if tr.service.loop:
+		# 순환선 열차가 운행을 마쳤다: 같은 방향 승강장에 내려 다음 열차를 기다린다 (차고지로 끌려가지 않는다)
+		train = null
+		_stand_up(false)
+		_end_minigames()
+		player_state = PlayerState.ON_PLATFORM
+		station_id = end_station
+		direction = tr.direction
+		notice.emit("열차가 %s에서 운행을 마쳤다. 다음 %s 열차를 기다리자." % [network.station_call(end_station), tr.dest_label])
+		if station_id == destination_id:
+			_finish(true, "%s 도착! 남은 시간 %s" % [network.station_call(station_id), GameClock.format_duration(time_left())])
+			return
+		state_changed.emit()
+		return
+	var nxt := scheduler.turns_around(tr)
 	if nxt != null:
 		train = nxt
 		station_id = end_station
