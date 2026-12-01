@@ -37,6 +37,7 @@ func _initialize() -> void:
 	_test_seat_annoy()
 	_test_lines()
 	_test_phone_line_map()
+	_test_section_closure()
 	_test_items()
 	_test_queues_and_villain_actors()
 	_test_scenes_load()
@@ -179,6 +180,7 @@ func _solve(m: Dictionary, no_villains: VillainDirector, difficulty: String, see
 	if true:
 		var s := GameSession.new()
 		s.setup(_net, no_villains, m, seed_value, difficulty)
+		s._closure_at = -1.0   # 미션 제한시간 검증이므로 무작위 구간 통제는 끈다 (통제는 _test_section_closure에서)
 		var planner := RoutePlanner.new(s.scheduler)
 		var plan := planner.plan(s.station_id, s.direction, s.clock.time_sec, s.destination_id)
 		var margin := s.deadline_sec - float(plan["arrival"])
@@ -194,9 +196,18 @@ func _solve(m: Dictionary, no_villains: VillainDirector, difficulty: String, see
 
 
 var _ap_cache: Dictionary = {}
+var _ap_planner: RoutePlanner = null
+var _ap_sig := ""
 
 ## 경로 계산은 비싸서, 같은 자리(역·방향·상태)에서는 20초마다만 다시 한다
+## 구간 통제·운휴 등으로 열차 목록이 바뀌면 경로표(RoutePlanner)를 새로 만든다
 func _ap_plan(s: GameSession, planner: RoutePlanner, dir: int) -> Dictionary:
+	var sig := "%d|%d|%d" % [s.scheduler.get_instance_id(), s.scheduler.trains.size(), s.scheduler.closures.size()]
+	if _ap_sig != sig:
+		_ap_sig = sig
+		_ap_planner = planner if planner.scheduler == s.scheduler and s.scheduler.closures.is_empty() else RoutePlanner.new(s.scheduler)
+		_ap_cache = {}
+	planner = _ap_planner
 	var key := "%s|%d|%d|%d" % [s.station_id, dir, s.player_state, s.train.id if s.train != null else -1]
 	var stale := false
 	if _ap_cache.has("plan"):
@@ -1207,3 +1218,73 @@ func _test_phone_line_map() -> void:
 	check(lm.line == "9", "←/→로 호선 바꾸기 (2 → 9)")
 	lm.free()
 	s.dispose()
+
+
+func _test_section_closure() -> void:
+	print("[열차 사고 구간 통제]")
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "l2_gangnam", "start_time": "08:00", "start_direction": "down" }
+	var normal := GameSession.new()
+	normal.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, 3, "normal")
+	check(normal._closure_at < 0.0, "보통 난이도에서는 구간 통제가 없다")
+	normal.dispose()
+	var found := false
+	for seed_value in range(1, 8):
+		var s := GameSession.new()
+		s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, seed_value, "hard")
+		if s._closure_at < 0.0:
+			s.dispose()
+			continue
+		found = true
+		var alerts: Array[String] = []
+		s.phone_alert.connect(func(x: String) -> void: alerts.append(x))
+		var path_before := s.network.find_path(s.station_id, s.destination_id, true)
+		var info := s.trigger_section_closure()
+		var seg: PackedStringArray = info.get("stations", PackedStringArray())
+		check(seg.size() >= 3, "통제 구간: %s" % info.get("station_name", "-"))
+		var on_path := 0
+		for sid in seg:
+			if path_before.has(sid):
+				on_path += 1
+		check(on_path >= 2, "통제 구간은 내가 갈 길 위에 생긴다 (%d역 겹침)" % on_path)
+		check(not alerts.is_empty() and alerts[0].contains("통제"), "휴대전화 알림: %s" % (alerts[0] if not alerts.is_empty() else "-"))
+		var c: Dictionary = s.scheduler.closures[0]
+		var edges: Dictionary = c["edges"]
+		var crossing := 0
+		for tr in s.scheduler.trains:
+			for i in tr.stops.size() - 1:
+				if edges.has(tr.station_at(i) + "|" + tr.station_at(i + 1)) and tr.dep(i) >= float(c["from"]) + 1.0 and tr.dep(i) < float(c["until"]):
+					crossing += 1
+		check(crossing == 0, "통제 중에는 그 구간으로 열차가 다니지 않는다 (%d)" % crossing)
+		var plan := RoutePlanner.new(s.scheduler).plan(s.station_id, s.direction, s.clock.time_sec, s.destination_id)
+		check(float(plan["arrival"]) < INF and float(plan["arrival"]) <= s.deadline_sec, "다른 길로 시간 안에 갈 수 있다 (도착 %s, 제한 %s)" % [GameClock.format_hhmm(plan["arrival"]), GameClock.format_hhmm(s.deadline_sec)])
+		# 자동 플레이로 실제로 도착
+		var planner := RoutePlanner.new(s.scheduler)
+		_ap_cache = {}
+		var steps := 0
+		while not s.is_finished() and steps < 20000:
+			_autopilot(s, planner)
+			s.advance_game_time(1.0)
+			steps += 1
+		check(s.success, "통제를 피해 도착: %s" % s.finish_reason)
+		s.dispose()
+		break
+	check(found, "어려움 난이도에서는 구간 통제가 일어난다")
+	# 우회로가 없는 노선(가상 노선)에서는 갈 길 밖에서 통제
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var data := NetworkGenerator.generate(rng)
+	var gnet := RailNetwork.from_data(data["stations"], data["services"])
+	var gm := NetworkGenerator.make_mission(gnet, rng)
+	var g := GameSession.new()
+	g.setup(gnet, null, gm, 4, "hard")
+	var ginfo := g.trigger_section_closure()
+	if not ginfo.is_empty():
+		var gseg: PackedStringArray = ginfo["stations"]
+		var blocked := {}
+		for k in gseg.size() - 1:
+			blocked[gseg[k] + "|" + gseg[k + 1]] = true
+			blocked[gseg[k + 1] + "|" + gseg[k]] = true
+		check(not gnet.find_path(g.station_id, g.destination_id, true, blocked).is_empty(), "가상 노선: 목적지까지 길이 남는다 (%s)" % ginfo["station_name"])
+	else:
+		check(true, "가상 노선: 막을 곳이 없으면 통제하지 않는다")
+	g.dispose()

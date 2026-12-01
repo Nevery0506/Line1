@@ -34,6 +34,7 @@ const EV_READY := 0    ## 역에서 출발 준비 끝 (출발 시도)
 const EV_ARRIVE := 1   ## 다음 역 도착 시도
 
 var network: RailNetwork
+var closures: Array[Dictionary] = []   ## 열차 사고 구간 통제 { stations, edges, from, until, cause }
 var trains: Array[Train] = []
 var rng := RandomNumberGenerator.new()
 var blocks: Array[Dictionary] = []  ## 운행 장애: { station, dirs, from, until, cause }
@@ -511,6 +512,85 @@ func short_turn(tr: Train, j: int) -> Train:
 	return ret
 
 
+## 열차 사고 구간 통제: stations(한 노선 위 연속된 역들) 사이로는 [t, until] 동안 열차가 다니지 않는다.
+## - 통제 구간에 들어가려던 열차는 구간 바로 앞 역에서 운행을 끝내고 되돌아간다 (행선지 변경)
+## - 구간 안 역에서 출발하려던 열차는 운휴, 이미 구간 안에 있던 열차는 통제가 풀릴 때까지 묶인다
+func close_section(stations: PackedStringArray, t: float, until: float, cause: String = "열차 사고") -> Dictionary:
+	var edges := {}
+	for k in stations.size() - 1:
+		edges[stations[k] + "|" + stations[k + 1]] = true
+		edges[stations[k + 1] + "|" + stations[k]] = true
+	var c := { "stations": stations, "edges": edges, "from": t, "until": until, "cause": cause }
+	closures.append(c)
+	_apply_closure(c, t)
+	simulate()
+	_settle_short_turns(t)
+	return c
+
+
+## 통제 구간을 지나려는 열차 처리
+## - 구간에 들어가기 전: 구간 입구 역에서 운행 종료 (구간 입구에서 출발하는 열차는 운휴)
+## - 이미 구간 안에 있던 열차(사고 열차 포함): 다음 역에서 운행 종료
+## - 어느 경우든 구간 건너편 끝 역부터 남은 구간은 원래 시각대로 따로 운행한다
+func _apply_closure(c: Dictionary, t: float) -> void:
+	var edges: Dictionary = c["edges"]
+	var until: float = c["until"]
+	var stations: PackedStringArray = c["stations"]
+	var ends := { stations[0]: true, stations[stations.size() - 1]: true }
+	for tr: Train in trains.duplicate():
+		if tr.dep(tr.last_index()) <= t:
+			continue
+		var i := -1
+		for k in range(tr.stops.size() - 1):
+			if edges.has(tr.station_at(k) + "|" + tr.station_at(k + 1)) and tr.arr(k + 1) > t:
+				i = k
+				break
+		if i < 0 or tr.dep(i) > until:
+			continue   # 통제 구간을 지나지 않거나, 통제가 풀린 뒤에 지나간다
+		# 건너편 끝 역 (구간을 빠져나오는 역)
+		var e := i
+		while e < tr.last_index() and edges.has(tr.station_at(e) + "|" + tr.station_at(e + 1)):
+			e += 1
+		if e < tr.last_index() and ends.has(tr.station_at(e)):
+			var rest := PackedStringArray()
+			for k in range(e, tr.stops.size()):
+				rest.append(tr.station_at(k))
+			var part := _make_trip(tr.service, tr.direction, rest, maxf(tr.dep(e), t + 120.0), tr.dest_label)
+			part.seq = tr.seq
+			trains.append(part)
+		# 끝낼 역: 아직 구간 입구를 떠나지 않았으면 입구, 이미 구간 안이면 다음 역
+		var stop_at := i
+		if tr.dep(i) < t:
+			stop_at = i + 1
+			while stop_at < tr.last_index() and tr.arr(stop_at) <= t:
+				stop_at += 1
+		if stop_at <= 0:
+			_cancel(tr)
+		elif stop_at < tr.last_index():
+			if tr.turnaround != null:
+				tr.turnaround.linked_from = null
+			tr.truncate_at(stop_at, network.station_name(tr.station_at(stop_at)))
+			train_short_turned.emit(tr, stop_at)
+
+
+func _cancel(tr: Train) -> void:
+	if tr.linked_from != null:
+		tr.linked_from.turnaround = null
+	if tr.turnaround != null:
+		tr.turnaround.linked_from = null
+	tr.cancelled = true
+	trains.erase(tr)
+
+
+## 시각 t에 통제 중인 구간들
+func active_closures(t: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for c in closures:
+		if float(c["from"]) <= t and t < float(c["until"]):
+			out.append(c)
+	return out
+
+
 ## 플레이어 이벤트 등으로 열차를 바로 단축할 때 (다시 시뮬레이션까지)
 func short_turn_now(tr: Train, j: int, t: float) -> void:
 	short_turn(tr, j)
@@ -530,6 +610,7 @@ func cancel_trains(direction: int, t: float, ratio: float) -> int:
 			tr.linked_from.turnaround = null
 		if tr.turnaround != null:
 			tr.turnaround.linked_from = null
+		tr.cancelled = true
 		trains.erase(tr)
 		removed += 1
 	if removed > 0:

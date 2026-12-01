@@ -386,6 +386,12 @@ func _draw_minimap(r: Rect2) -> void:
 		if l != line:
 			c = c.lerp(PANEL, 0.55)
 		draw_line(pa, pb, c, 2.0 if l == line else 1.0)
+	# 통제 구간 (깜빡임)
+	if fmod(_blink, 0.6) < 0.35:
+		for c: Dictionary in session.scheduler.active_closures(session.clock.time_sec):
+			var cs: PackedStringArray = c["stations"]
+			for k in cs.size() - 1:
+				draw_line(P.call(cs[k]), P.call(cs[k + 1]), RED, 3.0)
 	# 환승역 이름
 	for sid: String in net.map_pos:
 		if net.line_of(sid) != line or net.transfer_targets(sid).is_empty():
@@ -498,6 +504,32 @@ func _draw_strip() -> void:
 			draw_line(mid, b, lc, 4.0)
 		else:
 			draw_line(a, b, lc, 4.0)
+	# 열차 사고 통제 구간: 빨간 선으로 깜빡깜빡
+	for c: Dictionary in session.scheduler.active_closures(t):
+		var cs: PackedStringArray = c["stations"]
+		if net.line_of(cs[0]) != line:
+			continue
+		for k in cs.size() - 1:
+			var a := strip_point(cs[k])
+			var b := strip_point(cs[k + 1])
+			if a == Vector2.INF or b == Vector2.INF:
+				continue
+			if on:
+				if a.y != b.y and loop.is_empty():
+					var mid := Vector2(a.x + STEP * 0.5, b.y)
+					draw_line(a, mid, RED, 6.0)
+					draw_line(mid, b, RED, 6.0)
+				else:
+					draw_line(a, b, RED, 6.0)
+			var m := (a + b) * 0.5
+			draw_line(m + Vector2(-3, -3), m + Vector2(3, 3), Color.WHITE if on else RED, 2.0)
+			draw_line(m + Vector2(-3, 3), m + Vector2(3, -3), Color.WHITE if on else RED, 2.0)
+		var mid_sid := cs[cs.size() / 2]
+		var mp := strip_point(mid_sid)
+		if mp != Vector2.INF:
+			var lab := "통제 ~%s" % GameClock.format_hhmm(float(c["until"]))
+			draw_rect(Rect2(mp.x - _tw(lab) * 0.5 - 2, mp.y - 27, _tw(lab) + 4, 11), RED)
+			_text(Vector2(mp.x - _tw(lab) * 0.5, mp.y - 27), lab, Color.WHITE)
 	# 급행 정차역 (이 호선의 급행 계통 중 하나라도 서는 역)
 	var express_stop := {}
 	var has_express := false

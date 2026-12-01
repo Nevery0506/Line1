@@ -187,6 +187,11 @@ func _draw() -> void:
 		for k in range(sp.route.size() - 1):
 			draw_line(point(sp.route[k]), point(sp.route[k + 1]), net.line_color(sp.route[k]), 3.0)
 
+	# 열차 사고 통제 구간 (빨간 선 깜빡임)
+	for c: Dictionary in session.scheduler.active_closures(t):
+		var cs: PackedStringArray = c["stations"]
+		for k in cs.size() - 1:
+			draw_line(point(cs[k]), point(cs[k + 1]), HELD if on else Color("7a0000"), 4.0)
 	# 역
 	for sid: String in net.map_pos:
 		var p := point(sid)

@@ -241,7 +241,8 @@ func direction_label(station_id: String, direction: int) -> String:
 
 
 ## 두 역 사이 경로(양 끝 포함). 방향 무시, 홉 수 기준 최단 경로. 없으면 빈 배열.
-func find_path(from_id: String, to_id: String, with_transfers: bool = false) -> PackedStringArray:
+## blocked: 지나갈 수 없는 구간 { "a|b": true } (통제 구간 우회 확인용)
+func find_path(from_id: String, to_id: String, with_transfers: bool = false, blocked: Dictionary = {}) -> PackedStringArray:
 	if not stations.has(from_id) or not stations.has(to_id):
 		return PackedStringArray()
 	var prev: Dictionary = { from_id: "" }
@@ -254,6 +255,8 @@ func find_path(from_id: String, to_id: String, with_transfers: bool = false) -> 
 		if with_transfers:
 			around += transfer_targets(cur)
 		for n: String in around:
+			if not blocked.is_empty() and blocked.has(cur + "|" + n):
+				continue
 			if not prev.has(n):
 				prev[n] = cur
 				queue.append(n)
@@ -266,6 +269,36 @@ func find_path(from_id: String, to_id: String, with_transfers: bool = false) -> 
 		node = prev[node]
 	path.reverse()
 	return path
+
+
+## 대략적인 이동 시간(초): 역 사이 주행 + 정차 30초, 환승은 환승 소요시간. 길이 없으면 INF.
+## blocked 구간은 지나가지 않는다 (통제 구간 우회 시간 추정용).
+func travel_time(from_id: String, to_id: String, blocked: Dictionary = {}) -> float:
+	var dist: Dictionary = { from_id: 0.0 }
+	var done: Dictionary = {}
+	while true:
+		var u := ""
+		var best := INF
+		for sid: String in dist:
+			if not done.has(sid) and float(dist[sid]) < best:
+				best = dist[sid]
+				u = sid
+		if u.is_empty():
+			return INF
+		if u == to_id:
+			return best
+		done[u] = true
+		for n: String in next_stations(u, Train.Dir.DOWN) + next_stations(u, Train.Dir.UP):
+			if blocked.has(u + "|" + n):
+				continue
+			var d := best + run_time(u, n) + 30.0
+			if d < float(dist.get(n, INF)):
+				dist[n] = d
+		for n: String in transfer_targets(u):
+			var d := best + maxf(60.0, transfer_time(u, n))
+			if d < float(dist.get(n, INF)):
+				dist[n] = d
+	return INF
 
 
 # ── 운행계통 ───────────────────────────────────────────────

@@ -38,16 +38,23 @@ static func _first_after(list: Array, earliest: float) -> Array:
 	while lo < hi:
 		var mid := (lo + hi) >> 1
 		var e: Array = list[mid]
-		if (e[0] as Train).dep(e[1]) < earliest:
+		if not _valid(e) or (e[0] as Train).dep(e[1]) < earliest:
 			lo = mid + 1
 		else:
 			hi = mid
 	# 지연으로 순서가 조금 바뀌었을 수 있어 몇 개 더 살펴본다
-	for k in range(maxi(0, lo - 2), mini(list.size(), lo + 3)):
+	# 지연으로 순서가 조금 바뀌었을 수 있고, 짧아진·운휴된 열차는 건너뛰며 끝까지 찾는다
+	for k in range(maxi(0, lo - 2), list.size()):
 		var e: Array = list[k]
-		if (e[0] as Train).dep(e[1]) >= earliest:
+		if _valid(e) and (e[0] as Train).dep(e[1]) >= earliest:
 			return e
 	return []
+
+
+## 행선지 변경으로 짧아졌거나 운휴된 열차의 항목은 건너뛴다
+static func _valid(e: Array) -> bool:
+	var tr: Train = e[0]
+	return not tr.cancelled and int(e[1]) < tr.last_index()
 
 
 ## from_id 승강장(direction 방향)에 시각 t에 있을 때 to_id까지 가장 빨리 도착하는 방법.

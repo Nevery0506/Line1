@@ -65,6 +65,9 @@ func arr0(i: int) -> float:
 	return stops[i]["arr0"]
 
 
+var cancelled: bool = false   ## 운휴(운행 취소)된 열차
+
+
 func dep0(i: int) -> float:
 	return stops[i].get("dep0", stops[i]["dep"])
 

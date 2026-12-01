@@ -48,7 +48,12 @@ const SEAT_ANNOYANCES := [
 	{ "id": "spreader", "name": "쩍벌 옆자리", "text": "옆 사람이 다리를 쩍 벌려 내 자리를 파고든다", "drain": 0.05, "actor": "side", "act": "spread", "weight": 2 },
 	{ "id": "loud", "name": "소리 켠 영상", "text": "옆 사람이 이어폰 없이 영상을 크게 틀었다", "drain": 0.05, "actor": "side", "act": "game", "weight": 2 },
 ]
-const EVENT_COOLDOWN := 75.0         ## 진상 이벤트 사이 최소 간격(게임 초)
+const EVENT_COOLDOWN := 75.0
+## 열차 사고 구간 통제 (어려움 모드에서만)
+const CLOSURE_CHANCE := 0.8          ## 한 판에 일어날 확률
+const CLOSURE_MIN_SEC := 45.0 * 60.0
+const CLOSURE_MAX_SEC := 120.0 * 60.0
+const CLOSURE_MAX_DETOUR_SEC := 25.0 * 60.0   ## 갈 길 위에서 막을 때 우회가 이보다 오래 걸리면 고르지 않는다         ## 진상 이벤트 사이 최소 간격(게임 초)
 
 var network: RailNetwork
 var scheduler: TrainScheduler
@@ -110,7 +115,8 @@ var transfer_to: String = ""
 var transfer_dir: int = Train.Dir.DOWN
 var transfer_from_t: float = 0.0
 var transfer_until: float = 0.0
-var _boarded_at: String = ""          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
+var _boarded_at: String = ""
+var _closure_at: float = -1.0           ## 구간 통제가 일어날 시각 (-1이면 없음)          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
 
 
 func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Dictionary, seed_value: int = -1,
@@ -146,6 +152,8 @@ func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Di
 		limit_sec = float(best_plan["arrival"]) - start_sec + float(SLACK_SEC[difficulty])
 	time_limit_min = int(ceil(limit_sec / 60.0))
 	deadline_sec = start_sec + time_limit_min * 60.0
+	if difficulty == "hard" and rng.randf() < CLOSURE_CHANCE:
+		_closure_at = start_sec + rng.randf_range(6.0 * 60.0, maxf(8.0 * 60.0, limit_sec * 0.45))
 
 
 ## 세션이 끝날 때 메모리 정리
@@ -188,6 +196,11 @@ func advance_game_time(game_sec: float) -> void:
 	if is_finished():
 		return
 	_tick_transfer(game_sec)
+	if _closure_at > 0.0 and clock.time_sec >= _closure_at:
+		_closure_at = -1.0
+		trigger_section_closure()
+		if is_finished():
+			return
 	_check_approach()
 	_check_door_close()
 	_tick_platform_events(game_sec)
@@ -948,6 +961,119 @@ func trigger_incident(cause: Dictionary, delay_sec: float, at_station: String = 
 	incident_started.emit(info)
 	state_changed.emit()
 	return info
+
+
+## 열차 사고로 노선 일부 구간을 통제한다 (그 사이로는 열차가 다니지 않는다).
+## 될 수 있으면 플레이어가 갈 길 위에서 고르되, 목적지까지 갈 수 있는 길은 반드시 하나 이상 남긴다.
+## 그런 구간이 없으면 갈 길 밖에서 고른다. stations를 주면 그 구간을 통제한다 (테스트용).
+func trigger_section_closure(stations: PackedStringArray = PackedStringArray()) -> Dictionary:
+	var t := clock.time_sec
+	_closure_at = -1.0   # 한 판에 한 번만
+	if stations.is_empty():
+		stations = _pick_closure()
+	if stations.size() < 2:
+		return {}
+	var dur := roundf(rng.randf_range(CLOSURE_MIN_SEC, CLOSURE_MAX_SEC) / 300.0) * 300.0
+	scheduler.close_section(stations, t, t + dur, "열차 사고")
+	var a := network.station_name(stations[0])
+	var b := network.station_name(stations[stations.size() - 1])
+	var line := network.line_of(stations[0])
+	var info := {
+		"time": t, "until": t + dur, "cause_id": "closure", "name": "열차 사고 · 구간 통제", "closure": true,
+		"stations": stations, "station": stations[0], "station_name": "%s~%s" % [a, b], "dir_text": "상·하행 운행 중단",
+		"delay_min": int(round(dur / 60.0)), "cancelled": 0,
+		"text": "%s호선 %s~%s 구간에서 열차 사고가 발생하여 이 구간의 열차 운행을 중단합니다. 다른 노선을 이용해 주시기 바랍니다." % [line, a, b],
+	}
+	incident_log.append(info)
+	announcement.emit(info["text"])
+	phone_alert.emit("[열차 사고] %s호선 %s~%s 구간 운행 통제 (약 %d분). 노선도에서 빨간 구간을 확인하세요" % [line, a, b, info["delay_min"]])
+	clock.fast = false
+	incident_started.emit(info)
+	_extend_deadline_for_closure()
+	state_changed.emit()
+	return info
+
+
+## 통제 구간 고르기: 지금 위치 → 목적지 길 위의 같은 노선 연속 2~3구간 중, 막아도 목적지까지 다른 길이 있는 곳
+func _pick_closure() -> PackedStringArray:
+	var here := station_id
+	if train != null:
+		var st := train.status_at(clock.time_sec)
+		var j := train.next_stop_index(st["index"])
+		here = train.station_at(j if j >= 0 else st["index"])
+	var path := network.find_path(here, destination_id, true)
+	var base_time := network.travel_time(here, destination_id, _closed_edges())
+	var candidates: Array[PackedStringArray] = []
+	for s in range(1, path.size() - 2):
+		for k: int in [3, 2]:
+			if s + k >= path.size():
+				continue
+			var seg := path.slice(s, s + k + 1)
+			if _valid_closure(seg, here) and network.travel_time(here, destination_id, _closed_edges(seg)) <= base_time + CLOSURE_MAX_DETOUR_SEC:
+				candidates.append(seg)
+	if not candidates.is_empty():
+		return candidates[rng.randi_range(0, candidates.size() - 1)]   # 판의 시드로 고른다 (같은 판이면 같은 결과)
+	# 갈 길 위에서는 막을 수 없다 (우회로가 없음): 갈 길과 겹치지 않는 다른 곳에서
+	var tries := 0
+	while tries < 60:
+		tries += 1
+		var c: Dictionary = network.chains[rng.randi_range(0, network.chains.size() - 1)]
+		var ids: Array = c["stations"]
+		if ids.size() < 4:
+			continue
+		var s0 := rng.randi_range(0, ids.size() - 4)
+		var seg := PackedStringArray(ids.slice(s0, s0 + 4))
+		var touches := false
+		for sid in seg:
+			if path.has(sid) or sid == here:
+				touches = true
+		if not touches and _valid_closure(seg, here):
+			return seg
+	return PackedStringArray()
+
+
+func _valid_closure(seg: PackedStringArray, here: String) -> bool:
+	var line := network.line_of(seg[0])
+	for k in seg.size():
+		if network.line_of(seg[k]) != line:
+			return false   # 환승 통로는 막지 않는다
+		if k > 0 and network.run_time(seg[k - 1], seg[k]) < 0.0:
+			return false
+		if k > 0 and k < seg.size() - 1 and (seg[k] == destination_id or seg[k] == here):
+			return false   # 목적지·현재 위치가 통제 구간 안쪽이면 안 된다
+	return not network.find_path(here, destination_id, true, _closed_edges(seg)).is_empty()
+
+
+## 지금 통제 중인 구간 + seg 구간을 막은 것으로 친 { "a|b": true }
+func _closed_edges(seg: PackedStringArray = PackedStringArray()) -> Dictionary:
+	var blocked := {}
+	for c: Dictionary in scheduler.active_closures(clock.time_sec):
+		blocked.merge(c["edges"])
+	for k in seg.size() - 1:
+		blocked[seg[k] + "|" + seg[k + 1]] = true
+		blocked[seg[k + 1] + "|" + seg[k]] = true
+	return blocked
+
+
+## 통제 때문에 시간 안에 갈 길이 없어지면 그만큼 제한시간을 늘려 준다 (지연 증명서)
+func _extend_deadline_for_closure() -> void:
+	var here := station_id
+	var dir := direction
+	if train != null:
+		var st := train.status_at(clock.time_sec)
+		var j := train.next_stop_index(st["index"])
+		here = train.station_at(j if j >= 0 else st["index"])
+		dir = train.direction
+	var plan := RoutePlanner.new(scheduler).plan(here, dir, clock.time_sec, destination_id)
+	var arrival: float = plan["arrival"]
+	if arrival == INF:
+		return
+	var need := arrival + float(SLACK_SEC[difficulty]) + 300.0   # 갑자기 우회해야 하니 5분 더
+	if need > deadline_sec:
+		var add := int(ceil((need - deadline_sec) / 60.0))
+		deadline_sec += add * 60.0
+		time_limit_min += add
+		notice.emit("열차 사고 지연 증명서가 나왔다! 제한시간 +%d분" % add)
 
 
 ## 내가 탄 열차, 또는 내 역으로 오는 같은 방향 열차가 장애·간격 조정으로 역에 묶이면 휴대전화로 알린다.
