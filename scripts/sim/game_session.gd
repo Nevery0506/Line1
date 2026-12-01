@@ -13,11 +13,14 @@ signal incident_started(info: Dictionary)       ## 운행 장애 발생 (휴대�
 signal phone_alert(text: String)                ## 휴대전화 푸시 알림 (묶인 열차 등)
 signal fell_asleep                              ## 잠들었다 (화면을 검게 가린 뒤 깰 때로 건너뛴다)
 signal item_used(id: String)                    ## 아이템 사용 (화면 연출용)
+signal boss_started(battle: BossBattle)         ## 진상 대전 시작
+signal boss_finished(result: Dictionary)        ## 진상 대전 끝
 signal minigame_changed                         ## 낑겨타기·자리 차지하기·졸음 미니게임 시작/끝
 
 enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED, TRANSFER }
 
 const PLATFORM_SWITCH_SEC := 60.0   ## 반대편 승강장으로 건너가는 시간
+const PLATFORM_SAME_DIR_SEC := 30.0 ## 같은 방향의 다른 승강장으로 옮기는 시간
 const APPROACH_NOTICE_SEC := 60.0   ## 열차 접근 안내 시점
 const PLATFORM_EVENT_INTERVAL := 60.0  ## 승강장 이벤트를 굴리는 간격(게임 초)
 const DEPOT_PENALTY_SEC := 1500.0      ## 종착역에서 못 내리고 차고지로 끌려갔을 때 잃는 시간
@@ -74,6 +77,7 @@ var incident_log: Array[Dictionary] = []  ## 휴대전화 지연 안내용
 var player_state: int = PlayerState.ON_PLATFORM
 var station_id: String = ""            ## 승강장에 있으면 현재 역, 열차 안이면 마지막 정차역
 var direction: int = Train.Dir.DOWN    ## 승강장 방향(하행/상행)
+var platform: int = 1                  ## 승강장 번호 (승강장이 나뉜 역에서만 의미가 있다)
 var train: Train = null
 var mental: float = 100.0
 var block_next_alight: bool = false
@@ -116,7 +120,15 @@ var transfer_dir: int = Train.Dir.DOWN
 var transfer_from_t: float = 0.0
 var transfer_until: float = 0.0
 var _boarded_at: String = ""
-var _closure_at: float = -1.0           ## 구간 통제가 일어날 시각 (-1이면 없음)          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
+var _closure_at: float = -1.0           ## 구간 통제가 일어날 시각 (-1이면 없음)
+## 진상 대전
+var boss_battle: BossBattle = null
+var boss_data: Dictionary = {}          ## bosses.json (없으면 진상 대전 없음)
+var boss_chance: float = 0.0            ## 이번 출근에 진상 대전이 일어날 확률 (출근 모드에서 직급에 따라)
+var boss_rank: int = 0                  ## 기술 해금 직급
+var boss_allies: Array = []
+var _boss_done: bool = false            ## 한 판에 한 번
+var last_boss_result: Dictionary = {}          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
 
 
 func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Dictionary, seed_value: int = -1,
@@ -136,6 +148,7 @@ func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Di
 	station_id = mission.get("start", "")
 	destination_id = mission.get("destination", "")
 	direction = Train.Dir.UP if mission.get("start_direction", "down") == "up" else Train.Dir.DOWN
+	platform = int(mission.get("start_platform", 1))
 
 	network.randomize_transfers(rng)   # 환승 소요시간: 판마다 2~5분
 	scheduler = TrainScheduler.new(network)
@@ -146,7 +159,7 @@ func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Di
 	scheduler.train_short_turned.connect(_on_train_short_turned)
 
 	# 제한시간: 그날 시간표로 가장 빨리 가는 방법 + 난이도별 여유 → 난이도마다 반드시 갈 수 있는 길이 있다
-	best_plan = RoutePlanner.new(scheduler).plan(station_id, direction, start_sec, destination_id)
+	best_plan = RoutePlanner.new(scheduler).plan(station_id, direction, start_sec, destination_id, platform)
 	var limit_sec := float(mission.get("time_limit_min", 40)) * 60.0
 	if float(best_plan["arrival"]) < INF:
 		limit_sec = float(best_plan["arrival"]) - start_sec + float(SLACK_SEC[difficulty])
@@ -167,8 +180,8 @@ func dispose() -> void:
 
 ## 매 프레임 호출. 이벤트 선택 중이거나 끝났으면 시간이 멈춘다.
 func tick(real_delta: float) -> void:
-	if is_finished() or has_active_event():
-		return
+	if is_finished() or has_active_event() or boss_battle != null:
+		return   # 진상 대전은 턴마다만 시간이 흐른다
 	advance_game_time(clock.step(real_delta))
 	skip_sleep()
 
@@ -236,7 +249,7 @@ func boardable_trains() -> Array[Train]:
 	if player_state != PlayerState.ON_PLATFORM:
 		return []
 	var out: Array[Train] = []
-	for tr in scheduler.trains_dwelling_at(station_id, direction, clock.time_sec):
+	for tr in scheduler.trains_dwelling_at(station_id, direction, clock.time_sec, platform_filter()):
 		if not _blocked_trains.has(tr.id):
 			out.append(tr)
 	return out
@@ -300,13 +313,55 @@ func alight() -> void:
 		_alight()
 
 
-func switch_platform() -> void:
-	if player_state != PlayerState.ON_PLATFORM or has_active_event():
+## 승강장이 나뉜 역이면 지금 승강장 번호, 아니면 -1 (전부)
+func platform_filter() -> int:
+	return platform if network.platform_count(station_id) > 1 else -1
+
+
+## 이 역에서 옮겨 갈 수 있는 승강장들 (지금 승강장 제외): [{ dir, plat, sec, label, summary }]
+func platform_options() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var n := network.platform_count(station_id)
+	for dir: int in [Train.Dir.DOWN, Train.Dir.UP]:
+		if network.next_stations(station_id, dir).is_empty():
+			continue
+		for p in range(1, n + 1):
+			if dir == direction and (p == platform or n == 1):
+				continue
+			var label := network.direction_label(station_id, dir)
+			var summary := ""
+			if n > 1:
+				summary = network.platform_summary(station_id, dir, p)
+				if summary == "서는 열차 없음":
+					continue   # 이 방향으로는 쓰지 않는 승강장
+				label = "%s %d번" % ["하행" if dir == Train.Dir.DOWN else "상행", p]
+			out.append({ "dir": dir, "plat": p, "sec": PLATFORM_SAME_DIR_SEC if dir == direction else PLATFORM_SWITCH_SEC,
+				"label": label, "summary": summary })
+	return out
+
+
+## 다른 승강장으로 (같은 방향 30초, 반대 방향 60초)
+func move_platform(dir: int, plat: int) -> void:
+	if player_state != PlayerState.ON_PLATFORM or has_active_event() or not squeeze.is_empty():
 		return
-	direction = Train.Dir.UP if direction == Train.Dir.DOWN else Train.Dir.DOWN
-	notice.emit("반대편 승강장(%s)으로 건너갔다." % network.direction_label(station_id, direction))
-	advance_game_time(PLATFORM_SWITCH_SEC)
+	var n := network.platform_count(station_id)
+	plat = clampi(plat, 1, n)
+	if dir == direction and (plat == platform or n == 1):
+		return
+	var sec := PLATFORM_SAME_DIR_SEC if dir == direction else PLATFORM_SWITCH_SEC
+	direction = dir
+	platform = plat
+	if n > 1:
+		notice.emit("%d번 승강장(%s)으로 옮겼다." % [platform, network.direction_label(station_id, direction)])
+	else:
+		notice.emit("반대편 승강장(%s)으로 건너갔다." % network.direction_label(station_id, direction))
+	advance_game_time(sec)
 	state_changed.emit()
+
+
+## 예전 방식: 반대 방향 승강장으로 (승강장 번호는 1번)
+func switch_platform() -> void:
+	move_platform(Train.Dir.UP if direction == Train.Dir.DOWN else Train.Dir.DOWN, 1)
 
 
 func choose_option(index: int) -> void:
@@ -341,8 +396,10 @@ func choose_option(index: int) -> void:
 
 func _alight() -> void:
 	var tr := train
-	station_id = tr.station_at(tr.status_at(clock.time_sec)["index"])
+	var ai: int = tr.status_at(clock.time_sec)["index"]
+	station_id = tr.station_at(ai)
 	direction = tr.direction
+	platform = tr.platform_at(ai)
 	train = null
 	block_next_alight = false
 	_stand_up(false)
@@ -395,7 +452,8 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 		if block_next_alight:
 			notice.emit("문 앞이 꽉 막혀 내릴 수가 없다!")
 		state_changed.emit()
-	elif player_state == PlayerState.ON_PLATFORM and sid == station_id and tr.direction == direction:
+	elif player_state == PlayerState.ON_PLATFORM and sid == station_id and tr.direction == direction \
+			and (platform_filter() < 1 or tr.platform_at(i) == platform):
 		if i < tr.last_index():
 			clock.fast = false
 			if block_next_board:
@@ -419,6 +477,7 @@ func _on_train_departed(tr: Train, i: int) -> void:
 		if j >= 0:
 			announcement.emit(_next_stop_announcement(tr, j))
 		state_changed.emit()
+		_maybe_start_boss("train")
 		_maybe_start_event()
 	elif player_state == PlayerState.ON_PLATFORM and tr.station_at(i) == station_id and tr.direction == direction:
 		state_changed.emit()
@@ -436,6 +495,7 @@ func _left_on_terminus(tr: Train, i: int) -> void:
 		player_state = PlayerState.ON_PLATFORM
 		station_id = end_station
 		direction = tr.direction
+		platform = tr.platform_at(i)
 		notice.emit("열차가 %s에서 운행을 마쳤다. 다음 %s 열차를 기다리자." % [network.station_call(end_station), tr.dest_label])
 		if station_id == destination_id:
 			_finish(true, "%s 도착! 남은 시간 %s" % [network.station_call(station_id), GameClock.format_duration(time_left())])
@@ -459,6 +519,7 @@ func _left_on_terminus(tr: Train, i: int) -> void:
 	player_state = PlayerState.ON_PLATFORM
 	station_id = end_station
 	direction = Train.Dir.UP if tr.direction == Train.Dir.DOWN else Train.Dir.DOWN
+	platform = 1
 	mental = clampf(mental - 15.0, 0.0, 100.0)
 	notice.emit("차고지로 끌려갔다! 직원에게 발견되어 %s로 돌아오기까지 %d분이 걸렸다." % [network.station_call(end_station), int(DEPOT_PENALTY_SEC / 60.0)])
 	_pending_depot = true
@@ -485,7 +546,7 @@ func _next_stop_announcement(tr: Train, j: int) -> String:
 
 
 func _maybe_start_event(where: String = "train") -> void:
-	if villains == null or asleep or has_active_event() or is_minigame_active():
+	if villains == null or asleep or has_active_event() or is_minigame_active() or boss_battle != null:
 		return
 	if clock.time_sec - _last_event_t < EVENT_COOLDOWN:
 		return
@@ -505,6 +566,7 @@ func _tick_platform_events(game_sec: float) -> void:
 	_platform_wait += game_sec
 	while _platform_wait >= PLATFORM_EVENT_INTERVAL:
 		_platform_wait -= PLATFORM_EVENT_INTERVAL
+		_maybe_start_boss("platform")
 		_maybe_start_event("platform")
 
 
@@ -523,6 +585,8 @@ func _short_turn_train() -> void:
 
 func _tick_comfort(dt: float) -> void:
 	var t := clock.time_sec
+	if boss_battle != null:
+		return   # 진상 대전 중에는 멘탈·졸음을 대전이 다룬다
 	_tick_squeeze(dt)
 	if player_state != PlayerState.ON_TRAIN:
 		drowsiness = maxf(0.0, drowsiness - DROWSY_FADE * dt)
@@ -767,6 +831,70 @@ func _fall_asleep(t: float) -> void:
 	state_changed.emit()
 
 
+# ── 진상 대전 ──────────────────────────────────────────────
+
+## 보스를 골라 진상 대전을 시작한다 (실험 모드·출근 모드). boss_id가 비면 직급에 맞게 무작위.
+func start_boss(boss_id: String = "") -> BossBattle:
+	if boss_data.is_empty() or boss_battle != null or is_finished():
+		return null
+	if boss_id.is_empty():
+		boss_id = pick_boss()
+	if boss_id.is_empty():
+		return null
+	_boss_done = true
+	_end_minigames()
+	active_event = {}
+	clock.fast = false
+	boss_battle = BossBattle.new(boss_data, boss_id, self, rng.randi(), boss_rank, boss_allies)
+	boss_started.emit(boss_battle)
+	return boss_battle
+
+
+## 직급에 맞는 보스: 최종 보스는 차장(5) 이상, 줄 서기 무법자는 승강장에서
+func pick_boss() -> String:
+	var pool: Array[String] = []
+	for b: Dictionary in boss_data.get("bosses", []):
+		if b.get("final", false) and boss_rank < 5:
+			continue
+		if b["id"] == "line_cutter" and player_state != PlayerState.ON_PLATFORM:
+			continue
+		if b["id"] != "line_cutter" and player_state == PlayerState.ON_PLATFORM:
+			continue
+		if b["id"] == "door_totem" and train == null:
+			continue
+		pool.append(b["id"])
+	if pool.is_empty():
+		return ""
+	return pool[rng.randi_range(0, pool.size() - 1)]
+
+
+## 대전이 끝나면 화면이 부른다 (결과 반영)
+func end_boss() -> Dictionary:
+	if boss_battle == null:
+		return {}
+	var r := boss_battle.result
+	boss_battle = null
+	last_boss_result = r
+	if r.get("lost", "") == "door":
+		block_next_alight = true
+		mental = maxf(0.0, mental - 10.0)
+		notice.emit("문 앞 장승 때문에 내릴 역을 지나쳤다… (멘탈 -10)")
+	elif r.get("lost", "") == "mental":
+		_finish(false, "진상 대전에서 멘탈이 바닥났다. 오늘은 그냥 집에 가겠습니다…")
+	elif r.get("won", false):
+		notice.emit("진상 대전 승리! 등급 %s" % r.get("grade", "C"))
+	boss_finished.emit(r)
+	state_changed.emit()
+	return r
+
+
+func _maybe_start_boss(where: String) -> void:
+	if _boss_done or boss_chance <= 0.0 or boss_data.is_empty() or has_active_event() or is_minigame_active():
+		return
+	if rng.randf() < boss_chance * (0.35 if where == "train" else 0.12):
+		start_boss()
+
+
 # ── 다른 호선 환승 ───────────────────────────────────────
 
 ## 이 승강장에서 걸어서 갈아탈 수 있는 곳들: [{ to, dir, label, sec }]
@@ -815,6 +943,7 @@ func _tick_transfer(dt: float) -> void:
 	player_state = PlayerState.ON_PLATFORM
 	station_id = transfer_to
 	direction = transfer_dir
+	platform = 1
 	clock.fast = false
 	notice.emit("%s %s 승강장에 도착했다. (%s)" % [network.line_badge(station_id), network.station_name(station_id), network.direction_label(station_id, direction)])
 	state_changed.emit()
@@ -1064,7 +1193,11 @@ func _extend_deadline_for_closure() -> void:
 		var j := train.next_stop_index(st["index"])
 		here = train.station_at(j if j >= 0 else st["index"])
 		dir = train.direction
-	var plan := RoutePlanner.new(scheduler).plan(here, dir, clock.time_sec, destination_id)
+	var plat := platform
+	if train != null:
+		var tj := train.index_of(here)
+		plat = train.platform_at(tj) if tj >= 0 else 1
+	var plan := RoutePlanner.new(scheduler).plan(here, dir, clock.time_sec, destination_id, plat)
 	var arrival: float = plan["arrival"]
 	if arrival == INF:
 		return
@@ -1133,7 +1266,7 @@ func _check_door_close() -> void:
 func _check_approach() -> void:
 	if player_state != PlayerState.ON_PLATFORM:
 		return
-	for info in scheduler.upcoming(station_id, direction, clock.time_sec, 2):
+	for info in scheduler.upcoming(station_id, direction, clock.time_sec, 2, platform_filter()):
 		var tr: Train = info["train"]
 		if info["dwelling"] or info["eta"] > APPROACH_NOTICE_SEC or _announced_approach.has(tr.id):
 			continue

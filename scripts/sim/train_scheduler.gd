@@ -319,16 +319,18 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 func _express_right_behind(tr: Train, i: int) -> Train:
 	var sid := tr.station_at(i)
 	var prev := tr.station_at(i - 1)
-	var seg_key := "%s|%s|%d" % [prev, sid, tr.direction]
+	var seg_key := _seg_key(prev, sid, tr.direction, tr.service.track)
 	var e: Train = null
 	if _segments.has(seg_key) and not (_segments[seg_key]["queue"] as Array).is_empty():
 		e = _segments[seg_key]["queue"][0]          # 앞 구간을 달려오는 첫 열차
 	else:
-		var st_key := "%s|%d|%s" % [prev, tr.direction, tr.station_at(i - 2) if i > 1 else "-"]
-		if _stations.has(st_key):
-			var present: Array = _stations[st_key]["present"]
-			if present.size() == 1:
-				e = present[0]                          # 앞 역에 서 있는 열차 (하나뿐일 때)
+		var prefix := "%s|%d|%s|" % [prev, tr.direction, tr.station_at(i - 2) if i > 1 else "-"]
+		for plat in ["1", "2", "3", "TL", "TE"]:
+			var k: String = prefix + plat
+			if _stations.has(k):
+				var present: Array = _stations[k]["present"]
+				if present.size() == 1 and e == null:
+					e = present[0]                      # 앞 역에 서 있는 열차 (하나뿐일 때)
 	if e == null or not e.is_express():
 		return null
 	var k := e.index_of(sid)
@@ -387,9 +389,21 @@ func _mark_hold(tr: Train, i: int, reason: String) -> void:
 		tr.stops[i]["hold"] = reason
 
 
+## 역 점유 키: 역·방향·들어온 쪽·승강장. 복복선에서 서지 않고 지나가는 열차는 통과선(급행선)을 쓴다.
 func _station_key(tr: Train, i: int) -> String:
 	var from := tr.station_at(i - 1) if i > 0 else "-"
-	return "%s|%d|%s" % [tr.station_at(i), tr.direction, from]
+	var plat := str(tr.platform_at(i))
+	if i > 0 and not tr.stops_at_index(i) and network.is_quad(from, tr.station_at(i)):
+		plat = "T" + tr.service.track
+	return "%s|%d|%s|%s" % [tr.station_at(i), tr.direction, from, plat]
+
+
+## 구간 키: 복복선이면 급행선·완행선이 따로
+func _seg_key(a: String, b: String, dir: int, track: String) -> String:
+	var key := "%s|%s|%d" % [a, b, dir]
+	if network.is_quad(a, b):
+		key += "|" + track
+	return key
 
 
 func _station(key: String) -> Dictionary:
@@ -399,7 +413,7 @@ func _station(key: String) -> Dictionary:
 
 
 func _segment(tr: Train, i: int) -> Dictionary:
-	var key := "%s|%s|%d" % [tr.station_at(i), tr.station_at(i + 1), tr.direction]
+	var key := _seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track)
 	if not _segments.has(key):
 		_segments[key] = { "queue": [], "last_entry": -INF }
 	return _segments[key]
@@ -690,12 +704,15 @@ func _advance(tr: Train, now: float, emit_signals: bool) -> void:
 # ── 조회 ───────────────────────────────────────────────────
 
 ## 시각 t에 station_id 승강장(direction 방향)에 서 있어 탈 수 있는 열차들 (종착 열차 제외).
-func trains_dwelling_at(station_id: String, direction: int, t: float) -> Array[Train]:
+## platform >= 1 이면 그 승강장에 서는 열차만
+func trains_dwelling_at(station_id: String, direction: int, t: float, platform: int = -1) -> Array[Train]:
 	var out: Array[Train] = []
 	for tr in trains:
 		if tr.direction != direction:
 			continue
 		var i := tr.index_of(station_id)
+		if platform >= 1 and i >= 0 and tr.platform_at(i) != platform:
+			continue
 		if i < 0 or i == tr.last_index() or not tr.stops_at_index(i):
 			continue
 		if tr.arr(i) <= t and t <= tr.dep(i):
@@ -705,12 +722,14 @@ func trains_dwelling_at(station_id: String, direction: int, t: float) -> Array[T
 
 ## 전광판용: station_id 승강장(direction 방향)에 정차할 다음 열차들.
 ## 반환: [{ "train": Train, "eta": 도착까지 남은 초(음수면 이미 도착), "dwelling": bool }]
-func upcoming(station_id: String, direction: int, t: float, limit: int = 3) -> Array[Dictionary]:
+func upcoming(station_id: String, direction: int, t: float, limit: int = 3, platform: int = -1) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for tr in trains:
 		if tr.direction != direction:
 			continue
 		var i := tr.index_of(station_id)
+		if platform >= 1 and i >= 0 and tr.platform_at(i) != platform:
+			continue
 		if i < 0 or i == tr.last_index() or not tr.stops_at_index(i):
 			continue
 		if tr.dep(i) < t:
@@ -722,13 +741,15 @@ func upcoming(station_id: String, direction: int, t: float, limit: int = 3) -> A
 
 ## 승강장 화면용: station_id(direction 방향)에 접근 중·정차 중·막 출발한 열차.
 ## 반환: { "train": Train, "index": int } 또는 빈 Dictionary
-func train_near_platform(station_id: String, direction: int, t: float, approach_sec: float, depart_sec: float) -> Dictionary:
+func train_near_platform(station_id: String, direction: int, t: float, approach_sec: float, depart_sec: float, platform: int = -1) -> Dictionary:
 	var best: Dictionary = {}
 	var best_score := INF
 	for tr in trains:
 		if tr.direction != direction:
 			continue
 		var i := tr.index_of(station_id)
+		if platform >= 1 and i >= 0 and tr.platform_at(i) != platform:
+			continue
 		if i < 0 or not tr.stops_at_index(i):
 			continue
 		var leave := tr.dep(i)

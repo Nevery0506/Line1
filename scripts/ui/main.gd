@@ -55,6 +55,7 @@ var _alight_button: Button
 var _phone_button: Button
 var _fast_button: Button
 var _career_result := false
+var boss_view: BossBattleView
 var transfer_view: TransferView
 var _prev_state := -1
 var _board_hold := 0.0          ## 탑승 직후 승강장 화면에서 문으로 들어가는 모습을 보여 주는 시간(실제 초)
@@ -100,6 +101,16 @@ func _ready() -> void:
 	platform_view.get_parent().move_child(transfer_view, platform_view.get_index() + 1)
 	_build_comfort_ui()
 	_build_item_bar()
+	boss_view = BossBattleView.new()
+	boss_view.visible = false
+	boss_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(boss_view)
+	move_child(boss_view, result_panel.get_index())
+	boss_view.closed.connect(_on_boss_closed)
+	session.boss_started.connect(_on_boss_started)
+	if not Game.pending_boss.is_empty():
+		session.start_boss.call_deferred(Game.pending_boss)
+		Game.pending_boss = ""
 	session.item_used.connect(func(_id: String) -> void: _refresh_item_bar())
 	session.announcement.connect(_on_announcement)
 	session.notice.connect(_add_log)
@@ -178,6 +189,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key := (event as InputEventKey).keycode
+	if boss_view != null and boss_view.visible:
+		boss_view.handle_key(key)   # 진상 대전 중에는 대전 화면이 키를 받는다
+		get_viewport().set_input_as_handled()
+		return
 	if key == KEY_TAB:
 		_toggle_phone()
 	elif session.has_active_event():
@@ -186,7 +201,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif not _transfer_choices.is_empty():
 		if key >= KEY_1 and key < KEY_1 + _transfer_choices.size():
 			_do_transfer(_transfer_choices[key - KEY_1])
-		elif key == KEY_T or key == KEY_ESCAPE:
+		elif key == KEY_T or key == KEY_Q or key == KEY_ESCAPE:
 			_close_transfer_choices()
 	elif not session.squeeze.is_empty() and key == KEY_E:
 		session.squeeze_press()
@@ -229,8 +244,13 @@ func _rebuild_actions() -> void:
 				_add_action(board_keys[k], "탑승 " + tr.display_name(), session.board.bind(tr))
 			if trains.is_empty():
 				_add_action(KEY_E, "탑승", Callable()).disabled = true
-			var other := Train.Dir.UP if session.direction == Train.Dir.DOWN else Train.Dir.DOWN
-			_add_action(KEY_Q, "건너편: " + net.direction_label(session.station_id, other).trim_suffix(" 방면"), session.switch_platform)
+			var popts := session.platform_options()
+			if popts.size() == 1:
+				var o: Dictionary = popts[0]
+				_add_action(KEY_Q, "건너편: " + net.direction_label(session.station_id, o["dir"]).trim_suffix(" 방면"),
+						session.move_platform.bind(o["dir"], o["plat"]))
+			elif popts.size() > 1:
+				_add_action(KEY_Q, "다른 승강장 (%d번에 있음)" % session.platform, _open_platform_choices)
 			var opts := session.transfer_options()
 			if not opts.is_empty():
 				var lines := PackedStringArray()
@@ -419,6 +439,27 @@ func _place_item_bar() -> void:
 	_item_bar.offset_top = -16.0 - ms.y
 
 
+func _on_boss_started(b: BossBattle) -> void:
+	phone.visible = false
+	event_panel.hide()
+	_transfer_choices = []
+	boss_view.start(session, b)
+
+
+func _on_boss_closed(r: Dictionary) -> void:
+	session.end_boss()
+	if Game.career:
+		Game.profile.record_battle(r)
+		Game.profile.save()
+	elif Game.from_lab:
+		var rec := r.duplicate()
+		rec["coins"] = 0
+		rec["spent"] = 0
+		Game.profile.record_battle(rec)   # 실험 모드: 도감·아군·일기만 (코인 없음)
+		Game.profile.save()
+	_rebuild_actions()
+
+
 func _on_fell_asleep() -> void:
 	_sleep_left = SLEEP_HOLD_SEC + SLEEP_FADE_SEC
 	_sleep_cover.modulate.a = 1.0
@@ -539,6 +580,33 @@ func _open_transfer_choices() -> void:
 	event_panel.show()
 
 
+## 승강장이 나뉜 역: 어느 승강장으로 옮길지 (이벤트 창을 빌려 쓴다, 환승 고르기와 같은 키)
+func _open_platform_choices() -> void:
+	if session.has_active_event() or not session.squeeze.is_empty():
+		return
+	var opts := session.platform_options()
+	_transfer_choices = []
+	for o in opts:
+		var c := o.duplicate()
+		c["platform_move"] = true
+		_transfer_choices.append(c)
+	event_title.text = "승강장 옮기기 — %s (지금 %d번)" % [session.network.station_name(session.station_id), session.platform]
+	event_body.text = "승강장마다 서는 열차가 다르다. 같은 방향 30초, 반대 방향 1분. (T: 취소)"
+	for c in event_choices.get_children():
+		event_choices.remove_child(c)
+		c.queue_free()
+	for i in _transfer_choices.size():
+		var o: Dictionary = _transfer_choices[i]
+		var b := Button.new()
+		b.text = "%d. %s (%d초) %s" % [i + 1, o["label"], int(o["sec"]), o["summary"]]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(_do_transfer.bind(o))
+		event_choices.add_child(b)
+	event_panel.show()
+
+
 func _close_transfer_choices() -> void:
 	_transfer_choices = []
 	event_panel.hide()
@@ -546,7 +614,10 @@ func _close_transfer_choices() -> void:
 
 func _do_transfer(o: Dictionary) -> void:
 	_close_transfer_choices()
-	session.start_transfer(o["to"], o["dir"])
+	if o.get("platform_move", false):
+		session.move_platform(o["dir"], o["plat"])
+	else:
+		session.start_transfer(o["to"], o["dir"])
 
 
 func _on_event_started(ev: Dictionary) -> void:

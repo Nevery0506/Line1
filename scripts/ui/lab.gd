@@ -21,6 +21,9 @@ var _time: OptionButton
 var _diff: Dictionary = {}
 var _difficulty := "normal"
 var _info: Label
+var _boss_pick: OptionButton
+var _rank_pick: OptionButton
+const AMBER_C := Color("ffb000")
 
 
 func _ready() -> void:
@@ -33,7 +36,7 @@ func _ready() -> void:
 	var box := VBoxContainer.new()
 	box.position = Vector2(150, 14)
 	box.size = Vector2(340, 330)
-	box.add_theme_constant_override("separation", 5)
+	box.add_theme_constant_override("separation", 3)
 	add_child(box)
 	var title := Label.new()
 	title.text = "실험 모드"
@@ -104,6 +107,22 @@ func _ready() -> void:
 	hard.add_theme_color_override("font_color", Color("ff6b6b"))
 	hard.pressed.connect(_go_hardcore)
 	box.add_child(hard)
+	# 진상 대전: 보스·직급을 골라 바로 붙기
+	_boss_pick = OptionButton.new()
+	for b: Dictionary in Game.boss_data.get("bosses", []):
+		_boss_pick.add_item("%d. %s" % [int(b["no"]), b["name"]])
+		_boss_pick.set_item_metadata(_boss_pick.item_count - 1, b["id"])
+	_boss_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_boss_pick.fit_to_longest_item = false
+	_rank_pick = OptionButton.new()
+	for k in Profile.RANKS.size():
+		_rank_pick.add_item(Profile.RANKS[k])
+	_rank_pick.select(clampi(Game.lab_rank, 0, Profile.RANKS.size() - 1))
+	var fight := Button.new()
+	fight.text = "대전!"
+	fight.add_theme_color_override("font_color", AMBER_C)
+	fight.pressed.connect(_go_boss)
+	_row(box, "진상 대전", [_boss_pick, _rank_pick, fight])
 	var back := Button.new()
 	back.text = "뒤로"
 	back.pressed.connect(func() -> void: get_tree().change_scene_to_file(TITLE_SCENE))
@@ -228,6 +247,14 @@ func _go() -> void:
 	_last = { "start": a, "dest": b, "dir": dir, "time": t, "difficulty": _difficulty }
 	await _loading()
 	Game.start_custom(a, dir, b, t, _difficulty)
+	get_tree().change_scene_to_file(MAIN_SCENE)
+
+
+func _go_boss() -> void:
+	if _boss_pick.selected < 0:
+		return
+	await _loading()
+	Game.start_lab_boss(str(_boss_pick.get_item_metadata(_boss_pick.selected)), _rank_pick.selected)
 	get_tree().change_scene_to_file(MAIN_SCENE)
 
 

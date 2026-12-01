@@ -8,6 +8,7 @@ const MISSIONS_PATH := "res://data/missions.json"
 const INCIDENTS_PATH := "res://data/incidents.json"
 const SETTINGS_PATH := "user://settings.cfg"
 const ITEMS_PATH := "res://data/items.json"
+const BOSSES_PATH := "res://data/bosses.json"
 
 ## 화면 모드. 게임은 640×360으로 그려서 정수배로 키운다 (1920×1080 = 정확히 3배라 도트가 선명하다)
 const DISPLAY_MODES := {
@@ -30,6 +31,9 @@ var career: bool = false         ## 출근 준비 화면에서 시작한 출근�
 var today: Dictionary = {}
 var from_lab: bool = false       ## 실험 모드에서 시작한 판 (끝나면 실험 모드 화면으로 돌아간다)
 var custom_mission: Dictionary = {}
+var boss_data: Dictionary = {}
+var pending_boss: String = ""    ## 실험 모드: 플레이 화면이 뜨자마자 붙을 보스
+var lab_rank: int = 3            ## 실험 모드에서 쓸 직급 (기술 해금)
 
 
 func _ready() -> void:
@@ -41,6 +45,7 @@ func _ready() -> void:
 	villains = VillainDirector.load_from_file(VILLAINS_PATH)
 	incidents = IncidentDirector.load_from_file(INCIDENTS_PATH)
 	profile.load_items(ITEMS_PATH)
+	boss_data = BossBattle.load_data(BOSSES_PATH)
 	profile.load_file()
 	var data: Variant = JsonUtil.read(MISSIONS_PATH)
 	if typeof(data) == TYPE_DICTIONARY:
@@ -133,6 +138,8 @@ func _begin(net: RailNetwork, mission: Dictionary, session_seed: int) -> GameSes
 	end_session()
 	session = GameSession.new()
 	session.setup(net, villains, mission, session_seed, difficulty, incidents)
+	session.boss_data = boss_data
+	pending_boss = ""
 	return session
 
 
@@ -155,6 +162,16 @@ func start_custom(start_id: String, direction: int, dest_id: String, start_time:
 		"destination": dest_id, "start_time": start_time, "time_limit_min": 120,
 	}
 	return _begin(net, custom_mission, rng.randi())
+
+
+## 실험 모드: 보스를 골라 바로 진상 대전 (영등포 → 강남 출근길에서, 플레이 화면이 뜨면 시작)
+func start_lab_boss(boss_id: String, rank_value: int) -> GameSession:
+	var s := start_custom("yeongdeungpo", Train.Dir.DOWN, "l2_gangnam", "08:00", "normal")
+	s.boss_rank = rank_value
+	s.boss_allies = profile.allies.duplicate()
+	lab_rank = rank_value
+	pending_boss = boss_id
+	return s
 
 
 ## 실험 모드의 하드코어: 처음 보는 가상 노선, 무작위 출발/도착, 어려움
@@ -197,6 +214,9 @@ func _prepare_career_session(s: GameSession) -> void:
 	s.mods = mod
 	s.mental = clampf(100.0 + float(mod.get("mental", 0.0)), 0.0, 100.0)
 	s.equip_items(profile.slots, profile.items)
+	s.boss_chance = profile.boss_chance()   # 직급이 오를수록 진상 대전이 자주
+	s.boss_rank = profile.rank
+	s.boss_allies = profile.allies.duplicate()
 
 
 ## 출근 결과를 경력에 반영하고 저장한다. 돌려주는 값은 Profile.apply_result 참고

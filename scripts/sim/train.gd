@@ -118,6 +118,11 @@ func index_of(station_id: String) -> int:
 	return _index.get(station_id, -1)
 
 
+## i번째 역에서 서는 승강장 번호
+func platform_at(i: int) -> int:
+	return service.platform_at(station_at(i))
+
+
 func is_express() -> bool:
 	return service.is_express()
 

@@ -28,6 +28,10 @@ var seed_base: int = 0
 var inventory: Dictionary = {}    ## item_id -> 개수
 var slots: Array[String] = ["", "", ""]
 var items: Array[Dictionary] = [] ## items.json
+var dex: Dictionary = {}          ## 진상 도감: 보스 id -> { day, wins, best }
+var allies: Array = []            ## 아군이 된 진상 id
+var diary: Array = []             ## 흑역사 일기 (최근 것부터)
+const GRADE_ORDER := ["C", "B", "A", "S"]
 var path: String = "user://profile.cfg"
 
 
@@ -156,6 +160,37 @@ func apply_result(success: bool, time_left_sec: float, mental: float, used: Arra
 	return { "coins": gained, "promoted": promoted, "new_rank": rank_name() }
 
 
+# ── 진상 대전 ──────────────────────────────────────────────
+
+## 직급이 오를수록 진상 대전이 자주 (인턴 15% ~ 부장 75%)
+func boss_chance() -> float:
+	return clampf(0.15 + 0.1 * rank, 0.0, 0.75)
+
+
+## 진상 대전 결과 기록: 도감, 아군, 흑역사, 코인
+func record_battle(r: Dictionary) -> void:
+	var id: String = r.get("boss_id", "")
+	if id.is_empty():
+		return
+	if r.get("won", false):
+		var e: Dictionary = dex.get(id, { "day": day, "wins": 0, "best": "C" })
+		e["wins"] = int(e.get("wins", 0)) + 1
+		if GRADE_ORDER.find(str(r.get("grade", "C"))) > GRADE_ORDER.find(str(e.get("best", "C"))):
+			e["best"] = r.get("grade", "C")
+		dex[id] = e
+		coins += int(r.get("coins", 0)) - int(r.get("spent", 0))
+		var ally: String = r.get("ally", "")
+		if not ally.is_empty() and not allies.has(ally):
+			allies.append(ally)
+	elif not str(r.get("diary", "")).is_empty():
+		diary.push_front("%d일차 · %s\n%s" % [day, r.get("boss_name", ""), r["diary"]])
+		diary = diary.slice(0, 20)
+
+
+func dex_title() -> String:
+	return "진상 박사" if dex.size() >= 10 else ""
+
+
 # ── 저장 ───────────────────────────────────────────────────
 
 func reset() -> void:
@@ -167,6 +202,9 @@ func reset() -> void:
 	seed_base = randi()
 	inventory = {}
 	slots = ["", "", ""]
+	dex = {}
+	allies = []
+	diary = []
 
 
 func load_file() -> void:
@@ -186,6 +224,9 @@ func load_file() -> void:
 	slots = ["", "", ""]
 	for k in mini(s.size(), SLOT_COUNT):
 		slots[k] = str(s[k])
+	dex = cfg.get_value("boss", "dex", {})
+	allies = cfg.get_value("boss", "allies", [])
+	diary = cfg.get_value("boss", "diary", [])
 	consume([])   # 개수보다 많이 장착된 슬롯 정리
 
 
@@ -199,4 +240,7 @@ func save() -> void:
 	cfg.set_value("career", "seed", seed_base)
 	cfg.set_value("bag", "inventory", inventory)
 	cfg.set_value("bag", "slots", slots)
+	cfg.set_value("boss", "dex", dex)
+	cfg.set_value("boss", "allies", allies)
+	cfg.set_value("boss", "diary", diary)
 	cfg.save(path)

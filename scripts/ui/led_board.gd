@@ -31,10 +31,12 @@ func _draw() -> void:
 	var net := session.network
 
 	var header := "%s  %s" % [net.station_name(session.station_id), net.direction_label(session.station_id, session.direction)]
+	if net.platform_count(session.station_id) > 1:
+		header = "%s %d번  %s" % [net.station_name(session.station_id), session.platform, net.direction_label(session.station_id, session.direction)]
 	draw_string(font, Vector2(4, LedStyle.baseline_y(font, font_size, 0, line_h)), header,
 			HORIZONTAL_ALIGNMENT_LEFT, size.x - 8, font_size, LedStyle.GREEN)
 
-	var list := session.scheduler.upcoming(session.station_id, session.direction, session.clock.time_sec, rows)
+	var list := session.scheduler.upcoming(session.station_id, session.direction, session.clock.time_sec, rows, session.platform_filter())
 	for r in rows:
 		var y := LedStyle.baseline_y(font, font_size, line_h * (r + 1), line_h)
 		var prefix := "이번열차" if r == 0 else "다음열차"

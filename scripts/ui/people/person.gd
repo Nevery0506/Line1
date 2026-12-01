@@ -42,6 +42,7 @@ var lift: float = 0.0        ## 문턱을 오르내릴 때 위로 뜨는 정도 
 var door_t: float = -1.0     ## 문 통과 애니메이션 진행 (0→1, -1이면 안 함)
 var delay: float = 0.0       ## 이 시간(게임 초)이 지나야 움직이기 시작 (줄 순서대로 탑승)
 var jostle: float = 0.0      ## 떠밀림 흔들림 세기
+var custom_top: Color = Color(0, 0, 0, 0)   ## 윗옷 색 지정 (진상 대전 보스 등, 투명이면 외형 시드대로)
 var emerge: bool = false     ## door_t 진행 중: true면 문에서 나오는 중(서서히 나타남), false면 문으로 들어가는 중(사라짐)
 var lane_vis: float = -1.0   ## 화면에 그리는 줄 위치 (lane으로 부드럽게 따라간다)
 
@@ -123,6 +124,8 @@ func draw(ci: CanvasItem, feet: Vector2, sitting: bool = false, scale: int = 1) 
 	var skin: Color = SKIN[h % SKIN.size()]
 	var hair: Color = Color("d8d8d8") if elder else HAIR[(h / 4) % HAIR.size()]
 	var top: Color = PLAYER_TOP if is_player else TOPS[(h / 7) % TOPS.size()]
+	if custom_top.a > 0.0:
+		top = custom_top
 	var bottom: Color = BOTTOMS[(h / 13) % BOTTOMS.size()]
 	var accessory := (h / 17) % 6   # 0~1 없음, 2 백팩, 3 휴대폰, 4 숄더백, 5 모자
 	var s := float(scale)

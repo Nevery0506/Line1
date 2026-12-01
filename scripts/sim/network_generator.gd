@@ -9,6 +9,9 @@ extends RefCounted
 ##   줄 2  본선 ────────┤
 ##   줄 3      └── 노선 B ──────────┘
 ##   줄 4               └─ 분기 D ─┘
+##
+## 더 헷갈리게: 본선은 복복선(급행선·완행선), 주요역은 승강장이 나뉘고(완행 1번·급행 2번, 분기역은 A행 1번·B행 2번,
+## 셔틀이 갈라지는 역은 3번 승강장), 행선지마다 서는 역이 다르다(A행은 이 역을 건너뛰고 B행은 저 역을 건너뛰는 식).
 
 const SYLLABLES := ["가", "나", "다", "라", "마", "바", "사", "아", "자", "하", "새", "한", "누", "도", "미", "소",
 		"은", "청", "솔", "별", "달", "빛", "온", "단", "해", "들", "숲", "결", "람", "담", "울", "실", "골", "뫼",
@@ -47,27 +50,116 @@ static func generate(rng: RandomNumberGenerator) -> Dictionary:
 	var d_end: String = line_d[line_d.size() - 1]
 	var e_end: String = line_e[line_e.size() - 1]
 	var t0: String = trunk[0]
-	chains.append(_chain("trunk", trunk, 2, "%s·%s" % [a_end, b_end], t0, rng))
+	var junction: String = trunk[trunk.size() - 1]
+	var has_e: bool = line_e.size() >= 3
+	var trunk_chain := _chain("trunk", trunk, 2, "%s·%s" % [a_end, b_end], t0, rng)
+	trunk_chain["tracks"] = 2   # 본선은 급행선·완행선이 따로 있는 복복선
+	chains.append(trunk_chain)
 	chains.append(_chain("line_a", line_a, 1, a_end, t0, rng))
 	chains.append(_chain("line_b", line_b, 3, b_end, t0, rng))
 	chains.append(_chain("line_c", line_c, 0, c_end, t0, rng))
 	chains.append(_chain("line_d", line_d, 4, d_end, t0, rng))
-	if line_e.size() >= 3:
+	if has_e:
 		chains.append(_chain("line_e", line_e, 0, e_end, t0, rng))
 
+	# 승강장: 본선 주요역은 완행 1번·급행 2번, 분기역은 A행 1번·B행 2번, 셔틀이 갈라지는 역은 3번까지
+	var majors: Array = [t0, junction]
+	for k in range(3, trunk.size() - 1, 3):
+		majors.append(trunk[k])
+	if has_e and not majors.has(trunk[ke]):
+		majors.append(trunk[ke])
+	var plat_count := {}
+	for sid in majors:
+		plat_count[sid] = 2
+	if has_e:
+		plat_count[trunk[ke]] = 3
+	for st: Dictionary in stations:
+		if plat_count.has(st["id"]):
+			st["platforms"] = plat_count[st["id"]]
+
+	# 정차 패턴: 행선지마다 서는 역이 조금씩 다르다 (본선 작은 역은 A행·B행이 번갈아 건너뛴다)
+	var minor_trunk: Array = []
+	for k in range(1, trunk.size() - 1):
+		if not majors.has(trunk[k]):
+			minor_trunk.append(trunk[k])
+	var skip_a := {}
+	var skip_b := {}
+	for k in minor_trunk.size():
+		if rng.randf() < 0.45:
+			if k % 2 == 0:
+				skip_a[minor_trunk[k]] = true
+			else:
+				skip_b[minor_trunk[k]] = true
+	var keep_a := { line_a[ka]: true, a_end: true, junction: true }
+	var keep_b := { line_b[kb]: true, b_end: true, junction: true }
+	var la_stops: Array = []
+	var lb_stops: Array = []
+	var ea_stops: Array = []
+	var eb_stops: Array = []
+	var lc_stops: Array = []
+	for sid in trunk:
+		if not skip_a.has(sid):
+			la_stops.append(sid)
+		if not skip_b.has(sid):
+			lb_stops.append(sid)
+		if majors.has(sid):
+			ea_stops.append(sid)
+			eb_stops.append(sid)
+			lc_stops.append(sid)
+	for k in range(1, line_a.size()):
+		var sid: String = line_a[k]
+		var key := keep_a.has(sid)
+		if key or rng.randf() < 0.75:
+			la_stops.append(sid)
+		if key or rng.randf() < 0.35:
+			ea_stops.append(sid)
+		if k <= ka and (key or rng.randf() < 0.5):
+			lc_stops.append(sid)
+	for k in range(1, line_b.size()):
+		var sid: String = line_b[k]
+		var key := keep_b.has(sid)
+		if key or rng.randf() < 0.75:
+			lb_stops.append(sid)
+		if key or rng.randf() < 0.35:
+			eb_stops.append(sid)
+	for k in range(1, line_c.size()):
+		lc_stops.append(line_c[k])
+	# 서는 열차가 하나도 없는 역이 없게
+	for sid in line_a:
+		if not la_stops.has(sid) and not ea_stops.has(sid) and not lc_stops.has(sid):
+			la_stops.append(sid)
+	for sid in line_b:
+		if not lb_stops.has(sid) and not eb_stops.has(sid):
+			lb_stops.append(sid)
+
+	var a_plat := { junction: 1 }
+	var b_plat := { junction: 2 }
+	var ex_plat := { junction: 1 }
+	var exb_plat := { junction: 2 }
+	for sid in majors:
+		if sid != junction:
+			ex_plat[sid] = 2
+			exb_plat[sid] = 2
 	var services: Array = [
-		_service("L_A", "local", [t0, a_end], "all", [a_end], [t0], 10, 0, 4),
-		_service("L_B", "local", [t0, b_end], "all", [b_end], [t0], 10, 5, 8),
-		_service("L_C", "local", [t0, line_a[ka], c_end], "all", [c_end], [t0], 20, 2.5, 12),
-		_service("S_D", "shuttle", [line_b[kb], d_end], "all", [d_end], [line_b[kb]], 30, 0, 15),
-		_service("L_T", "local", [t0, trunk[trunk.size() - 1]], "all", [trunk[trunk.size() - 1]], [t0], 30, 7.5, 22),
-		_service("E_A", "express", [trunk[1], a_end], "all", ["급행 " + a_end], [trunk[1]], 15, 7, 2),
-		_service("E_B", "express", [t0, b_end], "all", [b_end], [t0], 30, 12.5, 20),
+		_service("L_T", "local", [t0, junction], "all", [junction], [t0], 12, 0, 6),
+		_service("L_A", "local", [t0, a_end], la_stops, [a_end], [t0], 10, 3, 9),
+		_service("L_B", "local", [t0, b_end], lb_stops, [b_end], [t0], 10, 8, 4),
+		_service("L_C", "local", [t0, line_a[ka], c_end], lc_stops, [c_end], [t0], 20, 5.5, 14),
+		_service("S_D", "shuttle", [line_b[kb], d_end], "all", [d_end], [line_b[kb]], 20, 0, 10),
+		_service("E_A", "express", [t0, a_end], ea_stops, [a_end], [t0], 15, 7, 2),
+		_service("E_B", "express", [t0, b_end], eb_stops, [b_end], [t0], 15, 12.5, 9.5),
 	]
-	(services[5] as Dictionary)["down_labels"] = [a_end]
-	(services[5] as Dictionary)["up_labels"] = [trunk[1]]
-	if line_e.size() >= 3:
-		services.append(_service("S_E", "shuttle", [trunk[ke], e_end], "all", [e_end], [trunk[ke]], 30, 10, 25))
+	(services[1] as Dictionary)["platforms"] = a_plat
+	(services[2] as Dictionary)["platforms"] = b_plat
+	(services[3] as Dictionary)["platforms"] = a_plat
+	(services[5] as Dictionary)["platforms"] = ex_plat
+	(services[6] as Dictionary)["platforms"] = exb_plat
+	if has_e:
+		var se := _service("S_E", "shuttle", [trunk[ke], e_end], "all", [e_end], [trunk[ke]], 20, 10, 5)
+		se["platforms"] = { trunk[ke]: 3 }
+		services.append(se)
+	for sv: Dictionary in services:
+		sv["fixed_stops"] = true   # 설계한 정차 패턴을 그대로 쓴다 (무작위로 바꾸지 않음)
 
 	return {
 		"stations": { "stations": stations, "chains": chains },

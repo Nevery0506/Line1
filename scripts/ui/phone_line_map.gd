@@ -452,6 +452,8 @@ func _draw_timetable(r: Rect2) -> void:
 			draw_rect(Rect2(r.position.x + 1, yy - 1, r.size.x - 2, 12), Color("eef1f5"))
 		_text(Vector2(r.position.x + 2, yy), GameClock.format_hhmm(tr.arr0(i)), INK)
 		var name := tr.display_name()
+		if net.platform_count(selected) > 1:
+			name = "%d번 %s" % [tr.platform_at(i), name]
 		_text(Vector2(r.position.x + 32, yy), name, PURPLE if tr.is_express() else (ME.darkened(0.2) if tr == session.train else lc.darkened(0.1)))
 		var d := tr.arr(i) - tr.arr0(i)
 		var st := "정시"

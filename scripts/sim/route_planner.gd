@@ -4,6 +4,7 @@ extends RefCounted
 ## 용도: 미션 난이도 검증, 자동 플레이 테스트, 게임 내 힌트 기능.
 
 const SWITCH_PLATFORM_SEC := GameSession.PLATFORM_SWITCH_SEC
+const SAME_DIR_SEC := GameSession.PLATFORM_SAME_DIR_SEC
 
 var scheduler: TrainScheduler
 ## station_id -> { "계통id|방향" -> Array[[Train, index]] (출발 순서) }
@@ -60,9 +61,11 @@ static func _valid(e: Array) -> bool:
 ## from_id 승강장(direction 방향)에 시각 t에 있을 때 to_id까지 가장 빨리 도착하는 방법.
 ## 반환: { "arrival": float(도달 불가면 INF), "legs": [{ "train", "from_index", "to_index" } 또는 { "transfer": true, "from_station", "to_station", "sec" }] }
 ## 다른 호선 환승은 걸어서 network.transfer_time()만큼 걸리고, 도착하면 어느 방향 승강장이든 고를 수 있다.
-func plan(from_id: String, direction: int, t: float, to_id: String) -> Dictionary:
+## platform: 지금 서 있는 승강장 번호 (승강장이 나뉜 역에서 다른 승강장으로 옮기는 시간을 따진다)
+func plan(from_id: String, direction: int, t: float, to_id: String, platform: int = 1) -> Dictionary:
 	var best: Dictionary = { from_id: t }
 	var arrive_dir: Dictionary = { from_id: direction }
+	var arrive_plat: Dictionary = { from_id: platform }
 	var via: Dictionary = {}
 	var done: Dictionary = {}
 	while true:
@@ -81,12 +84,20 @@ func plan(from_id: String, direction: int, t: float, to_id: String) -> Dictionar
 			if tv < best.get(v, INF):
 				best[v] = tv
 				arrive_dir[v] = -1
+				arrive_plat[v] = 1
 				via[v] = { "transfer": true, "from_station": u, "to_station": v, "sec": net.transfer_time(u, v) }
 		var groups: Dictionary = _by_station.get(u, {})
 		for key: String in groups:
 			var list: Array = groups[key]
-			var gdir: int = (list[0][0] as Train).direction
-			var buffer := 0.0 if gdir == arrive_dir[u] or arrive_dir[u] == -1 else SWITCH_PLATFORM_SEC
+			var first_tr: Train = list[0][0]
+			var gdir: int = first_tr.direction
+			var gplat := first_tr.platform_at(int(list[0][1]))
+			var buffer := 0.0
+			if arrive_dir[u] != -1:
+				if gdir != arrive_dir[u]:
+					buffer = SWITCH_PLATFORM_SEC
+				elif scheduler.network.platform_count(u) > 1 and gplat != int(arrive_plat.get(u, 1)):
+					buffer = SAME_DIR_SEC
 			var entry := _first_after(list, u_time + buffer)
 			if entry.is_empty():
 				continue
@@ -100,6 +111,7 @@ func plan(from_id: String, direction: int, t: float, to_id: String) -> Dictionar
 				if a < best.get(sj, INF):
 					best[sj] = a
 					arrive_dir[sj] = tr.direction
+					arrive_plat[sj] = tr.platform_at(j)
 					via[sj] = { "train": tr, "from_index": i, "to_index": j, "from_station": u }
 
 	if not best.has(to_id):

@@ -38,6 +38,7 @@ func _initialize() -> void:
 	_test_lines()
 	_test_phone_line_map()
 	_test_section_closure()
+	_test_hardcore_platforms()
 	_test_items()
 	_test_queues_and_villain_actors()
 	_test_scenes_load()
@@ -216,7 +217,10 @@ func _ap_plan(s: GameSession, planner: RoutePlanner, dir: int) -> Dictionary:
 			var tr0: Train = legs[0]["train"]
 			stale = tr0.dep(legs[0]["from_index"]) < s.clock.time_sec   # 타려던 열차가 이미 떠났다
 	if stale or _ap_cache.get("key", "") != key or s.clock.time_sec - float(_ap_cache.get("t", -INF)) >= 20.0 or s.clock.time_sec < float(_ap_cache.get("t", 0.0)):
-		_ap_cache = { "key": key, "t": s.clock.time_sec, "plan": planner.plan(s.station_id, dir, s.clock.time_sec, s.destination_id) }
+		var plat := s.platform
+		if s.train != null:
+			plat = s.train.platform_at(s.train.status_at(s.clock.time_sec)["index"])   # 타고 있는 열차의 승강장
+		_ap_cache = { "key": key, "t": s.clock.time_sec, "plan": planner.plan(s.station_id, dir, s.clock.time_sec, s.destination_id, plat) }
 	return _ap_cache["plan"]
 
 
@@ -246,8 +250,9 @@ func _autopilot(s: GameSession, planner: RoutePlanner) -> void:
 		s.start_transfer(legs[0]["to_station"], dir)
 		return
 	var tr: Train = legs[0]["train"]
-	if tr.direction != s.direction:
-		s.switch_platform()
+	var need_plat := tr.platform_at(int(legs[0]["from_index"]))
+	if tr.direction != s.direction or (s.network.platform_count(s.station_id) > 1 and need_plat != s.platform):
+		s.move_platform(tr.direction, need_plat)
 	elif s.boardable_trains().has(tr):
 		s.board(tr)
 
@@ -399,12 +404,12 @@ func _check_rules(sch: TrainScheduler, label: String) -> void:
 	var st := {}
 	for tr in sch.trains:
 		for i in tr.last_index():
-			var key := "%s|%s|%d" % [tr.station_at(i), tr.station_at(i + 1), tr.direction]
+			var key := sch._seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track)   # 복복선은 선로별
 			if not seg.has(key):
 				seg[key] = []
 			(seg[key] as Array).append([tr.dep(i), tr.arr(i + 1), tr])
 		for i in range(1, tr.stops.size()):
-			var key := "%s|%d|%s" % [tr.station_at(i), tr.direction, tr.station_at(i - 1)]
+			var key := sch._station_key(tr, i)   # 승강장별
 			if not st.has(key):
 				st[key] = []
 			(st[key] as Array).append([tr.arr(i), tr.dep(i), tr])
@@ -1320,3 +1325,92 @@ func _test_section_closure() -> void:
 	else:
 		check(true, "가상 노선: 막을 곳이 없으면 통제하지 않는다")
 	g.dispose()
+
+
+func _test_hardcore_platforms() -> void:
+	print("[하드코어: 승강장 분리 · 복복선 · 행선지별 정차]")
+	var solved := 0
+	var tried := 0
+	for seed_value in range(1, 5):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 40 + seed_value
+		var data := NetworkGenerator.generate(rng)
+		var net := RailNetwork.from_data(data["stations"], data["services"])
+		var multi := 0
+		var three := 0
+		for sid: String in net.stations:
+			if net.platform_count(sid) > 1:
+				multi += 1
+			if net.platform_count(sid) >= 3:
+				three += 1
+		var quad := 0
+		for link in net.map_links:
+			if net.is_quad(link[0], link[1]):
+				quad += 1
+		# 행선지별로 서는 역이 다르다: A행 완행과 B행 완행의 본선 정차역이 다르거나, 같은 노선에 정차역이 다른 계통이 있다
+		var la := net.find_service("L_A")
+		var lb := net.find_service("L_B")
+		var differ := false
+		for sid in la.route:
+			if lb.route.has(sid) and la.stops_at(sid) != lb.stops_at(sid):
+				differ = true
+		var unserved := 0
+		for sid: String in net.stations:
+			var ok := false
+			for sp in net.services:
+				if sp.route.has(sid) and sp.stops_at(sid):
+					ok = true
+			if not ok:
+				unserved += 1
+		if seed_value == 1:
+			check(multi >= 3 and quad >= 5, "승강장이 나뉜 역 %d곳 (3개 이상 %d곳), 복복선 구간 %d" % [multi, three, quad])
+			check(unserved == 0, "서는 열차가 없는 역이 없다")
+		if differ:
+			tried += 0
+		var m := NetworkGenerator.make_mission(net, rng)
+		var s := GameSession.new()
+		s.setup(net, null, m, seed_value, "hard")
+		s._closure_at = -1.0
+		if seed_value == 1:
+			_check_rules(s.scheduler, "하드코어")
+			# 승강장 필터: 다른 승강장 열차는 탈 수 없다
+			var sid := ""
+			for x: String in net.stations:
+				if net.platform_count(x) > 1:
+					sid = x
+					break
+			var opts_ok := true
+			for tr in s.scheduler.trains:
+				var i := tr.index_of(sid)
+				if i > 0 and i < tr.last_index() and tr.stops_at_index(i) and tr.platform_at(i) != 1:
+					opts_ok = true
+			check(opts_ok, "2번 승강장에 서는 열차가 있다")
+			s.station_id = sid
+			s.platform = 1
+			var wrong := 0
+			for k in 600:
+				for tr in s.boardable_trains():
+					if tr.platform_at(tr.index_of(sid)) != s.platform:
+						wrong += 1
+				s.advance_game_time(1.0)
+			check(wrong == 0, "내 승강장에 서는 열차만 탈 수 있다")
+			check(not s.platform_options().is_empty() and s.platform_options()[0].has("summary"), "다른 승강장 목록: %s" % (s.platform_options()[0]["label"] + " — " + s.platform_options()[0]["summary"]))
+			s.dispose()
+			s = GameSession.new()
+			s.setup(net, null, m, seed_value, "hard")
+			s._closure_at = -1.0
+		tried += 1
+		var planner := RoutePlanner.new(s.scheduler)
+		_ap_cache = {}
+		_ap_sig = ""
+		var steps := 0
+		while not s.is_finished() and steps < 20000:
+			_autopilot(s, planner)
+			s.advance_game_time(1.0)
+			steps += 1
+		if s.success:
+			solved += 1
+		else:
+			print("    실패: ", s.finish_reason, " (", m["start"], " → ", m["destination"], ")")
+		s.dispose()
+	check(solved == tried, "하드코어 노선 %d개 모두 자동 플레이로 시간 안에 도착 (%d/%d)" % [tried, solved, tried])

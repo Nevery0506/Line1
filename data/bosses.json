@@ -1,0 +1,787 @@
+{
+  "_comment": "진상 대전(턴제 보스전) 데이터. types: 상성 4종. skills: 대응 기술(rank = 해금 직급 번호, 0 인턴 ~ 6 부장), power: 기본 위력, eff: 상성 배율, fx: 화면 효과 이름. bosses: hp(인내심), atk(공격력), phases: 인내심 비율(at) 아래로 떨어지면 다음 페이즈, moves: 그 페이즈에 쓰는 기술. special: 보스마다 고유 규칙 이름(코드에서 처리), weakness: 특효 기술 id, ally: 아군이 되는 조건과 지원. look: 도트 외형(스프라이트가 생기면 sprite 경로를 넣으면 그 그림을 쓴다).",
+  "types": [
+    "영업형",
+    "소음형",
+    "영역형",
+    "어르신형"
+  ],
+  "skills": [
+    {
+      "id": "ignore",
+      "name": "무시하기",
+      "rank": 0,
+      "power": 9,
+      "pp": 4,
+      "desc": "못 들은 척 창밖만 본다",
+      "eff": {
+        "영업형": 2.0,
+        "소음형": 0.5
+      },
+      "fx": "shrug"
+    },
+    {
+      "id": "earphone",
+      "name": "이어폰 끼기",
+      "rank": 0,
+      "power": 6,
+      "pp": 3,
+      "desc": "3턴 동안 소음 피해 -50%",
+      "eff": {
+        "소음형": 2.0
+      },
+      "guard": "noise",
+      "fx": "notes"
+    },
+    {
+      "id": "fake_sleep",
+      "name": "자는 척",
+      "rank": 0,
+      "power": 7,
+      "pp": 3,
+      "desc": "기세를 꺾는다 (기세 -30)",
+      "eff": {
+        "영역형": 1.5,
+        "영업형": 1.5
+      },
+      "momentum": -30,
+      "fx": "zzz"
+    },
+    {
+      "id": "polite_no",
+      "name": "정중한 거절",
+      "rank": 1,
+      "power": 12,
+      "pp": 3,
+      "desc": "\"죄송하지만 괜찮습니다\"",
+      "eff": {
+        "영업형": 1.5,
+        "어르신형": 2.0
+      },
+      "fx": "bow"
+    },
+    {
+      "id": "fake_exit",
+      "name": "내리는 척",
+      "rank": 1,
+      "power": 11,
+      "pp": 3,
+      "desc": "문 쪽으로 가는 척 자리를 되찾는다",
+      "eff": {
+        "영역형": 2.0
+      },
+      "fx": "dash"
+    },
+    {
+      "id": "meeting_talk",
+      "name": "회의 화법",
+      "rank": 3,
+      "power": 15,
+      "pp": 2,
+      "desc": "\"그 부분은 다음에 따로 논의하시죠\"",
+      "eff": {
+        "영업형": 2.0,
+        "소음형": 0.5
+      },
+      "fx": "chart"
+    },
+    {
+      "id": "reject",
+      "name": "결재 반려",
+      "rank": 4,
+      "power": 18,
+      "pp": 2,
+      "desc": "빨간 도장 쾅! 모든 상성에 강하다",
+      "eff": {
+        "영업형": 1.2,
+        "소음형": 1.2,
+        "영역형": 1.2,
+        "어르신형": 1.2
+      },
+      "fx": "stamp"
+    },
+    {
+      "id": "dinner",
+      "name": "회식 제안",
+      "rank": 6,
+      "power": 16,
+      "pp": 1,
+      "desc": "\"오늘 저녁 어떠세요?\" 아군이 될 확률이 오른다",
+      "eff": {
+        "어르신형": 2.0,
+        "영업형": 1.5
+      },
+      "ally_bonus": 0.35,
+      "fx": "beer"
+    }
+  ],
+  "train_events": [
+    {
+      "id": "brake",
+      "name": "급정거!",
+      "text": "열차가 급정거했다! 모두 휘청인다.",
+      "weight": 3,
+      "fx": "shake"
+    },
+    {
+      "id": "tunnel",
+      "name": "터널 암전",
+      "text": "터널에 들어서자 불이 깜빡인다. 명령이 뒤섞였다!",
+      "weight": 2,
+      "fx": "dark"
+    },
+    {
+      "id": "rush",
+      "name": "환승역 우르르",
+      "text": "환승역이다! 사람들이 우르르 내리고 탄다.",
+      "weight": 2,
+      "fx": "crowd"
+    },
+    {
+      "id": "announce",
+      "name": "안내방송",
+      "text": "안내방송이 크게 나온다. 이번 턴 말빨은 통하지 않는다.",
+      "weight": 2,
+      "fx": "led"
+    },
+    {
+      "id": "aircon",
+      "name": "에어컨 고장",
+      "text": "에어컨이 멈췄다. 숨이 턱 막힌다. (멘탈 -4)",
+      "weight": 2,
+      "fx": "heat"
+    },
+    {
+      "id": "signal",
+      "name": "신호 대기",
+      "text": "역 사이에서 신호 대기 중. 도망칠 수 없다.",
+      "weight": 2,
+      "fx": "red"
+    },
+    {
+      "id": "express",
+      "name": "급행 통과",
+      "text": "옆 선로로 급행이 굉음을 내며 지나간다. 소음형 위력 ×2!",
+      "weight": 2,
+      "fx": "whoosh"
+    }
+  ],
+  "audience": [
+    {
+      "id": "clap",
+      "name": "박수",
+      "text": "관중이 박수를 친다! (체면 +8)",
+      "weight": 3
+    },
+    {
+      "id": "candy",
+      "name": "사탕",
+      "text": "옆자리 할머니가 사탕을 건넸다. (멘탈 +6)",
+      "weight": 2
+    },
+    {
+      "id": "rec",
+      "name": "촬영",
+      "text": "누군가 휴대전화로 촬영 중이다… (체면 -10)",
+      "weight": 3
+    },
+    {
+      "id": "hero",
+      "name": "정의의 직장인",
+      "text": "정의의 직장인이 끼어들었다! \"그만하시죠!\"",
+      "weight": 1
+    }
+  ],
+  "bosses": [
+    {
+      "id": "toshi",
+      "no": 1,
+      "name": "만능 토시맨",
+      "type": "영업형",
+      "hp": 90,
+      "atk": 9,
+      "intro": "자~ 오늘 딱 하루만! 만능 토시가 세 켤레에 천 원!",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "호객",
+          "moves": [
+            {
+              "name": "끈질긴 시연",
+              "power": 1.0,
+              "text": "토시를 내 팔에 끼워 보며 시연한다"
+            },
+            {
+              "name": "가격 폭탄",
+              "power": 1.2,
+              "text": "\"원래 만 원짜리야!\""
+            }
+          ]
+        },
+        {
+          "at": 0.5,
+          "name": "떨이",
+          "moves": [
+            {
+              "name": "토시 폭우",
+              "power": 0.6,
+              "hits": 3,
+              "text": "토시가 비처럼 쏟아진다!"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "토시 폭우",
+        "power": 0.7,
+        "hits": 4,
+        "text": "하늘에서 토시가 끝없이 쏟아진다!",
+        "fx": "toshi_rain"
+      },
+      "special": "buy_ally",
+      "ally": {
+        "id": "toshi",
+        "how": "사 준다 (코인 100)",
+        "support": "토시 방패: 다음 피해를 막아 준다"
+      },
+      "defeat": "\"에이, 오늘 장사 공쳤네…\" 다음 칸으로 사라졌다.",
+      "quote": "사실 토시는 꽤 따뜻하다",
+      "look": {
+        "top": "6a8f3c",
+        "act": "vendor",
+        "fx": "toshi"
+      },
+      "boss_skill": {
+        "id": "buy_toshi",
+        "name": "토시 사 주기",
+        "pp": 1,
+        "desc": "100코인을 내고 토시를 산다. 바로 아군이 된다",
+        "buy": 100
+      }
+    },
+    {
+      "id": "speaker_grandpa",
+      "no": 2,
+      "name": "스피커폰 할아버지",
+      "type": "소음형",
+      "hp": 110,
+      "atk": 10,
+      "intro": "여보세요~? 영자야 들리나~?!",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "트로트",
+          "moves": [
+            {
+              "name": "트로트 메들리",
+              "power": 1.0,
+              "noise": true,
+              "text": "트로트가 최대 음량으로 울려 퍼진다"
+            }
+          ]
+        },
+        {
+          "at": 0.66,
+          "name": "영상통화",
+          "moves": [
+            {
+              "name": "영상통화",
+              "power": 1.2,
+              "noise": true,
+              "text": "상대방 목소리까지 온 칸에 울린다"
+            }
+          ]
+        },
+        {
+          "at": 0.33,
+          "name": "쇼츠",
+          "moves": [
+            {
+              "name": "쇼츠 연속 재생",
+              "power": 0.5,
+              "hits": 3,
+              "noise": true,
+              "text": "짧은 영상 소리가 쉴 새 없이 터진다"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "볼륨 최대",
+        "power": 2.0,
+        "noise": true,
+        "text": "볼륨 버튼을 끝까지 올렸다!",
+        "fx": "sound_wave"
+      },
+      "special": "quiz",
+      "weakness": "teach_mute",
+      "boss_skill": {
+        "id": "teach_mute",
+        "name": "끄는 법 알려드리기",
+        "pp": 1,
+        "desc": "정답을 맞히면 아군 전향! (퀴즈)",
+        "quiz": {
+          "q": "할아버지 휴대전화 소리를 줄이려면?",
+          "choices": [
+            "옆면 아래쪽 버튼을 누른다",
+            "화면을 세게 두드린다",
+            "전원을 길게 누른다"
+          ],
+          "answer": 0
+        }
+      },
+      "ally": {
+        "id": "speaker_grandpa",
+        "how": "끄는 법을 알려 드린다",
+        "support": "\"내가 혼내 주마!\" 지원 공격"
+      },
+      "defeat": "\"아이고 고맙구먼, 손주 목소리가 듣고 싶었을 뿐이여\"",
+      "quote": "사실 손주 목소리가 듣고 싶었어",
+      "look": {
+        "top": "785040",
+        "elder": true,
+        "act": "phone",
+        "fx": "sound"
+      }
+    },
+    {
+      "id": "bag_guardian",
+      "no": 3,
+      "name": "가방 왕국의 수호자",
+      "type": "영역형",
+      "hp": 120,
+      "atk": 9,
+      "intro": "이 자리는… 내 가방들의 영토다.",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "점령",
+          "moves": [
+            {
+              "name": "가방 밀어내기",
+              "power": 1.0,
+              "text": "가방으로 슬금슬금 나를 밀어낸다"
+            }
+          ]
+        },
+        {
+          "at": 0.5,
+          "name": "성벽",
+          "moves": [
+            {
+              "name": "가방 분열 성벽",
+              "power": 0.6,
+              "shield": 30,
+              "text": "가방이 쌓여 성벽이 된다! (방어막)"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "캐리어 돌진",
+        "power": 1.8,
+        "text": "대형 캐리어가 굴러온다!",
+        "fx": "bags"
+      },
+      "special": "brake_win",
+      "defeat": "급정거에 캐리어가 데굴데굴… 주인이 따라 뛰어갔다!",
+      "quote": "가방이 사람보다 많다",
+      "look": {
+        "top": "3c3c46",
+        "act": "suitcase",
+        "fx": "bags"
+      }
+    },
+    {
+      "id": "shoulder_king",
+      "no": 4,
+      "name": "어깨 베개 수면왕",
+      "type": "영역형",
+      "hp": 100,
+      "atk": 7,
+      "intro": "(드르렁…) 쿨…",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "숙면",
+          "moves": [
+            {
+              "name": "어깨 압박",
+              "power": 0.8,
+              "text": "점점 더 무겁게 기대 온다"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "각성",
+        "power": 2.5,
+        "text": "깼다! \"…뭘 봐?\"",
+        "fx": "wake"
+      },
+      "special": "sneak",
+      "defeat": "어깨에서 몰래 빠져나왔다. 수면왕은 다음 사람 어깨로…",
+      "quote": "어깨는 소중하니까",
+      "look": {
+        "top": "4a5a7a",
+        "act": "lean_sleep",
+        "fx": "zzz"
+      },
+      "boss_skill": {
+        "id": "sneak_out",
+        "name": "몰래 빠지기",
+        "pp": 9,
+        "desc": "깨우지 않고 조금씩 빠져나간다 (공격하면 깬다)"
+      }
+    },
+    {
+      "id": "door_totem",
+      "no": 5,
+      "name": "문 앞 장승",
+      "type": "영역형",
+      "hp": 95,
+      "atk": 8,
+      "intro": "(꿈쩍도 하지 않는다)",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "버티기",
+          "moves": [
+            {
+              "name": "꿈쩍 않기",
+              "power": 0.9,
+              "text": "문 앞을 막고 미동도 없다"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "팔짱 장벽",
+        "power": 1.6,
+        "text": "팔짱을 끼고 문을 완전히 막았다!",
+        "fx": "wall"
+      },
+      "special": "door_timer",
+      "turn_limit": 5,
+      "defeat": "\"아, 내리세요?\" 그제야 비켜 준다.",
+      "quote": "내릴 사람 먼저 타세요",
+      "look": {
+        "top": "2b2b33",
+        "act": "block",
+        "fx": "door"
+      },
+      "boss_skill": {
+        "id": "excuse_me",
+        "name": "\"잠시만요, 내릴게요!\"",
+        "pp": 3,
+        "desc": "큰 소리로 길을 연다. 영역형에 강하다",
+        "power": 16
+      }
+    },
+    {
+      "id": "line_cutter",
+      "no": 6,
+      "name": "줄 서기 무법자",
+      "type": "영업형",
+      "hp": 85,
+      "atk": 10,
+      "intro": "줄? 그런 건 약한 자들이나 서는 거지.",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "새치기",
+          "moves": [
+            {
+              "name": "슬쩍 끼어들기",
+              "power": 1.0,
+              "text": "어느새 내 앞에 서 있다"
+            }
+          ]
+        },
+        {
+          "at": 0.5,
+          "name": "잔상",
+          "moves": [
+            {
+              "name": "잔상 끼어들기",
+              "power": 0.55,
+              "hits": 3,
+              "dodge": 0.3,
+              "text": "잔상을 남기며 이리저리 끼어든다!"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "문 열리자마자 돌진",
+        "power": 1.8,
+        "text": "문이 열리기도 전에 돌진한다!",
+        "fx": "afterimage"
+      },
+      "special": "dodge",
+      "defeat": "\"…줄 서세요\" 한마디에 맨 뒤로 갔다.",
+      "quote": "줄은 서라고 있는 것",
+      "look": {
+        "top": "8a2f3c",
+        "act": "cut",
+        "fx": "afterimage"
+      },
+      "boss_skill": {
+        "id": "guard_line",
+        "name": "줄 맨 앞 지키기",
+        "pp": 3,
+        "desc": "잔상을 꿰뚫어 본다 (빗나가지 않음)",
+        "power": 14,
+        "sure": true
+      }
+    },
+    {
+      "id": "perfume_bomber",
+      "no": 7,
+      "name": "향수 폭격기",
+      "type": "소음형",
+      "hp": 100,
+      "atk": 9,
+      "intro": "(칙칙칙칙) 오늘도 향기롭게~",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "분사",
+          "moves": [
+            {
+              "name": "향수 분사",
+              "power": 1.0,
+              "text": "향수를 몇 번이고 뿌린다"
+            }
+          ]
+        },
+        {
+          "at": 0.5,
+          "name": "보랏빛 안개",
+          "moves": [
+            {
+              "name": "보랏빛 안개",
+              "power": 0.8,
+              "fog": 2,
+              "text": "보랏빛 안개가 시야를 가린다!"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "향수 폭탄",
+        "power": 1.9,
+        "text": "향수병을 통째로 뿌렸다!",
+        "fx": "fog"
+      },
+      "special": "garlic_duel",
+      "weakness_item": "garlic",
+      "defeat": "마늘 냄새에 밀려 다음 칸으로 피신했다!",
+      "quote": "향기도 과하면 공격",
+      "look": {
+        "top": "9b6dff",
+        "act": "perfume",
+        "fx": "fog"
+      }
+    },
+    {
+      "id": "debater",
+      "no": 8,
+      "name": "끝장 토론가",
+      "type": "영업형",
+      "hp": 110,
+      "atk": 10,
+      "intro": "잠깐, 그 생각은 논리적으로 틀렸어요. 제가 설명해 드리죠.",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "질문 공세",
+          "moves": [
+            {
+              "name": "질문 폭탄",
+              "power": 0.9,
+              "quiz": true,
+              "text": "답할 틈도 없이 질문을 퍼붓는다"
+            }
+          ]
+        },
+        {
+          "at": 0.4,
+          "name": "끝장",
+          "moves": [
+            {
+              "name": "그래서 결론이 뭔데?",
+              "power": 1.3,
+              "text": "\"그래서 결론이 뭔데?\""
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "3시간 강의",
+        "power": 1.8,
+        "text": "칠판도 없이 강의가 시작됐다!",
+        "fx": "question"
+      },
+      "special": "quiz_bomb",
+      "weakness": "meeting_talk",
+      "quiz_pool": [
+        {
+          "q": "열차가 신호 대기로 멈췄다. 가장 빠른 방법은?",
+          "choices": [
+            "기다린다",
+            "문을 연다",
+            "기관사를 부른다"
+          ],
+          "answer": 0
+        },
+        {
+          "q": "급행이 서지 않는 역에서 내리려면?",
+          "choices": [
+            "완행을 탄다",
+            "급행을 탄다",
+            "뛰어내린다"
+          ],
+          "answer": 0
+        },
+        {
+          "q": "환승역에서 승객이 몰리는 이유는?",
+          "choices": [
+            "갈아타는 사람이 많아서",
+            "에어컨이 좋아서",
+            "역이 예뻐서"
+          ],
+          "answer": 0
+        }
+      ],
+      "defeat": "\"…다음에 다시 토론하시죠\" 휴대전화를 꺼냈다.",
+      "quote": "결론부터 말하세요",
+      "look": {
+        "top": "2f3b52",
+        "act": "map",
+        "fx": "question"
+      }
+    },
+    {
+      "id": "pigeon_king",
+      "no": 9,
+      "name": "비둘기 왕",
+      "type": "어르신형",
+      "hp": 80,
+      "atk": 8,
+      "bonus": true,
+      "intro": "구구구구… (왕관을 쓴 비둘기가 날아들었다)",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "영토 순찰",
+          "moves": [
+            {
+              "name": "부리 쪼기",
+              "power": 1.0,
+              "text": "부리로 내 신발을 쫀다"
+            }
+          ]
+        },
+        {
+          "at": 0.5,
+          "name": "깃털 폭풍",
+          "moves": [
+            {
+              "name": "깃털 폭풍",
+              "power": 0.7,
+              "feathers": 2,
+              "text": "깃털이 휘몰아쳐 버튼이 가려진다!"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "비둘기 군단",
+        "power": 1.7,
+        "text": "비둘기 떼가 몰려온다!",
+        "fx": "feathers"
+      },
+      "special": "gimbap_ally",
+      "weakness_item": "gimbap",
+      "ally": {
+        "id": "pigeon_king",
+        "how": "삼각김밥을 나눠 준다",
+        "support": "비둘기 떼가 진상을 쪼아 준다"
+      },
+      "defeat": "\"구구…\" 만족스럽게 날아갔다.",
+      "quote": "열차에도 비둘기는 있다",
+      "look": {
+        "pigeon": true,
+        "fx": "feathers"
+      }
+    },
+    {
+      "id": "crowded_train",
+      "no": 10,
+      "name": "최종 보스 「만원 열차」",
+      "type": "영역형",
+      "hp": 220,
+      "atk": 12,
+      "final": true,
+      "intro": "(열차 전체가 숨을 쉬는 것 같다…) 다음 역에서 인파가 밀려옵니다.",
+      "phases": [
+        {
+          "at": 1.0,
+          "name": "출근 러시",
+          "moves": [
+            {
+              "name": "인파 압박",
+              "power": 1.0,
+              "text": "사방에서 사람들이 밀려온다"
+            }
+          ]
+        },
+        {
+          "at": 0.66,
+          "name": "환승 지옥",
+          "moves": [
+            {
+              "name": "환승역 대혼잡",
+              "power": 0.6,
+              "hits": 3,
+              "text": "환승객이 끝없이 밀려든다"
+            }
+          ]
+        },
+        {
+          "at": 0.33,
+          "name": "인파 해일",
+          "moves": [
+            {
+              "name": "인파 해일",
+              "power": 1.5,
+              "text": "거대한 인파의 파도가 덮친다!"
+            }
+          ]
+        }
+      ],
+      "special_move": {
+        "name": "출입문 고장",
+        "power": 2.2,
+        "text": "출입문이 고장 나 아무도 내리지 못한다!",
+        "fx": "wave"
+      },
+      "special": "final",
+      "defeat": "다음 역에서 문이 열리자 숨통이 트였다. 출근 성공!",
+      "quote": "오늘도 살아남았다",
+      "look": {
+        "train": true,
+        "fx": "wave"
+      },
+      "boss_skill": {
+        "id": "call_allies",
+        "name": "동료 부르기",
+        "pp": 2,
+        "desc": "아군이 된 진상들이 도와준다",
+        "power": 10,
+        "allies": true
+      }
+    }
+  ]
+}

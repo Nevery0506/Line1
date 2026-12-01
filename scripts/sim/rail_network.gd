@@ -22,6 +22,7 @@ var chains: Array[Dictionary] = []            ## 구간 원본 데이터 (휴대
 ## 다른 호선 환승: 이름이 같은 역끼리 이어진다. id -> Array[id]
 var line_links: Dictionary = {}
 var _transfer_sec: Dictionary = {}            ## "a|b" -> 환승 소요시간(초)
+var _quad: Dictionary = {}                    ## "a|b" -> true: 급행선·완행선이 따로 있는 복복선 구간
 const TRANSFER_MIN_SEC := 120.0
 const TRANSFER_MAX_SEC := 300.0
 ## 호선별 색
@@ -107,9 +108,13 @@ func _load_chain(chain: Dictionary) -> void:
 	_layout_chain(ids, int(chain.get("map_row", 0)))
 	if loop:
 		map_links.append(PackedStringArray([ids[ids.size() - 1], ids[0]]))
+	var quad: bool = int(chain.get("tracks", 1)) >= 2
 	for i in runs.size():
 		var a: String = ids[i]
 		var b: String = ids[(i + 1) % ids.size()]
+		if quad:
+			_quad[_key(a, b)] = true
+			_quad[_key(b, a)] = true
 		var sec := float(runs[i])
 		_run_sec[_key(a, b)] = sec
 		_run_sec[_key(b, a)] = sec
@@ -179,6 +184,33 @@ func station_name_en(station_id: String) -> String:
 func station_call(station_id: String) -> String:
 	var n := station_name(station_id)
 	return n if n.ends_with("역") else n + "역"
+
+
+## 급행선·완행선이 따로 있는 구간인지
+func is_quad(a: String, b: String) -> bool:
+	return _quad.has(_key(a, b))
+
+
+## 역의 방향별 승강장 수 (기본 1)
+func platform_count(station_id: String) -> int:
+	if not stations.has(station_id):
+		return 1
+	return maxi(1, int(stations[station_id].get("platforms", 1)))
+
+
+## 이 승강장(역·방향·번호)에 서는 열차들 요약: "급행 해별행 · 달마루행"
+func platform_summary(station_id: String, direction: int, platform: int) -> String:
+	var parts := PackedStringArray()
+	for sp in services:
+		var route := sp.route_for(direction)
+		var i := route.find(station_id)
+		if i < 0 or i == route.size() - 1 or not sp.stops_at(station_id) or sp.platform_at(station_id) != platform:
+			continue
+		var dest := station_name(route[route.size() - 1])
+		var label := ("%s %s행" % [sp.kind_label(), dest]) if not sp.kind_label().is_empty() else "%s행" % dest
+		if not parts.has(label):
+			parts.append(label)
+	return " · ".join(parts) if not parts.is_empty() else "서는 열차 없음"
 
 
 ## 호선 ("1", "2", "9"). 가상 노선은 "1"
@@ -364,6 +396,9 @@ func _parse_service(d: Dictionary) -> ServicePattern:
 	sp.down_offset_sec = float(d.get("down_offset_min", 0)) * 60.0
 	sp.up_offset_sec = float(d.get("up_offset_min", 0)) * 60.0
 	sp.loop = bool(d.get("loop", false))
+	sp.platforms = d.get("platforms", {})
+	sp.track = str(d.get("track", "E" if sp.is_express() else "L"))
+	sp.fixed_stops = bool(d.get("fixed_stops", false))
 	return sp
 
 
@@ -371,7 +406,7 @@ func _parse_service(d: Dictionary) -> ServicePattern:
 ## 시·종착역과 분기역은 항상 서고, 환승역은 서는 편이 많다.
 func randomize_express_stops(rng: RandomNumberGenerator, base_chance: float = 0.4, transfer_chance: float = 0.65) -> void:
 	for sp in services:
-		if not sp.is_express():
+		if not sp.is_express() or sp.fixed_stops:
 			continue
 		var stops := {}
 		for k in sp.route.size():

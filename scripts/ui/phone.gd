@@ -263,6 +263,8 @@ func _timetable_text(sid: String) -> String:
 			var kind := tr.service.kind_label()
 			var kind_tag := "" if kind.is_empty() else "[color=%s]%s[/color] " % [PURPLE, kind]
 			var mine := " [color=%s]◀ 탑승 중[/color]" % RED if tr == session.train else ""
+			if net.platform_count(sid) > 1:
+				kind_tag = "[color=%s][%d번][/color] " % [BLUE, tr.platform_at(i)] + kind_tag
 			out.append("%s %s(%s > %s) %s%s" % [GameClock.format_hhmm(tr.arr0(i)), kind_tag,
 					net.station_name(tr.station_at(0)), tr.dest_label, _status(tr, i), mine])
 	return "\n".join(out)

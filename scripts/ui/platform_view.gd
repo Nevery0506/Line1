@@ -101,7 +101,7 @@ func _door_centers() -> PackedFloat32Array:
 ## 현재 승강장에 보이는 열차와 애니메이션 상태
 func _platform_train() -> Dictionary:
 	var info := session.scheduler.train_near_platform(session.station_id, session.direction,
-			session.clock.time_sec, APPROACH_SEC, DEPART_SEC)
+			session.clock.time_sec, APPROACH_SEC, DEPART_SEC, session.platform_filter())
 	if info.is_empty():
 		return {}
 	var tr: Train = info["train"]
@@ -265,6 +265,20 @@ func _draw() -> void:
 
 	var sign_w := _sign_width(font)
 	_draw_station_sign(Rect2(roundf((w - sign_w) * 0.5), 6, sign_w, 46), font)
+	# 승강장이 나뉜 역: 승강장 번호와 이 승강장에 서는 열차
+	var net := session.network
+	if net.platform_count(session.station_id) > 1:
+		var plate := Rect2(roundf((w - sign_w) * 0.5) + sign_w + 6, 6, 34, 34)
+		if plate.end.x > w - 4:
+			plate.position.x = roundf((w - sign_w) * 0.5) - 40
+		draw_rect(plate, Color("1b1f27"))
+		draw_rect(plate.grow(-2), Color("f2c230"))
+		draw_string(font, Vector2(plate.position.x, plate.position.y + 26), str(session.platform), HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, 24, Color("1b1f27"))
+		var summary := "%d번 승강장: %s" % [session.platform, net.platform_summary(session.station_id, session.direction, session.platform)]
+		var sw := font.get_string_size(summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 10
+		var sr := Rect2(roundf((w - sw) * 0.5), 54, sw, 15)
+		draw_rect(sr, Color("1b1f27"))
+		draw_string(font, Vector2(sr.position.x + 5, sr.position.y + 12), summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f2c230"))
 
 
 func _draw_screen_doors(top: float, bottom: float, open: float) -> void:
