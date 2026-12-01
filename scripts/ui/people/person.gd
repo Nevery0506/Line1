@@ -30,6 +30,7 @@ var facing: int = 1
 var speed: float = 10.0      ## 게임 초당 픽셀
 var walk_phase: float = 0.0
 var is_player: bool = false
+var show_marker: bool = true   ## 플레이어 머리 위 표시 (꽉 찬 열차에서는 끈다)
 var alert: bool = false      ## 머리 위 "!" (빌런 표시)
 var act: String = ""         ## 지금 하는 동작
 var anim_t: float = 0.0      ## 동작 애니메이션 시간 (게임 초)
@@ -113,7 +114,7 @@ func draw(ci: CanvasItem, feet: Vector2, sitting: bool = false, scale: int = 1) 
 
 	var head_top := -16.0 if sitting else -20.0
 	_draw_act(ci, px, o, s, sitting, head_top, top, bottom)
-	if is_player:
+	if is_player and show_marker:
 		px.call(-2, head_top - 5, 5, 2, PLAYER_TOP)
 		px.call(-1, head_top - 3, 3, 1, PLAYER_TOP)
 	if alert:

@@ -1,4 +1,4 @@
-﻿; 1호선 생존기 Windows 설치 프로그램 (Inno Setup 6)
+﻿; 출근길 살아남기 Windows 설치 프로그램 (Inno Setup 6)
 ; 빌드: ISCC.exe /DAppVersion=0.1.0 installer\line1.iss
 ; 입력: build\windows\Line1.exe (x64), build\windows-arm64\Line1.exe (ARM64) — Godot 내보내기 결과
 ; 설치하는 PC가 ARM64(Snapdragon 등)면 ARM64 빌드를, 아니면 x64 빌드를 설치한다.
@@ -7,7 +7,7 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
-#define AppName "1호선 생존기"
+#define AppName "출근길 살아남기"
 #define AppExeName "Line1.exe"
 
 [Setup]

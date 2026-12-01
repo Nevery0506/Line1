@@ -5,7 +5,8 @@ extends Control
 ##   장면(승강장/차내) + 하단 LED 안내방송 + 좌상단 알림
 ##   LED 콘솔: 전광판 또는 다음 정차역 │ 행동 버튼(단축키)
 ## 조작: E/R 탑승·하차, Q 건너편, Space 배속, Tab 휴대전화(1~4 탭, ←/→ 역·노선), 1~9 이벤트 선택
-## 미니게임: 낑겨타기 E 연타, 자리 차지하기 ←/→ 연타, 졸음 이겨내기 W/A/S/D, 앉아 있을 때 R 일어서기
+## 차내: ←/→(A/D)로 이동, 빈자리 앞에 가면 앉는다, 앉아 있을 때 R 일어서기
+## 미니게임: 낑겨타기 E 연타, 졸음 이겨내기 W/A/S/D. 잠들면 화면이 검게 가려지고 깰 때로 건너뛴다.
 
 const TITLE_SCENE := "res://scenes/title.tscn"
 const TOAST_SEC := 3.0
@@ -51,6 +52,11 @@ var _keys: Dictionary = {}          ## Key -> Callable (현재 행동 버튼의 
 var _alight_button: Button
 var _phone_button: Button
 var _fast_button: Button
+var _sleep_cover: ColorRect     ## 잠든 동안 화면 전체를 가린다
+var _sleep_label: Label
+var _sleep_left := 0.0          ## 실제 초
+const SLEEP_HOLD_SEC := 2.2
+const SLEEP_FADE_SEC := 1.0
 
 
 func _ready() -> void:
@@ -85,6 +91,7 @@ func _ready() -> void:
 	session.event_started.connect(_on_event_started)
 	session.event_finished.connect(_on_event_finished)
 	session.mission_finished.connect(_on_mission_finished)
+	session.fell_asleep.connect(_on_fell_asleep)
 	retry_button.pressed.connect(_on_retry)
 	back_button.pressed.connect(_on_back)
 
@@ -117,6 +124,15 @@ func _process(delta: float) -> void:
 	if _phone_button != null:
 		_phone_button.text = "[Tab] 휴대전화" if phone.unread == 0 else "[Tab] 휴대전화 (%d)" % phone.unread
 	_update_comfort_ui()
+	_update_sleep_cover(delta)
+	if on_train and not phone.visible:
+		var dir := 0.0
+		if Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A):
+			dir -= 1.0
+		if Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D):
+			dir += 1.0
+		if dir != 0.0 and session.drowsy_prompt.is_empty():
+			train_view.move_player(dir, delta)
 
 	if _toast_left > 0.0:
 		_toast_left -= delta
@@ -136,8 +152,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			session.choose_option(key - KEY_1)
 	elif not session.squeeze.is_empty() and key == KEY_E:
 		session.squeeze_press()
-	elif not session.seat_contest.is_empty() and (key == KEY_LEFT or key == KEY_RIGHT):
-		session.seat_press(-1 if key == KEY_LEFT else 1)
 	elif not session.drowsy_prompt.is_empty() and key in [KEY_W, KEY_A, KEY_S, KEY_D]:
 		session.drowsy_press(OS.get_keycode_string(key))
 	elif phone.visible and key >= KEY_1 and key <= KEY_4:
@@ -287,6 +301,39 @@ func _build_comfort_ui() -> void:
 	row.add_child(_drowse_bar)
 	row.move_child(_drowse_bar, _pose_label.get_index() + 1)
 
+	# 잠: 화면 전체를 검게 가린다 (결과 창보다는 아래)
+	_sleep_cover = ColorRect.new()
+	_sleep_cover.color = Color.BLACK
+	_sleep_cover.visible = false
+	_sleep_cover.mouse_filter = Control.MOUSE_FILTER_STOP
+	_sleep_cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_sleep_cover)
+	move_child(_sleep_cover, result_panel.get_index())
+	_sleep_label = Label.new()
+	_sleep_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sleep_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sleep_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_sleep_label.add_theme_color_override("font_color", Color(0.6, 0.55, 0.85))
+	_sleep_cover.add_child(_sleep_label)
+
+
+func _on_fell_asleep() -> void:
+	_sleep_left = SLEEP_HOLD_SEC + SLEEP_FADE_SEC
+	_sleep_cover.modulate.a = 1.0
+	_sleep_cover.show()
+	phone.visible = false
+
+
+func _update_sleep_cover(delta: float) -> void:
+	if not _sleep_cover.visible:
+		return
+	_sleep_left -= delta
+	var dots := int((SLEEP_HOLD_SEC + SLEEP_FADE_SEC - _sleep_left) * 2.0) % 4
+	_sleep_label.text = "Z" + "z".repeat(dots) + "…"
+	_sleep_cover.modulate.a = clampf(_sleep_left / SLEEP_FADE_SEC, 0.0, 1.0)
+	if _sleep_left <= 0.0:
+		_sleep_cover.hide()
+
 
 func _update_comfort_ui() -> void:
 	var on_train := session.player_state == GameSession.PlayerState.ON_TRAIN
@@ -307,22 +354,11 @@ func _update_comfort_ui() -> void:
 		_mini_title.text = "출근길 지옥철! E를 연타해서 밀고 타자"
 		_mini_bar.value = session.squeeze["progress"]
 		_mini_hint.text = "문 닫히기까지 %.1f초" % (session.squeeze_time_left() / scale)
-	elif not session.seat_contest.is_empty():
-		var right: bool = int(session.seat_contest["dir"]) > 0
-		_mini_title.text = "빈자리 발견! %s 연타" % ("→" if right else "←")
-		_mini_bar.value = session.seat_contest["me"]
-		_mini_bar2.visible = true
-		_mini_bar2.value = session.seat_contest["rival"]
-		_mini_hint.text = "위: 나  아래: 경쟁 승객" + (" (배려석)" if session.seat_contest.get("priority", false) else "")
 	elif not session.drowsy_prompt.is_empty():
 		var left: float = float(session.drowsy_prompt["until"]) - session.clock.time_sec
 		_mini_title.text = "졸음이 쏟아진다…  [ %s ] 를 눌러라!" % session.drowsy_prompt["key"]
 		_mini_bar.value = 100.0 * clampf(left / float(session.drowsy_prompt["window"]), 0.0, 1.0)
 		_mini_hint.text = "틀리거나 놓치면 더 졸린다"
-	elif session.asleep:
-		_mini_title.text = "Zzz… 잠들었다"
-		_mini_bar.value = 0.0
-		_mini_hint.text = "열차가 어디까지 갔을까…"
 	else:
 		_mini.visible = false
 
@@ -330,6 +366,8 @@ func _update_comfort_ui() -> void:
 # ── 신호 처리 ──────────────────────────────────────────────
 
 func _on_announcement(text: String) -> void:
+	if session.asleep:
+		return   # 자는 동안 들린 안내방송은 모른다
 	ticker.show_text(text)
 
 
@@ -341,11 +379,15 @@ func _toggle_phone() -> void:
 
 ## 휴대전화 푸시 알림: 알림 탭에 쌓이고, 잠깐 토스트로도 보여 준다
 func _on_phone_alert(text: String) -> void:
+	if session.asleep:
+		return
 	phone.add_log("%s  %s" % [GameClock.format_hhmm(session.clock.time_sec), text], true)
 	_show_toast("[휴대전화] " + text)
 
 
 func _add_log(text: String) -> void:
+	if session.asleep and not text.begins_with("스르르"):
+		return
 	phone.add_log("%s  %s" % [GameClock.format_hhmm(session.clock.time_sec), text])
 	_show_toast(text)
 

@@ -802,11 +802,9 @@ func _test_comfort() -> void:
 	print("[서서 가기 / 앉아 가기]")
 	var s := _new_rush_session(2)
 	_board_first(s, 2.0)
-	s.seat_contest = {}
 	s.mental = 80.0
 	for k in 300:
 		s.advance_game_time(1.0)
-		s.seat_contest = {}
 	var standing_drop := 80.0 - s.mental
 	check(standing_drop > 1.0 and s.drowsiness == 0.0, "서서 5분: 멘탈 -%.1f, 졸음 없음" % standing_drop)
 	s.seated = true
@@ -842,23 +840,16 @@ func _test_minigames() -> void:
 	check(s2.player_state == GameSession.PlayerState.ON_PLATFORM, "느리게 밀면 문이 닫혀 못 탄다 (쉽지 않다)")
 	s2.dispose()
 
-	# 자리 차지하기
+	# 탄 역에서는 바로 내릴 수 없다 (E 연타 사고 방지)
 	var s3 := _new_rush_session(4)
 	_board_first(s3, 2.5)
-	s3._start_seat_contest()
-	var dir: int = s3.seat_contest["dir"]
-	while not s3.seat_contest.is_empty():
-		s3.seat_press(dir)
-		s3.seat_press(dir)
-		s3.advance_game_time(1.0)
-	check(s3.seated, "빈자리 방향을 빠르게 연타하면 앉는다")
-	s3.seated = false
-	s3._start_seat_contest()
-	dir = s3.seat_contest["dir"]
-	while not s3.seat_contest.is_empty():
-		s3.seat_press(-dir)
-		s3.advance_game_time(1.0)
-	check(not s3.seated, "반대 방향을 누르면 경쟁 승객이 먼저 앉는다")
+	check(not s3.can_alight(), "방금 탄 역에서는 하차 불가 (연타하다 내려 버리지 않는다)")
+	# 자리 차지하기: 차내 화면에서 빈자리까지 걸어가면 sit_down()
+	check(s3.can_move(), "서 있으면 차내에서 이동할 수 있다")
+	s3.sit_down(false)
+	check(s3.seated and not s3.can_move(), "빈자리에 닿으면 앉는다 (앉으면 이동 불가)")
+	s3.stand_up()
+	check(not s3.seated, "R로 일어선다")
 
 	# 졸음 이겨내기
 	s3.seated = true
@@ -880,8 +871,9 @@ func _test_minigames() -> void:
 			break
 	check(slept, "졸음을 무시하면 잠들어 버린다 (%d초 만에)" % int(s3.clock.time_sec - t0))
 	var station_before := s3.station_id
-	while s3.asleep and s3.player_state == GameSession.PlayerState.ON_TRAIN:
-		s3.advance_game_time(1.0)
+	var t_sleep := s3.clock.time_sec
+	s3.skip_sleep()
+	check(not s3.asleep and s3.clock.time_sec - t_sleep >= 140.0, "잠들면 깰 때까지 한 번에 건너뛴다 (%d초)" % int(s3.clock.time_sec - t_sleep))
 	check(not s3.asleep and s3.station_id != station_before, "깨어 보니 %s → %s (정거장을 지나쳤다)" % [_net.station_name(station_before), _net.station_name(s3.station_id)])
 
 	# 배려석 양보

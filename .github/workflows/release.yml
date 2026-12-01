@@ -183,4 +183,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = (Get-ChildItem dist -File).FullName
-          gh release create "v$($env:VERSION)" @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "1호선 생존기 v$($env:VERSION)" --notes-file release_notes.md
+          gh release create "v$($env:VERSION)" @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "출근길 살아남기 v$($env:VERSION)" --notes-file release_notes.md

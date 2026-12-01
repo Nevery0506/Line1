@@ -45,29 +45,72 @@ theme_override_constants/separation = 6
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.69, 0, 1)
 theme_override_font_sizes/font_size = 36
-text = "1호선 생존기"
+text = "출근길 살아남기"
 horizontal_alignment = 1
 
 [node name="Sub" type="Label" parent="Center/Box"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.65, 0.72, 0.8, 1)
-text = "제한시간 안에 목적지까지 살아서 도착하라"
+text = "오늘도 1호선을 타고 제시간에 출근하라"
 horizontal_alignment = 1
 
 [node name="Spacer" type="Control" parent="Center/Box"]
 custom_minimum_size = Vector2(0, 8)
 layout_mode = 2
 
-[node name="Missions" type="VBoxContainer" parent="Center/Box"]
+[node name="Menu" type="VBoxContainer" parent="Center/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_constants/separation = 6
+
+[node name="StartButton" type="Button" parent="Center/Box/Menu"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+text = "게임 시작"
+
+[node name="SettingsButton" type="Button" parent="Center/Box/Menu"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+text = "설정"
+
+[node name="QuitButton" type="Button" parent="Center/Box/Menu"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+text = "게임 종료"
+
+[node name="StartPage" type="VBoxContainer" parent="Center/Box"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Missions" type="VBoxContainer" parent="Center/Box/StartPage"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 0)
 layout_mode = 2
 theme_override_constants/separation = 3
 
-[node name="QuitButton" type="Button" parent="Center/Box"]
+[node name="StartBack" type="Button" parent="Center/Box/StartPage"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "종료"
+text = "뒤로"
+
+[node name="SettingsPage" type="VBoxContainer" parent="Center/Box"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="SettingsBack" type="Button" parent="Center/Box/SettingsPage"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "뒤로"
 
 [node name="VersionLabel" type="Label" parent="."]
 unique_name_in_owner = true
@@ -77,7 +120,7 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -120.0
+offset_left = -160.0
 offset_top = -18.0
 offset_right = -6.0
 offset_bottom = -4.0

@@ -1,10 +1,14 @@
 extends Control
-## 타이틀 + 미션 선택 화면. 새 버전이 있으면 업데이트 여부를 묻는다.
+## 타이틀: 게임 시작 / 설정 / 게임 종료. 새 버전이 있으면 업데이트 여부를 묻는다.
+## 게임 시작 → 난이도·미션 선택, 설정 → 화면 크기
 
 const MAIN_SCENE := "res://scenes/main.tscn"
 
 @onready var missions_box: VBoxContainer = %Missions
 @onready var quit_button: Button = %QuitButton
+@onready var menu: VBoxContainer = %Menu
+@onready var start_page: VBoxContainer = %StartPage
+@onready var settings_page: VBoxContainer = %SettingsPage
 @onready var version_label: Label = %VersionLabel
 @onready var update_panel: PanelContainer = %UpdatePanel
 @onready var update_title: Label = %UpdateTitle
@@ -66,11 +70,23 @@ func _ready() -> void:
 		mb.pressed.connect(Game.apply_display_mode.bind(mode))
 		disp_row.add_child(mb)
 		_display_buttons[mode] = mb
-	quit_button.get_parent().add_child(disp_row)
-	quit_button.get_parent().move_child(disp_row, quit_button.get_index())
-	quit_button.pressed.connect(func() -> void: get_tree().quit())
+	settings_page.add_child(disp_row)
+	settings_page.move_child(disp_row, 0)
+	var keys_hint := Label.new()
+	keys_hint.text = "F11 / Alt+Enter: 전체화면 전환"
+	keys_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	keys_hint.add_theme_color_override("font_color", Color(0.65, 0.72, 0.8))
+	settings_page.add_child(keys_hint)
+	settings_page.move_child(keys_hint, 1)
 
-	version_label.text = "v" + Updater.current_version
+	quit_button.pressed.connect(func() -> void: get_tree().quit())
+	%StartButton.pressed.connect(_show_page.bind(start_page))
+	%SettingsButton.pressed.connect(_show_page.bind(settings_page))
+	%StartBack.pressed.connect(_show_page.bind(menu))
+	%SettingsBack.pressed.connect(_show_page.bind(menu))
+	_show_page(menu)
+
+	version_label.text = "v%s  BETA" % Updater.current_version
 	update_button.pressed.connect(_on_update_pressed)
 	later_button.pressed.connect(_on_later_pressed)
 	Updater.update_available.connect(_show_update)
@@ -80,6 +96,17 @@ func _ready() -> void:
 		_show_update(Updater.latest)  # 미션에서 돌아왔을 때 다시 묻기
 	else:
 		Updater.check_for_updates()
+
+
+func _show_page(page: Control) -> void:
+	for p: Control in [menu, start_page, settings_page]:
+		p.visible = p == page
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and not menu.visible:
+		_show_page(menu)
+		get_viewport().set_input_as_handled()
 
 
 ## 쉬움·보통: 실제 1호선 미션 (급행 정차역은 매번 무작위)

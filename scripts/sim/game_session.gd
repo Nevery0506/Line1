@@ -11,6 +11,7 @@ signal event_finished(result_text: String)
 signal mission_finished(success: bool, reason: String)
 signal incident_started(info: Dictionary)       ## 운행 장애 발생 (휴대전화 지연 안내)
 signal phone_alert(text: String)                ## 휴대전화 푸시 알림 (묶인 열차 등)
+signal fell_asleep                              ## 잠들었다 (화면을 검게 가린 뒤 깰 때로 건너뛴다)
 signal minigame_changed                         ## 낑겨타기·자리 차지하기·졸음 미니게임 시작/끝
 
 enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED }
@@ -36,9 +37,6 @@ const SEAT_EXIT_SEC := 6.0           ## 앉아 있다 내리려면 문 닫히기
 # ── 미니게임 ──
 const SQUEEZE_CROWD := 0.55          ## 이 혼잡도 이상이면 탈 때 낑겨타기
 const SQUEEZE_PUSH := 10.0           ## E 한 번에 들어가는 정도
-const SEAT_PUSH := 9.0               ## ←/→ 한 번에 빈자리로 가는 정도
-const SEAT_WRONG := 10.0             ## 반대 방향을 누르면 뒤로 밀림
-const SEAT_TIMEOUT := 25.0
 const DROWSY_KEYS := ["W", "A", "S", "D"]
 const EVENT_COOLDOWN := 75.0         ## 진상 이벤트 사이 최소 간격(게임 초)
 
@@ -74,8 +72,8 @@ var priority_seat: bool = false       ## 교통약자 배려석에 앉았는지
 var drowsiness: float = 0.0           ## 0~100
 var asleep: bool = false
 var _sleep_until: float = 0.0
+var _slept_at: float = 0.0
 var squeeze: Dictionary = {}          ## 낑겨타기: { train, progress, decay }
-var seat_contest: Dictionary = {}     ## 자리 차지하기: { me, rival, dir, rate, until }
 var drowsy_prompt: Dictionary = {}    ## 졸음 이겨내기: { key, until, window }
 var _next_prompt_at: float = 0.0
 var _last_event_t: float = -INF
@@ -88,6 +86,7 @@ var _incident_wait: float = 0.0
 var _held_check_wait: float = 0.0
 var _held_notified: Dictionary = {}   ## "열차id:역" -> true
 var _pending_depot: bool = false
+var _boarded_at: String = ""          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
 
 
 func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Dictionary, seed_value: int = -1,
@@ -138,6 +137,15 @@ func tick(real_delta: float) -> void:
 	if is_finished() or has_active_event():
 		return
 	advance_game_time(clock.step(real_delta))
+	skip_sleep()
+
+
+## 잠들면 깰 때까지 시간을 한 번에 건너뛴다 (화면은 검게 가려져 어디를 지났는지 알 수 없다).
+func skip_sleep() -> void:
+	var guard := 0
+	while asleep and not is_finished() and not has_active_event() and guard < 400:
+		advance_game_time(5.0)
+		guard += 1
 
 
 func advance_game_time(game_sec: float) -> void:
@@ -218,11 +226,9 @@ func _board_now(tr: Train) -> void:
 	train = tr
 	player_state = PlayerState.ON_TRAIN
 	seated = false
-	notice.emit("%s 열차에 탔다." % tr.display_name())
+	_boarded_at = "%d:%d" % [tr.id, tr.index_of(station_id)]
+	notice.emit("%s 열차에 탔다. (←/→: 이동, 빈자리 앞에 가면 앉는다)" % tr.display_name())
 	state_changed.emit()
-	# 한산하면 바로 빈자리 경쟁
-	if rng.randf() < clampf(1.0 - crowd_level() * 1.3, 0.0, 0.8):
-		_start_seat_contest()
 
 
 func can_alight() -> bool:
@@ -230,6 +236,9 @@ func can_alight() -> bool:
 		return false
 	var st := train.status_at(clock.time_sec)
 	if st["phase"] != Train.Phase.DWELLING:
+		return false
+	# 방금 탄 역에서는 바로 내릴 수 없다 (E 연타로 밀고 타다가 그대로 내려 버리는 사고 방지)
+	if "%d:%d" % [train.id, st["index"]] == _boarded_at:
 		return false
 	if seated:
 		# 앉아 있으면 문까지 나가는 시간이 필요하다 (붐빌수록 오래)
@@ -406,7 +415,7 @@ func _next_stop_announcement(tr: Train, j: int) -> String:
 
 
 func _maybe_start_event(where: String = "train") -> void:
-	if villains == null or has_active_event() or is_minigame_active():
+	if villains == null or asleep or has_active_event() or is_minigame_active():
 		return
 	if clock.time_sec - _last_event_t < EVENT_COOLDOWN:
 		return
@@ -456,8 +465,7 @@ func _tick_comfort(dt: float) -> void:
 			asleep = false
 			drowsiness = 30.0
 			clock.fast = false
-			var here := network.station_call(train.station_at(train.status_at(t)["index"])) if train != null else "어딘가"
-			notice.emit("헉! 깜빡 잠들었다… 여기는 %s 부근이다." % here)
+			notice.emit("헉! 깜빡 잠들었다… 여기가 어디지? %d분쯤 지난 것 같다." % int(round((t - _slept_at) / 60.0)))
 			minigame_changed.emit()
 			state_changed.emit()
 		return
@@ -469,7 +477,6 @@ func _tick_comfort(dt: float) -> void:
 	else:
 		mental = maxf(0.0, mental - (STAND_DRAIN_BASE + STAND_DRAIN_CROWD * crowd) * dt)
 		drowsiness = maxf(0.0, drowsiness - DROWSY_FADE * dt)
-	_tick_seat_contest(dt)
 	_tick_drowsy(t)
 	if mental <= 0.0:
 		_finish(false, "멘탈이 바닥났다. 오늘은 그냥 집에 가겠습니다…")
@@ -483,13 +490,12 @@ func is_transfer_station(sid: String) -> bool:
 
 
 func is_minigame_active() -> bool:
-	return not squeeze.is_empty() or not seat_contest.is_empty() or not drowsy_prompt.is_empty()
+	return not squeeze.is_empty() or not drowsy_prompt.is_empty()
 
 
 func _end_minigames() -> void:
 	var had := is_minigame_active()
 	squeeze = {}
-	seat_contest = {}
 	drowsy_prompt = {}
 	if had:
 		minigame_changed.emit()
@@ -537,7 +543,7 @@ func squeeze_time_left() -> float:
 func _on_my_train_stopped(_i: int) -> void:
 	if seated:
 		# 교통약자 배려석: 가끔 양보해야 할 승객이 탄다
-		if priority_seat and active_event.is_empty() and rng.randf() < 0.3:
+		if priority_seat and not asleep and active_event.is_empty() and rng.randf() < 0.3:
 			active_event = {
 				"name": "교통약자 배려석", "text": "지팡이를 짚은 어르신이 타서 내 앞에 섰다. 나는 배려석에 앉아 있다.",
 				"choices": [
@@ -548,57 +554,22 @@ func _on_my_train_stopped(_i: int) -> void:
 			clock.fast = false
 			event_started.emit(active_event)
 		return
-	# 환승역에서는 승객이 한꺼번에 내려 빈자리가 많이 난다
-	var chance := clampf(0.85 - crowd_level() * 0.7, 0.15, 0.85)
-	if is_transfer_station(train.station_at(_i)):
-		chance = minf(0.9, chance + 0.45)
-	if seat_contest.is_empty() and rng.randf() < chance:
-		_start_seat_contest()
 
 
-func _start_seat_contest() -> void:
-	if seated or not seat_contest.is_empty():
+## 차내 화면에서 플레이어가 빈자리 앞까지 걸어가면 앉는다 (경쟁 승객보다 먼저 닿아야 한다).
+func sit_down(is_priority: bool = false) -> void:
+	if seated or player_state != PlayerState.ON_TRAIN or asleep:
 		return
-	var crowd := crowd_level()
-	seat_contest = {
-		"me": 0.0, "rival": 0.0, "dir": 1 if rng.randf() < 0.5 else -1,
-		"rate": lerpf(4.0, 9.0, crowd), "until": clock.time_sec + SEAT_TIMEOUT,
-		"priority": rng.randf() < 0.2,
-	}
-	clock.fast = false
-	minigame_changed.emit()
-
-
-## dir: -1 왼쪽, 1 오른쪽
-func seat_press(dir: int) -> void:
-	if seat_contest.is_empty():
-		return
-	if dir == int(seat_contest["dir"]):
-		seat_contest["me"] = float(seat_contest["me"]) + SEAT_PUSH
-	else:
-		seat_contest["me"] = maxf(0.0, float(seat_contest["me"]) - SEAT_WRONG)
-	if seat_contest["me"] >= 100.0:
-		_win_seat()
-
-
-func _tick_seat_contest(dt: float) -> void:
-	if seat_contest.is_empty():
-		return
-	seat_contest["rival"] = float(seat_contest["rival"]) + float(seat_contest["rate"]) * dt
-	if seat_contest["rival"] >= 100.0 or clock.time_sec >= float(seat_contest["until"]):
-		seat_contest = {}
-		mental = maxf(0.0, mental - 3.0)
-		notice.emit("옆 사람이 먼저 앉았다… (멘탈 -3)")
-		minigame_changed.emit()
-
-
-func _win_seat() -> void:
-	priority_seat = seat_contest.get("priority", false)
-	seat_contest = {}
 	seated = true
+	priority_seat = is_priority
 	notice.emit("앉았다! 멘탈이 회복되지만 졸음이 올 수 있다. (R: 일어서기)" + (" [교통약자 배려석]" if priority_seat else ""))
 	minigame_changed.emit()
 	state_changed.emit()
+
+
+## 서서 자리를 옮길 수 있는지 (차내 화면 이동)
+func can_move() -> bool:
+	return player_state == PlayerState.ON_TRAIN and not seated and not asleep and not has_active_event()
 
 
 func stand_up() -> void:
@@ -653,8 +624,10 @@ func _tick_drowsy(t: float) -> void:
 func _fall_asleep(t: float) -> void:
 	asleep = true
 	drowsy_prompt = {}
+	_slept_at = t
 	_sleep_until = t + rng.randf_range(150.0, 360.0)
-	clock.fast = true   # 잠든 동안은 시간이 훅 지나간다
+	clock.fast = false   # 잠든 동안은 skip_sleep()으로 한 번에 건너뛴다
+	fell_asleep.emit()
 	notice.emit("스르르… 잠들어 버렸다.")
 	minigame_changed.emit()
 	state_changed.emit()

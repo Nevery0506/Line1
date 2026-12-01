@@ -6,6 +6,9 @@ extends Control
 ## - 롱시트에 앉은 승객, 서 있는 승객(3줄), 역마다 타고 내리는 승객. 출퇴근 시간엔 늘 꽉 찬다.
 ## - 환승역: 승객이 한꺼번에 우르르 내린 뒤, 잠시 후 한꺼번에 우르르 탄다 (빈자리도 새 승객이 채운다).
 ## - 진상 이벤트가 일어나면 근처 승객이 그 진상을 연기한다 (VillainActor)
+## - 서 있으면 ←/→(A/D)로 직접 움직이고, 빈자리 앞에 닿으면 자동으로 앉는다. 주변 승객도 빈자리를 노린다.
+## - 아주 붐비면 앞줄(카메라 쪽)까지 사람이 들어차 플레이어가 가려진다.
+## - 급행이 통과역을 지날 때는 창밖으로 승강장이 휙 지나간다.
 ## (노선·다음 정차역 정보는 화면 위 열차 위치 정보와 아래 LED 콘솔이 보여 준다)
 
 const WALL := Color("d8dde3")
@@ -21,6 +24,10 @@ const SEAT_W := 150.0       ## 좌석 한 구간 폭 (7인석)
 const DOOR_W := 46.0
 const MAX_SPEED := 90.0     ## 최고 속도일 때 창밖 풍경 이동(게임 초당 px)
 const PEOPLE_SCALE := 3     ## 차내는 가까이서 보는 화면이라 승객을 3배로 그린다
+const FRONT_LANE := -1      ## 플레이어보다 앞(카메라 쪽)에 서는 줄
+const SIT_REACH := 5.0      ## 빈자리와 이만큼 가까우면 앉는다
+const PASS_WINDOW := 6.0    ## 통과역 앞뒤 이 시간(게임 초) 동안 창밖에 승강장이 보인다
+const PASS_SIGN_GAP := 170.0
 
 var session: GameSession
 var crowd := Crowd.new(2)
@@ -34,11 +41,33 @@ var _seat_x: float = -1.0       ## 플레이어가 앉은 자리 (앉아 있지 
 var _last_t := -1.0
 var _train_id := -1
 var _handled_stop := ""
+var _front_spawn_pending := false
+var _passing := ""          ## 지금 통과 중인 역 이름 (급행)
 
 
 func _ready() -> void:
 	player.is_player = true
 	crowd.lanes = 3
+
+
+## 이 열차의 혼잡도: 시간대·역 혼잡도에 열차마다 차이(급행은 더 붐빈다)를 더한다
+func _train_level() -> float:
+	var tr := session.train
+	var bias := (float(absi(tr.id * 7919) % 100) / 100.0 - 0.5) * 0.3
+	if tr.is_express():
+		bias += 0.1
+	return clampf(session.crowd_level() + bias, 0.0, 1.0)
+
+
+## 플레이어 이동 (main.gd가 ←/→·A/D 입력으로 실제 시간 기준 호출). dir: -1 왼쪽, 1 오른쪽
+func move_player(dir: float, real_delta: float) -> void:
+	if session == null or not session.can_move() or _seat_x >= 0.0:
+		return
+	var level := _train_level()
+	var spd := lerpf(110.0, 45.0, clampf(level, 0.0, 1.0))   # 붐비면 비집고 가느라 느리다
+	player.x = clampf(player.x + dir * spd * real_delta, 12.0, size.x - 12.0)
+	player.target_x = player.x
+	player.anim_t += real_delta * 6.0
 
 
 func _process(_delta: float) -> void:
@@ -94,7 +123,7 @@ func _seat_positions() -> PackedFloat32Array:
 func _update_crowd(dt: float) -> void:
 	var tr := session.train
 	var t := session.clock.time_sec
-	var level := session.crowd_level()
+	var level := _train_level()
 	crowd.width = size.x
 	if tr.id != _train_id:
 		_train_id = tr.id
@@ -110,6 +139,7 @@ func _update_crowd(dt: float) -> void:
 		var key := "%d:%d" % [tr.id, st["index"]]
 		if doors_open and _handled_stop != key:
 			_handled_stop = key
+			_front_spawn_pending = true
 			if session.is_transfer_station(tr.station_at(st["index"])):
 				# 환승역: 우르르 내리고, 잠시 뒤 우르르 탄다
 				crowd.leave_some(_door_centers(), 0.75)
@@ -124,6 +154,11 @@ func _update_crowd(dt: float) -> void:
 	else:
 		_wave_at = -1.0
 	crowd.update(dt, doors_open)
+	player.show_marker = level < 0.88   # 꽉 찬 열차에서는 내가 어디 있는지 표시하지 않는다
+	if not doors_open:
+		_top_up_front(level)
+	_rivals_seek(dt, level)
+	_try_auto_sit()
 	_update_player_seat()
 	villain.update(session, player)
 
@@ -145,6 +180,87 @@ func _update_player_seat() -> void:
 		_seat_x = -1.0
 
 
+## 비어 있는 좌석인지: 앉은 사람도, 앉으러 가는 사람이 이미 거의 닿은 것도 아니면 빈자리
+func _seat_free(sx: float, ignore_walkers: bool) -> bool:
+	if _seat_x >= 0.0 and absf(sx - _seat_x) < 1.0:
+		return false
+	for p in crowd.people:
+		if p.state == Person.State.SIT and absf(p.x - sx) < 1.0:
+			return false
+		if not ignore_walkers and p.sit_on_arrive and absf(p.target_x - sx) < 1.0:
+			return false
+	return true
+
+
+func _is_priority_seat(sx: float) -> bool:
+	for s in _sections():
+		if s["priority"] and sx >= float(s["seat_x"]) and sx <= float(s["seat_x"]) + SEAT_W:
+			return true
+	return false
+
+
+## 서 있는 플레이어가 빈자리 앞에 닿으면 앉는다. 그 자리로 오던 승객은 단념하고 선다.
+func _try_auto_sit() -> void:
+	if not session.can_move() or _seat_x >= 0.0:
+		return
+	for sx in _seat_positions():
+		if absf(sx - player.x) > SIT_REACH or sx < 6.0 or sx > size.x - 6.0 or not _seat_free(sx, true):
+			continue
+		for p in crowd.people:
+			if p.sit_on_arrive and absf(p.target_x - sx) < 1.0:
+				p.sit_on_arrive = false
+				p.target_x = sx + (14.0 if p.x > sx else -14.0)
+		player.x = sx
+		session.sit_down(_is_priority_seat(sx))
+		return
+
+
+## 빈자리가 나면 근처에 서 있던 승객이 잠시 뒤 그 자리로 간다 (붐빌수록 빨리 채워진다)
+func _rivals_seek(dt: float, level: float) -> void:
+	if dt <= 0.0:
+		return
+	var rate := lerpf(0.04, 0.12, clampf(level, 0.0, 1.0))   # 빈자리 하나당 게임 초당 확률
+	for sx in _seat_positions():
+		if sx < 6.0 or sx > size.x - 6.0 or not _seat_free(sx, false) or crowd.rng.randf() > rate * dt:
+			continue
+		var best: Person = null
+		for p in crowd.people:
+			if p.is_player or p.state != Person.State.WAIT or p.lane == FRONT_LANE:
+				continue
+			if absf(p.x - sx) < 140.0 and (best == null or absf(p.x - sx) < absf(best.x - sx)):
+				best = p
+		if best != null:
+			best.target_x = sx
+			best.sit_on_arrive = true
+			best.state = Person.State.WALK
+
+
+## 아주 붐비면 플레이어 앞줄까지 사람이 찬다 (문이 열렸을 때 들어온 걸로 친다)
+func _top_up_front(level: float) -> void:
+	if not _front_spawn_pending:
+		return
+	_front_spawn_pending = false
+	var target := int(clampf(inverse_lerp(0.7, 0.92, level), 0.0, 1.0) * 36.0)
+	var have := 0
+	for p in crowd.people:
+		if p.lane == FRONT_LANE and p.state != Person.State.BOARD and p.state != Person.State.LEAVE:
+			have += 1
+	_add_front(target - have)
+
+
+## 앞줄 승객 n명. 처음 채울 때(even)는 빈틈없이 고르게 세운다.
+func _add_front(n: int, even: bool = false) -> void:
+	for k in n:
+		var x := crowd.rng.randf_range(8.0, size.x - 8.0)
+		if even:
+			x = (float(k) + 0.5) * size.x / float(n) + crowd.rng.randf_range(-4.0, 4.0)
+		var p := Person.new(crowd.rng.randi(), x, FRONT_LANE)
+		p.target_x = p.x
+		p.state = Person.State.WAIT
+		p.anim_t = crowd.rng.randf() * 3.0
+		crowd.people.append(p)
+
+
 func _build_crowd(level: float) -> void:
 	crowd.clear()
 	var spots := PackedFloat32Array()
@@ -160,6 +276,8 @@ func _build_crowd(level: float) -> void:
 			p.state = Person.State.SIT
 			crowd.people.append(p)
 	crowd.fill(int(level * 16.0))
+	_front_spawn_pending = false
+	_add_front(int(clampf(inverse_lerp(0.7, 0.92, level), 0.0, 1.0) * 36.0), true)
 	var doors := _door_centers()
 	player.x = doors[mini(1, doors.size() - 1)] - 12.0
 	player.target_x = player.x
@@ -212,12 +330,16 @@ func _draw() -> void:
 	var station_name := ""
 	if dwelling:
 		station_name = session.network.station_name(tr.station_at(st["index"]))
+	_passing = "" if near_station else _passing_station(tr, t)
 
 	for s in _sections():
 		var sx: float = s["seat_x"]
 		var dx: float = s["door_x"]
 		# 창문과 창밖
-		_draw_outside(Rect2(sx + 10, win_top, SEAT_W - 20, win_h), near_station, station_name)
+		if not _passing.is_empty():
+			_draw_passing(Rect2(sx + 10, win_top, SEAT_W - 20, win_h))
+		else:
+			_draw_outside(Rect2(sx + 10, win_top, SEAT_W - 20, win_h), near_station, station_name)
 		# 손잡이
 		for k in 4:
 			var hx := sx + 20 + k * 36 + bob
@@ -253,12 +375,16 @@ func _draw() -> void:
 		if p.state == Person.State.SIT:
 			p.draw(self, Vector2(p.x, floor_y - 17 + bob), true, ps)
 	for p in crowd.sorted_for_draw():
-		if p.state != Person.State.SIT:
+		if p.state != Person.State.SIT and p.lane != FRONT_LANE:
 			p.draw(self, Vector2(p.x, floor_y + 26 - p.lane * 9 + bob), false, ps)
 	if _seat_x >= 0.0:
 		player.draw(self, Vector2(_seat_x, floor_y - 17 + bob), true, ps)
 	else:
 		player.draw(self, Vector2(player.x, floor_y + 30 + bob), false, ps)
+	# 앞줄 승객은 플레이어 앞에 그린다 (꽉 찬 열차에서는 내가 어디 있는지 안 보인다)
+	for p in crowd.people:
+		if p.state != Person.State.SIT and p.lane == FRONT_LANE:
+			p.draw(self, Vector2(p.x, floor_y + 32 + bob), false, ps)
 
 	if session.block_next_alight:
 		draw_string(font, Vector2(0, h - 2), "! 출입문 앞이 막혀 있다", HORIZONTAL_ALIGNMENT_CENTER, w, 12, LedStyle.RED)
@@ -302,6 +428,55 @@ func _draw_outside(r: Rect2, at_station: bool, station_name: String) -> void:
 			draw_rect(Rect2(r.position.x + px, r.position.y, 2, r.size.y), Color("3a3f48"))
 		px += 70.0
 	draw_rect(Rect2(r.position.x, r.end.y - 6, r.size.x, 6), Color("4a4f57"))
+
+
+## 급행이 서지 않는 역을 지나는 중이면 그 역 이름
+func _passing_station(tr: Train, t: float) -> String:
+	var st := tr.status_at(t)
+	if st["phase"] != Train.Phase.RUNNING:
+		return ""
+	var i: int = st["index"]
+	for k in [i - 1, i]:
+		if k <= 0 or k > tr.last_index() or tr.stops_at_index(k):
+			continue
+		if absf(tr.arr(k) - t) <= PASS_WINDOW:
+			return session.network.station_name(tr.station_at(k))
+	return ""
+
+
+## 통과역: 승강장 기둥·역명판·기다리는 사람들이 빠르게 휙휙 지나간다 (창문마다 같은 장면을 이어 그린다)
+func _draw_passing(r: Rect2) -> void:
+	draw_rect(r, PLATFORM_WALL)
+	var x := -fmod(_scroll * 1.6, 28.0)
+	while x < r.end.x:
+		if x >= r.position.x:
+			draw_rect(Rect2(x, r.position.y, 3, r.size.y), Color("8e887c"))
+		x += 28.0
+	# 승강장에서 기다리는 사람들 (흐릿한 덩어리)
+	var px := -fmod(_scroll * 1.6, 19.0)
+	var idx := int(floor(_scroll * 1.6 / 19.0))
+	while px < r.end.x:
+		var hgt := 9.0 + float(absi(idx * 7919) % 6)
+		var x0 := maxf(px, r.position.x)
+		var x1 := minf(px + 8.0, r.end.x)
+		if x1 > x0 and absi(idx * 31) % 3 != 0:
+			draw_rect(Rect2(x0, r.end.y - 6 - hgt, x1 - x0, hgt), Color("4b5563").lerp(PLATFORM_WALL, 0.3))
+		px += 19.0
+		idx += 1
+	# 역명판
+	var font := get_theme_default_font()
+	var sx := -fmod(_scroll * 1.6, PASS_SIGN_GAP)
+	while sx < r.end.x:
+		var sign := Rect2(sx, r.position.y + 5, 60, 14)
+		var clip := sign.intersection(r)
+		if clip.size.x > 0.0:
+			draw_rect(clip, Color.WHITE)
+			if clip.size.x >= sign.size.x - 0.5:
+				draw_rect(Rect2(sign.position.x, sign.end.y - 3, sign.size.x, 3), LedStyle.LINE1_BLUE)
+				draw_string(font, Vector2(sign.position.x, sign.position.y + 10), _passing,
+						HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Color("111111"))
+		sx += PASS_SIGN_GAP
+	draw_rect(Rect2(r.position.x, r.end.y - 6, r.size.x, 6), Color("f2c230").darkened(0.2))
 
 
 ## 시간대에 따른 하늘색 (새벽 → 낮 → 노을 → 밤)
