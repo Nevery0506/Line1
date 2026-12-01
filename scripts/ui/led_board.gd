@@ -33,8 +33,13 @@ func _draw() -> void:
 	var header := "%s  %s" % [net.station_name(session.station_id), net.direction_label(session.station_id, session.direction)]
 	if net.platform_count(session.station_id) > 1:
 		header = "%s %d번  %s" % [net.station_name(session.station_id), session.platform, net.direction_label(session.station_id, session.direction)]
-	draw_string(font, Vector2(4, LedStyle.baseline_y(font, font_size, 0, line_h)), header,
-			HORIZONTAL_ALIGNMENT_LEFT, size.x - 8, font_size, LedStyle.GREEN)
+	var hf: Font = font
+	var hs := font_size
+	if font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > size.x - 8:
+		hf = UiFit.SMALL_FONT
+		hs = UiFit.SMALL_SIZE
+	draw_string(hf, Vector2(4, LedStyle.baseline_y(font, font_size, 0, line_h)), header,
+			HORIZONTAL_ALIGNMENT_LEFT, size.x - 8, hs, LedStyle.GREEN)
 
 	var list := session.scheduler.upcoming(session.station_id, session.direction, session.clock.time_sec, rows, session.platform_filter())
 	for r in rows:
@@ -46,7 +51,13 @@ func _draw() -> void:
 		var info: Dictionary = list[r]
 		var tr: Train = info["train"]
 		var c := LedStyle.RED if tr.is_express() else LedStyle.AMBER
-		draw_string(font, Vector2(4, y), "%s  %s" % [prefix, tr.display_name()], HORIZONTAL_ALIGNMENT_LEFT, size.x * 0.7, font_size, c)
+		var row_text := "%s  %s" % [prefix, tr.display_name()]
+		var rf: Font = font
+		var rs := font_size
+		if font.get_string_size(row_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > size.x * 0.7:
+			rf = UiFit.SMALL_FONT   # 행선지 이름이 길면 작은 글꼴
+			rs = UiFit.SMALL_SIZE
+		draw_string(rf, Vector2(4, y), row_text, HORIZONTAL_ALIGNMENT_LEFT, size.x * 0.7, rs, c)
 		draw_string(font, Vector2(0, y), _eta_text(info, session.station_id, session.clock.time_sec), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4, font_size, c)
 	LedStyle.draw_dot_mask(self, rect)
 

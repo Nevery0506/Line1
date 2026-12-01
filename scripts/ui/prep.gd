@@ -188,12 +188,14 @@ func _refresh() -> void:
 		var id := profile.slots[k]
 		var b := _slot_buttons[k]
 		if id.is_empty():
-			b.text = "%s: 비어 있음" % Profile.SLOT_KEYS[k]
+			b.text = "%s: 빈 칸" % Profile.SLOT_KEYS[k]
 			b.tooltip_text = ""
 		else:
 			var it := profile.item(id)
 			b.text = "%s: %s" % [Profile.SLOT_KEYS[k], it.get("short", it.get("name", id))]
 			b.tooltip_text = "%s\n%s" % [it.get("name", ""), it.get("desc", "")]
+		b.clip_text = false
+		UiFit.fit_button(b, b.custom_minimum_size.x - 8.0)
 	if _shop.visible:
 		_fill_shop()
 

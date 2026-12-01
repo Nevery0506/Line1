@@ -739,7 +739,9 @@ func _draw_bottom(font: Font) -> void:
 	var text := _cur_text()
 	if mode == Mode.PLAY:
 		var shown := text.substr(0, int(_typed))
-		draw_multiline_string(font, Vector2(14, 314), shown, HORIZONTAL_ALIGNMENT_LEFT, 376, 12, 2, Color.WHITE)
+		# 길면 작은 글꼴로 3줄까지
+		var small: bool = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > 376 * 2 - 20
+		draw_multiline_string(UiFit.SMALL_FONT if small else font, Vector2(14, 312), shown, HORIZONTAL_ALIGNMENT_LEFT, 376, 10 if small else 12, 3, Color.WHITE)
 		if _typed >= text.length() and fmod(_t, 0.6) < 0.4:
 			draw_string(font, Vector2(380, 350), "▼", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AMBER)
 	elif mode == Mode.MENU:

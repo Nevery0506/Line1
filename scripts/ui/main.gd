@@ -250,7 +250,7 @@ func _rebuild_actions() -> void:
 				_add_action(KEY_Q, "건너편: " + net.direction_label(session.station_id, o["dir"]).trim_suffix(" 방면"),
 						session.move_platform.bind(o["dir"], o["plat"]))
 			elif popts.size() > 1:
-				_add_action(KEY_Q, "다른 승강장 (%d번에 있음)" % session.platform, _open_platform_choices)
+				_add_action(KEY_Q, "승강장 옮기기", _open_platform_choices)
 			var opts := session.transfer_options()
 			if not opts.is_empty():
 				var lines := PackedStringArray()
@@ -283,6 +283,14 @@ func _add_action(key: Key, text: String, action: Callable) -> Button:
 		if key != KEY_TAB:
 			_keys[key] = action
 	actions.add_child(b)
+	# 글자가 버튼보다 길면: 작은 글꼴 → 그래도 길면 방면 이름을 줄인다 ("인천·천안·신창" → "인천 외")
+	b.tooltip_text = b.text
+	var avail := b.custom_minimum_size.x - 8.0
+	if not UiFit.fit_button(b, avail) and text.contains("·"):
+		var head := text.substr(0, text.find(":") + 1) if text.contains(":") else ""
+		var tail := text.substr(head.length()).strip_edges()
+		b.text = "[%s] %s %s" % [OS.get_keycode_string(key), head, UiFit.short_dirs(tail)]
+		UiFit.fit_button(b, avail)
 	return b
 
 
@@ -304,7 +312,12 @@ func _update_next_stops() -> void:
 	while i >= 0 and parts.size() < 4:
 		parts.append("%s %d분" % [net.station_name(tr.station_at(i)), int(ceil(maxf(0.0, tr.arr(i) - t) / 60.0))])
 		i = tr.next_stop_index(i + 1)
+	# 칸에 들어가는 만큼만 (작은 글꼴까지 써 보고, 그래도 길면 뒤에서부터 뺀다)
+	var avail := next_list.size.x if next_list.size.x > 10.0 else 320.0
 	next_list.text = " → ".join(parts)
+	while not UiFit.fit_label(next_list, avail) and parts.size() > 1:
+		parts.remove_at(parts.size() - 1)
+		next_list.text = " → ".join(parts) + " →"
 
 	# 목적지에 가는지/서는지는 알려주지 않는다 (플레이어가 행선지와 정차역을 보고 판단)
 	next_hint.text = "이 열차의 종착역은 %s입니다" % net.station_name(tr.station_at(tr.last_index()))
@@ -543,8 +556,11 @@ func _add_log(text: String) -> void:
 
 ## 알림은 장면 아래쪽(안내방송 띠 바로 위)에 띄워 역명판을 가리지 않는다
 func _show_toast(text: String) -> void:
-	toast_label.text = text
 	var stage := toast.get_parent() as Control
+	if stage.size.x < 100.0:
+		_show_toast.call_deferred(text)   # 화면 배치 전 (첫 프레임): 배치가 끝난 뒤 다시
+		return
+	toast_label.text = text
 	var font := toast_label.get_theme_font("font")
 	var fsize := toast_label.get_theme_font_size("font_size")
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x + 16.0
@@ -600,10 +616,10 @@ func _open_platform_choices() -> void:
 		var b := Button.new()
 		b.text = "%d. %s (%d초) %s" % [i + 1, o["label"], int(o["sec"]), o["summary"]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.clip_text = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_do_transfer.bind(o))
 		event_choices.add_child(b)
+		UiFit.fit_button(b, 320.0, true)   # 길면 작은 글꼴, 그래도 길면 두 줄
 	event_panel.show()
 
 
@@ -635,6 +651,7 @@ func _on_event_started(ev: Dictionary) -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(session.choose_option.bind(i))
 		event_choices.add_child(b)
+		UiFit.fit_button(b, 320.0, true)
 	event_panel.show()
 
 
