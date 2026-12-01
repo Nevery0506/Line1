@@ -18,7 +18,8 @@
         "영업형": 2.0,
         "소음형": 0.5
       },
-      "fx": "shrug"
+      "fx": "shrug",
+      "mental": 1
     },
     {
       "id": "earphone",
@@ -31,7 +32,8 @@
         "소음형": 2.0
       },
       "guard": "noise",
-      "fx": "notes"
+      "fx": "notes",
+      "mental": 3
     },
     {
       "id": "fake_sleep",
@@ -45,7 +47,8 @@
         "영업형": 1.5
       },
       "momentum": -30,
-      "fx": "zzz"
+      "fx": "zzz",
+      "mental": 4
     },
     {
       "id": "polite_no",
@@ -58,7 +61,8 @@
         "영업형": 1.5,
         "어르신형": 2.0
       },
-      "fx": "bow"
+      "fx": "bow",
+      "mental": 0
     },
     {
       "id": "fake_exit",
@@ -70,7 +74,8 @@
       "eff": {
         "영역형": 2.0
       },
-      "fx": "dash"
+      "fx": "dash",
+      "mental": -2
     },
     {
       "id": "meeting_talk",
@@ -83,7 +88,8 @@
         "영업형": 2.0,
         "소음형": 0.5
       },
-      "fx": "chart"
+      "fx": "chart",
+      "mental": -2
     },
     {
       "id": "reject",
@@ -98,7 +104,8 @@
         "영역형": 1.2,
         "어르신형": 1.2
       },
-      "fx": "stamp"
+      "fx": "stamp",
+      "mental": -4
     },
     {
       "id": "dinner",
@@ -112,7 +119,8 @@
         "영업형": 1.5
       },
       "ally_bonus": 0.35,
-      "fx": "beer"
+      "fx": "beer",
+      "mental": -6
     }
   ],
   "train_events": [
@@ -257,6 +265,40 @@
         "pp": 1,
         "desc": "100코인을 내고 토시를 산다. 바로 아군이 된다",
         "buy": 100
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "눈 안 마주치기",
+          "desc": "토시를 못 본 척 창밖만 본다"
+        },
+        "earphone": {
+          "name": "이어폰 끼기",
+          "desc": "호객 소리를 막는다 (3턴 피해 -50%)"
+        },
+        "fake_sleep": {
+          "name": "자는 척",
+          "desc": "눈을 감고 기세를 꺾는다"
+        },
+        "polite_no": {
+          "name": "정중한 거절",
+          "desc": "\"괜찮습니다, 집에 많아요\""
+        },
+        "fake_exit": {
+          "name": "다음 칸으로 가는 척",
+          "desc": "슬쩍 자리를 옮기는 척한다"
+        },
+        "meeting_talk": {
+          "name": "가격 협상 화법",
+          "desc": "\"단가표부터 보여 주시죠\""
+        },
+        "reject": {
+          "name": "구매 반려",
+          "desc": "빨간 도장 쾅! 구매 불가"
+        },
+        "dinner": {
+          "name": "장사 끝나고 한잔",
+          "desc": "\"사장님, 이따 한잔 하시죠\""
+        }
       }
     },
     {
@@ -342,6 +384,40 @@
         "elder": true,
         "act": "phone",
         "fx": "sound"
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "못 들은 척",
+          "desc": "통화 소리를 흘려듣는다"
+        },
+        "earphone": {
+          "name": "이어폰 끼기",
+          "desc": "볼륨 피해 -50% (3턴)"
+        },
+        "fake_sleep": {
+          "name": "자는 척",
+          "desc": "시끄러워도 꾹 참고 눈을 감는다"
+        },
+        "polite_no": {
+          "name": "\"어르신, 소리 좀…\"",
+          "desc": "공손하게 부탁드린다"
+        },
+        "fake_exit": {
+          "name": "다른 칸으로 피신하는 척",
+          "desc": "일어나 다른 칸을 본다"
+        },
+        "meeting_talk": {
+          "name": "공손한 제안 화법",
+          "desc": "\"통화는 내려서 하시면 어떨까요\""
+        },
+        "reject": {
+          "name": "민원 문자 접수",
+          "desc": "고객센터에 조용히 신고한다"
+        },
+        "dinner": {
+          "name": "국밥 한 그릇 제안",
+          "desc": "\"어르신 국밥 좋아하세요?\""
+        }
       }
     },
     {
@@ -390,6 +466,40 @@
         "top": "3c3c46",
         "act": "suitcase",
         "fx": "bags"
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "모른 척 서 있기",
+          "desc": "가방 옆에 꿋꿋이 선다"
+        },
+        "earphone": {
+          "name": "이어폰 끼고 버티기",
+          "desc": "신경 쓰지 않는다 (3턴)"
+        },
+        "fake_sleep": {
+          "name": "가방에 기대 조는 척",
+          "desc": "가방을 은근히 밀어낸다"
+        },
+        "polite_no": {
+          "name": "\"가방 좀 치워 주시겠어요?\"",
+          "desc": "정중하게 부탁한다"
+        },
+        "fake_exit": {
+          "name": "내리는 척 자리 탈환",
+          "desc": "일어서는 척 공간을 되찾는다"
+        },
+        "meeting_talk": {
+          "name": "공간 배분 회의",
+          "desc": "\"공용 공간 기준을 정하시죠\""
+        },
+        "reject": {
+          "name": "짐칸 반려",
+          "desc": "\"선반에 올리세요!\" 도장 쾅"
+        },
+        "dinner": {
+          "name": "가방 들어 주기 제안",
+          "desc": "\"제가 하나 들어 드릴까요?\""
+        }
       }
     },
     {
@@ -432,6 +542,40 @@
         "name": "몰래 빠지기",
         "pp": 9,
         "desc": "깨우지 않고 조금씩 빠져나간다 (공격하면 깬다)"
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "어깨 굳히기",
+          "desc": "꼼짝 않고 버틴다 (깨울 수 있다)"
+        },
+        "earphone": {
+          "name": "이어폰 끼고 참기",
+          "desc": "무게를 견딘다 (3턴)"
+        },
+        "fake_sleep": {
+          "name": "나도 자는 척",
+          "desc": "같이 조는 척 기세를 꺾는다"
+        },
+        "polite_no": {
+          "name": "\"저기요…\" 살짝 흔들기",
+          "desc": "조심스럽게 깨워 본다"
+        },
+        "fake_exit": {
+          "name": "내리는 척 일어나기",
+          "desc": "벌떡 일어나는 척한다"
+        },
+        "meeting_talk": {
+          "name": "기상 알람 화법",
+          "desc": "\"곧 내리실 역이에요!\""
+        },
+        "reject": {
+          "name": "어깨 사용 반려",
+          "desc": "어깨 사용 불가 도장"
+        },
+        "dinner": {
+          "name": "모닝커피 제안",
+          "desc": "\"커피 한잔 하시면 깨실 거예요\""
+        }
       }
     },
     {
@@ -476,6 +620,40 @@
         "pp": 3,
         "desc": "큰 소리로 길을 연다. 영역형에 강하다",
         "power": 16
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "옆으로 비집기",
+          "desc": "말없이 틈을 노린다"
+        },
+        "earphone": {
+          "name": "이어폰 끼고 집중",
+          "desc": "돌진 준비 (3턴 피해 -50%)"
+        },
+        "fake_sleep": {
+          "name": "숨 고르기",
+          "desc": "힘을 모으며 기세를 꺾는다"
+        },
+        "polite_no": {
+          "name": "\"내릴게요!\"",
+          "desc": "크게 외친다"
+        },
+        "fake_exit": {
+          "name": "반대쪽 문으로 가는 척",
+          "desc": "장승의 시선을 돌린다"
+        },
+        "meeting_talk": {
+          "name": "하차 동선 브리핑",
+          "desc": "\"내리는 분 먼저 지나가실게요\""
+        },
+        "reject": {
+          "name": "통행 방해 반려",
+          "desc": "통행 방해! 도장 쾅"
+        },
+        "dinner": {
+          "name": "\"같이 내려서 한잔?\"",
+          "desc": "친근하게 길을 연다"
+        }
       }
     },
     {
@@ -533,6 +711,40 @@
         "desc": "잔상을 꿰뚫어 본다 (빗나가지 않음)",
         "power": 14,
         "sure": true
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "줄 끝 가리키기",
+          "desc": "말없이 줄 끝을 손으로 가리킨다"
+        },
+        "earphone": {
+          "name": "귀 막고 자리 지키기",
+          "desc": "말싸움에 휘말리지 않는다 (3턴)"
+        },
+        "fake_sleep": {
+          "name": "앞사람 어깨 짚기",
+          "desc": "내 앞자리를 확실히 표시한다"
+        },
+        "polite_no": {
+          "name": "\"줄 서 계세요\"",
+          "desc": "단호하게 말한다"
+        },
+        "fake_exit": {
+          "name": "먼저 타는 척 페인트",
+          "desc": "문 쪽으로 움찔해 보인다"
+        },
+        "meeting_talk": {
+          "name": "줄 서기 규칙 설명",
+          "desc": "\"여기는 두 줄 서기입니다\""
+        },
+        "reject": {
+          "name": "새치기 반려",
+          "desc": "새치기 불가 도장 쾅"
+        },
+        "dinner": {
+          "name": "\"같이 줄 서요\"",
+          "desc": "웃으며 뒤로 안내한다"
+        }
       }
     },
     {
@@ -582,6 +794,40 @@
         "top": "9b6dff",
         "act": "perfume",
         "fx": "fog"
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "숨 참기",
+          "desc": "향수 냄새를 참는다"
+        },
+        "earphone": {
+          "name": "마스크 쓰기",
+          "desc": "향기 피해 -50% (3턴)"
+        },
+        "fake_sleep": {
+          "name": "고개 돌리고 조는 척",
+          "desc": "얼굴을 창 쪽으로 돌린다"
+        },
+        "polite_no": {
+          "name": "\"향이 좀 강하네요\"",
+          "desc": "조심스럽게 말한다"
+        },
+        "fake_exit": {
+          "name": "창가로 피하는 척",
+          "desc": "자리를 옮기는 척한다"
+        },
+        "meeting_talk": {
+          "name": "향기 매너 브리핑",
+          "desc": "\"대중교통에선 한 번만 뿌리시죠\""
+        },
+        "reject": {
+          "name": "향수 반려",
+          "desc": "과다 분사 반려 도장"
+        },
+        "dinner": {
+          "name": "무향 카페 제안",
+          "desc": "\"향 없는 차 한잔 하실래요?\""
+        }
       }
     },
     {
@@ -660,6 +906,40 @@
         "top": "2f3b52",
         "act": "map",
         "fx": "question"
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "\"네, 네…\" 흘려듣기",
+          "desc": "고개만 끄덕인다"
+        },
+        "earphone": {
+          "name": "이어폰 끼기",
+          "desc": "말 폭탄 피해 -50% (3턴)"
+        },
+        "fake_sleep": {
+          "name": "듣다가 조는 척",
+          "desc": "하품으로 기세를 꺾는다"
+        },
+        "polite_no": {
+          "name": "\"그 얘긴 다음에\"",
+          "desc": "대화를 정중히 끊는다"
+        },
+        "fake_exit": {
+          "name": "내릴 역인 척",
+          "desc": "일어나며 화제를 돌린다"
+        },
+        "meeting_talk": {
+          "name": "회의 화법",
+          "desc": "\"그 부분은 다음에 따로 논의하시죠\""
+        },
+        "reject": {
+          "name": "안건 반려",
+          "desc": "결론 없는 안건은 반려!"
+        },
+        "dinner": {
+          "name": "\"토론은 술자리에서\"",
+          "desc": "끝장 토론을 저녁으로 미룬다"
+        }
       }
     },
     {
@@ -714,6 +994,40 @@
       "look": {
         "pigeon": true,
         "fx": "feathers"
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "발 구르기",
+          "desc": "발을 쿵 굴러 쫓는다"
+        },
+        "earphone": {
+          "name": "귀 막기",
+          "desc": "구구 소리 피해 -50% (3턴)"
+        },
+        "fake_sleep": {
+          "name": "동상인 척 굳기",
+          "desc": "미동도 없이 버틴다"
+        },
+        "polite_no": {
+          "name": "\"구구… 저리 가렴\"",
+          "desc": "손짓으로 쫓는다"
+        },
+        "fake_exit": {
+          "name": "다른 칸으로 가는 척",
+          "desc": "비둘기를 따돌리는 척한다"
+        },
+        "meeting_talk": {
+          "name": "비둘기 퇴치 계획 발표",
+          "desc": "\"출입문 열리면 내보내죠\""
+        },
+        "reject": {
+          "name": "탑승 반려",
+          "desc": "승객 아님! 도장 쾅"
+        },
+        "dinner": {
+          "name": "빵 부스러기 제안",
+          "desc": "\"이거 먹고 내리자\""
+        }
       }
     },
     {
@@ -781,6 +1095,40 @@
         "desc": "아군이 된 진상들이 도와준다",
         "power": 10,
         "allies": true
+      },
+      "skill_flavor": {
+        "ignore": {
+          "name": "인파 흐름 타기",
+          "desc": "밀리는 대로 버틴다"
+        },
+        "earphone": {
+          "name": "이어폰 끼고 버티기",
+          "desc": "소음 피해 -50% (3턴)"
+        },
+        "fake_sleep": {
+          "name": "서서 눈 감기",
+          "desc": "숨을 고르며 기세를 꺾는다"
+        },
+        "polite_no": {
+          "name": "\"잠시만요, 지나갈게요\"",
+          "desc": "틈을 만든다"
+        },
+        "fake_exit": {
+          "name": "내리는 척 공간 확보",
+          "desc": "문 쪽으로 몸을 튼다"
+        },
+        "meeting_talk": {
+          "name": "출근길 동선 브리핑",
+          "desc": "\"안쪽으로 조금만 들어가 주세요\""
+        },
+        "reject": {
+          "name": "혼잡 반려",
+          "desc": "승차 정원 초과! 도장 쾅"
+        },
+        "dinner": {
+          "name": "퇴근길 회식 결의",
+          "desc": "모두의 사기를 끌어올린다"
+        }
       }
     }
   ]

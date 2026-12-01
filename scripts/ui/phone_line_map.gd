@@ -211,7 +211,15 @@ static func _perimeter(box: Rect2, f: float) -> Vector2:
 	return (box.position + Vector2(0, h - t)).round()
 
 
+var _pending_center := ""
+
+
 func _center_on(sid: String) -> void:
+	if size.x < 200.0:
+		_pending_center = sid   # 아직 크기가 정해지지 않았다: 그릴 때 맞춘다
+		_scroll = 0.0
+		return
+	_pending_center = ""
 	var lay := _get_layout(line)
 	var pos: Dictionary = lay["pos"]
 	if not (lay["loop"] as Array).is_empty() or not pos.has(sid):
@@ -478,6 +486,9 @@ func _draw_timetable(r: Rect2) -> void:
 
 
 func _draw_strip() -> void:
+	if not _pending_center.is_empty() and size.x >= 200.0:
+		_center_on(_pending_center)
+	_clamp_scroll()
 	var net := session.network
 	var r := _strip_rect()
 	var lay := _get_layout(line)

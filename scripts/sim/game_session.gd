@@ -21,6 +21,7 @@ enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED, TRANSFER }
 
 const PLATFORM_SWITCH_SEC := 60.0   ## 반대편 승강장으로 건너가는 시간
 const PLATFORM_SAME_DIR_SEC := 30.0 ## 같은 방향의 다른 승강장으로 옮기는 시간
+const START_MARGIN_SEC := 20.0      ## 제한시간 계산: 출발 직후 이 안에 떠나는 열차는 못 탄다고 본다
 const APPROACH_NOTICE_SEC := 60.0   ## 열차 접근 안내 시점
 const PLATFORM_EVENT_INTERVAL := 60.0  ## 승강장 이벤트를 굴리는 간격(게임 초)
 const DEPOT_PENALTY_SEC := 1500.0      ## 종착역에서 못 내리고 차고지로 끌려갔을 때 잃는 시간
@@ -52,6 +53,7 @@ const SEAT_ANNOYANCES := [
 	{ "id": "loud", "name": "소리 켠 영상", "text": "옆 사람이 이어폰 없이 영상을 크게 틀었다", "drain": 0.05, "actor": "side", "act": "game", "weight": 2 },
 ]
 const EVENT_COOLDOWN := 75.0
+const EVENT_MENTAL_SCALE := 1.3      ## 진상 이벤트 선택지의 멘탈 증감 배율
 ## 열차 사고 구간 통제 (어려움 모드에서만)
 const CLOSURE_CHANCE := 0.8          ## 한 판에 일어날 확률
 const CLOSURE_MIN_SEC := 45.0 * 60.0
@@ -128,7 +130,8 @@ var boss_chance: float = 0.0            ## 이번 출근에 진상 대전이 일
 var boss_rank: int = 0                  ## 기술 해금 직급
 var boss_allies: Array = []
 var _boss_done: bool = false            ## 한 판에 한 번
-var last_boss_result: Dictionary = {}          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
+var last_boss_result: Dictionary = {}
+var paused: bool = false                ## 일시정지 (Esc 메뉴): 게임 시간이 멈춘다          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
 
 
 func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Dictionary, seed_value: int = -1,
@@ -159,7 +162,8 @@ func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Di
 	scheduler.train_short_turned.connect(_on_train_short_turned)
 
 	# 제한시간: 그날 시간표로 가장 빨리 가는 방법 + 난이도별 여유 → 난이도마다 반드시 갈 수 있는 길이 있다
-	best_plan = RoutePlanner.new(scheduler).plan(station_id, direction, start_sec, destination_id, platform)
+	# 출발하자마자 문이 닫히는 열차는 탈 수 없으니(낑겨타기 시간) 20초 뒤부터 탈 수 있다고 보고 계산
+	best_plan = RoutePlanner.new(scheduler).plan(station_id, direction, start_sec + START_MARGIN_SEC, destination_id, platform)
 	var limit_sec := float(mission.get("time_limit_min", 40)) * 60.0
 	if float(best_plan["arrival"]) < INF:
 		limit_sec = float(best_plan["arrival"]) - start_sec + float(SLACK_SEC[difficulty])
@@ -180,7 +184,7 @@ func dispose() -> void:
 
 ## 매 프레임 호출. 이벤트 선택 중이거나 끝났으면 시간이 멈춘다.
 func tick(real_delta: float) -> void:
-	if is_finished() or has_active_event() or boss_battle != null:
+	if is_finished() or has_active_event() or boss_battle != null or paused:
 		return   # 진상 대전은 턴마다만 시간이 흐른다
 	advance_game_time(clock.step(real_delta))
 	skip_sleep()
@@ -369,10 +373,12 @@ func choose_option(index: int) -> void:
 		return
 	var outcome := villains.resolve(active_event, index, rng)
 	active_event = {}
-	var dm := float(outcome["mental"])
+	var dm := float(outcome["mental"]) * EVENT_MENTAL_SCALE   # 고른 대응에 따라 멘탈이 크게 달라진다
 	if dm < 0.0 and passives.has("earphone"):
 		dm *= 0.7
 	mental = clampf(mental + dm, 0.0, 100.0)
+	if absf(dm) >= 0.5:
+		outcome["text"] = "%s (멘탈 %+d)" % [outcome["text"], int(round(dm))]
 	if outcome["block_next_alight"]:
 		block_next_alight = true
 	if outcome["block_next_board"]:
@@ -1266,6 +1272,11 @@ func _check_door_close() -> void:
 func _check_approach() -> void:
 	if player_state != PlayerState.ON_PLATFORM:
 		return
+	# 서지 않고 지나가는 열차 (급행 통과)
+	var pass_info := scheduler.train_passing(station_id, direction, clock.time_sec, 40.0, 0.0)
+	if not pass_info.is_empty() and not _announced_approach.has(-(pass_info["train"] as Train).id - 1):
+		_announced_approach[-(pass_info["train"] as Train).id - 1] = true
+		announcement.emit("지금 이 역을 통과하는 열차가 있습니다. 안전선 밖으로 한 걸음 물러서 주시기 바랍니다.")
 	for info in scheduler.upcoming(station_id, direction, clock.time_sec, 2, platform_filter()):
 		var tr: Train = info["train"]
 		if info["dwelling"] or info["eta"] > APPROACH_NOTICE_SEC or _announced_approach.has(tr.id):

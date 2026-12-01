@@ -800,6 +800,9 @@ func _draw_skills(font: Font) -> void:
 		draw_string(font, Vector2(16, y + 13), str(sk.get("desc", "")), HORIZONTAL_ALIGNMENT_LEFT, 500, 12, Color(0.75, 0.77, 0.82))
 		draw_string(font, Vector2(470, y), eff, HORIZONTAL_ALIGNMENT_RIGHT, 100, 12, ecol)
 		draw_string(font, Vector2(580, y), "%d/%d" % [left, int(sk.get("pp", 3))], HORIZONTAL_ALIGNMENT_RIGHT, 44, 12, DIM)
+		var dm := int(sk.get("mental", 0))
+		if dm != 0:
+			draw_string(font, Vector2(470, y + 13), "멘탈 %+d" % dm, HORIZONTAL_ALIGNMENT_RIGHT, 100, 12, GREEN if dm > 0 else Color("ff8c64"))
 
 
 func _draw_items(font: Font) -> void:

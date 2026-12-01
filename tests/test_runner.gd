@@ -1133,7 +1133,7 @@ func _test_items() -> void:
 	s3.active_event = { "name": "테스트", "choices": [{ "label": "참는다", "mental": -10, "result": "" }] }
 	s3.mental = 50.0
 	s3.choose_option(0)
-	check(absf(s3.mental - 43.0) < 0.01, "무선 이어폰: 진상 멘탈 피해 -30%% (50 → %.0f)" % s3.mental)
+	check(absf(s3.mental - (50.0 - 10.0 * GameSession.EVENT_MENTAL_SCALE * 0.7)) < 0.01, "무선 이어폰: 진상 멘탈 피해 -30%% (50 → %.1f)" % s3.mental)
 	s3.dispose()
 
 
@@ -1460,9 +1460,17 @@ func _test_boss_battle() -> void:
 	check(ok, "보스마다 등장·페이즈·필살기·퇴장·도감 데이터가 있다")
 	var b0 := _boss("toshi", 0)
 	var names := PackedStringArray()
+	var sk_ids := PackedStringArray()
 	for sk in b0.skills():
 		names.append(sk["name"])
-	check(b0.skills().size() == 4 and names.has("무시하기") and names.has("토시 사 주기"), "인턴: 무시하기·이어폰·자는 척 + 보스 전용 (%s)" % ", ".join(names))
+		sk_ids.append(sk["id"])
+	check(b0.skills().size() == 4 and sk_ids.has("ignore") and sk_ids.has("fake_sleep") and sk_ids.has("buy_toshi"), "인턴: 무시하기·이어폰·자는 척 + 보스 전용 (%s)" % ", ".join(names))
+	check(names.has("눈 안 마주치기"), "기술 이름은 보스 상황에 맞게 바뀐다 (토시맨: 무시하기 → 눈 안 마주치기)")
+	var cut := _boss("line_cutter", 0)
+	var cut_names := PackedStringArray()
+	for sk in cut.skills():
+		cut_names.append(sk["name"])
+	check(not cut_names.has("자는 척") and not cut_names.has("무시하기"), "줄 서기 무법자에게는 '자는 척'·'무시하기' 대신 %s" % ", ".join(cut_names))
 	var b6 := _boss("door_totem", 6)
 	var has_dinner := false
 	for sk in b6.skills():

@@ -56,6 +56,10 @@ var _phone_button: Button
 var _fast_button: Button
 var _career_result := false
 var boss_view: BossBattleView
+var _pause: Control              ## Esc 일시정지 메뉴
+var _pause_box: VBoxContainer
+var _pause_help: Label
+var _confirm := ""               ## 한 번 더 눌러야 하는 버튼 ("quit", "giveup")
 var transfer_view: TransferView
 var _prev_state := -1
 var _board_hold := 0.0          ## 탑승 직후 승강장 화면에서 문으로 들어가는 모습을 보여 주는 시간(실제 초)
@@ -108,6 +112,7 @@ func _ready() -> void:
 	move_child(boss_view, result_panel.get_index())
 	boss_view.closed.connect(_on_boss_closed)
 	session.boss_started.connect(_on_boss_started)
+	_build_pause()
 	if not Game.pending_boss.is_empty():
 		session.start_boss.call_deferred(Game.pending_boss)
 		Game.pending_boss = ""
@@ -189,6 +194,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key := (event as InputEventKey).keycode
+	if _pause != null and _pause.visible:
+		_pause_key(key)
+		get_viewport().set_input_as_handled()
+		return
+	if key == KEY_ESCAPE:
+		if not _transfer_choices.is_empty():
+			_close_transfer_choices()
+		elif phone.visible:
+			_toggle_phone()
+		elif boss_view != null and boss_view.visible and boss_view.mode in [BossBattleView.Mode.SKILLS, BossBattleView.Mode.ITEMS]:
+			boss_view.handle_key(key)   # 대전 하위 메뉴에서는 뒤로
+		elif not session.is_finished():
+			_open_pause()
+		get_viewport().set_input_as_handled()
+		return
 	if boss_view != null and boss_view.visible:
 		boss_view.handle_key(key)   # 진상 대전 중에는 대전 화면이 키를 받는다
 		get_viewport().set_input_as_handled()
@@ -450,6 +470,145 @@ func _place_item_bar() -> void:
 	_item_bar.offset_left = -6.0 - ms.x
 	_item_bar.offset_bottom = -16.0
 	_item_bar.offset_top = -16.0 - ms.y
+
+
+# ── 일시정지 메뉴 (Esc) ────────────────────────────────────
+
+func _notification(what: int) -> void:
+	# 창을 벗어나면 자동으로 일시정지
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and session != null and not session.is_finished() and _pause != null and not _pause.visible:
+		_open_pause()
+
+
+func _build_pause() -> void:
+	_pause = ColorRect.new()
+	(_pause as ColorRect).color = Color(0, 0, 0, 0.7)
+	_pause.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pause.visible = false
+	add_child(_pause)
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -150
+	panel.offset_right = 150
+	panel.offset_top = -120
+	panel.offset_bottom = 120
+	_pause.add_child(panel)
+	_pause_box = VBoxContainer.new()
+	_pause_box.add_theme_constant_override("separation", 3)
+	panel.add_child(_pause_box)
+	_pause_help = Label.new()
+	_pause_help.visible = false
+	_pause_help.add_theme_font_override("font", UiFit.SMALL_FONT)
+	_pause_help.add_theme_font_size_override("font_size", UiFit.SMALL_SIZE)
+	_pause_help.text = "\n".join(PackedStringArray([
+		"E / R  탑승 · 하차 (낑겨타기: E 연타)", "Q  건너편 / 다른 승강장", "T  다른 호선으로 환승",
+		"←/→ (A/D)  열차 안 이동 · 빈자리에 앉기", "R  일어서기 (앉아 있을 때)", "W/A/S/D  졸음 이겨내기",
+		"Z/X/C  아이템", "Space  배속", "Tab  휴대전화 (1~4 탭)", "1~9  진상 선택지", "Esc  일시정지 · 뒤로", "F11  전체화면"]))
+
+
+func _open_pause() -> void:
+	session.paused = true
+	_confirm = ""
+	_pause_help.visible = false
+	_fill_pause()
+	_pause.visible = true
+	move_child(_pause, get_child_count() - 1)
+
+
+func _close_pause() -> void:
+	_pause.visible = false
+	session.paused = false
+
+
+func _pause_items() -> Array[Array]:
+	var items: Array[Array] = [["계속하기", "resume"], ["조작법", "help"], ["화면: %s" % Game.DISPLAY_MODES[Game.display_mode]["name"], "display"]]
+	if Game.career:
+		items.append(["출근 포기 (지각 처리)" if _confirm != "giveup" else "정말 포기할까요? 한 번 더", "giveup"])
+		items.append(["출근 준비로 (지각 처리)" if _confirm != "prep" else "정말 나갈까요? 한 번 더", "prep"])
+	else:
+		items.append(["타이틀로" if _confirm != "title" else "정말 나갈까요? 한 번 더", "title"])
+	items.append(["게임 종료" if _confirm != "quit" else "정말 종료할까요? 한 번 더", "quit"])
+	return items
+
+
+func _fill_pause() -> void:
+	for c in _pause_box.get_children():
+		if c != _pause_help:
+			_pause_box.remove_child(c)
+			c.queue_free()
+	var title := Label.new()
+	title.text = "일시정지"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color", LedStyle.AMBER)
+	_pause_box.add_child(title)
+	var items := _pause_items()
+	for i in items.size():
+		var b := Button.new()
+		b.text = "%d. %s" % [i + 1, items[i][0]]
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(_pause_action.bind(str(items[i][1])))
+		_pause_box.add_child(b)
+	if _pause_help.get_parent() == null:
+		_pause_box.add_child(_pause_help)
+	else:
+		_pause_box.move_child(_pause_help, _pause_box.get_child_count() - 1)
+	if _pause_help.visible:
+		return   # 조작법 목록에 Esc 안내가 있다 (창이 넘치지 않게)
+	var hint := Label.new()
+	hint.text = "Esc: 계속하기"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_color_override("font_color", Color(0.6, 0.65, 0.72))
+	_pause_box.add_child(hint)
+
+
+func _pause_key(key: Key) -> void:
+	if key == KEY_ESCAPE:
+		_close_pause()
+		return
+	var items := _pause_items()
+	if key >= KEY_1 and key < KEY_1 + items.size():
+		_pause_action(str(items[key - KEY_1][1]))
+
+
+func _pause_action(what: String) -> void:
+	match what:
+		"resume":
+			_close_pause()
+			return
+		"help":
+			_pause_help.visible = not _pause_help.visible
+			var panel := _pause_box.get_parent() as Control
+			panel.offset_top = -170 if _pause_help.visible else -120   # 조작법이 잘리지 않게 창을 키운다
+			panel.offset_bottom = 170 if _pause_help.visible else 120
+		"display":
+			var modes: Array = Game.DISPLAY_MODES.keys()
+			Game.apply_display_mode(modes[(modes.find(Game.display_mode) + 1) % modes.size()])
+		"giveup", "prep", "title", "quit":
+			if _confirm != what:
+				_confirm = what   # 실수로 누르지 않게 한 번 더 눌러야 한다
+				_fill_pause()
+				return
+			_close_pause()
+			match what:
+				"giveup":
+					session._finish(false, "출근을 포기했다… 오늘은 지각 처리.")
+				"prep":
+					session._finish(false, "출근을 포기했다… 오늘은 지각 처리.")
+					Game.finish_career(session)
+					Game.end_session()
+					get_tree().change_scene_to_file(PREP_SCENE)
+				"title":
+					Game.end_session()
+					get_tree().change_scene_to_file(TITLE_SCENE)
+				"quit":
+					if Game.career and not session.is_finished():
+						session._finish(false, "출근을 포기했다… 오늘은 지각 처리.")
+						Game.finish_career(session)
+					get_tree().quit()
+			return
+	_confirm = ""
+	_fill_pause()
 
 
 func _on_boss_started(b: BossBattle) -> void:

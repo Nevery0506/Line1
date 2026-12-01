@@ -176,7 +176,7 @@
    "down_offset_min": 7,
    "up_offset_min": 2,
    "dwell_sec": 30,
-   "run_factor": 0.85
+   "run_factor": 0.78
   },
   {
    "id": "E_CHEONAN",
@@ -218,7 +218,7 @@
    "down_offset_min": 12,
    "up_offset_min": 20,
    "dwell_sec": 30,
-   "run_factor": 0.85
+   "run_factor": 0.78
   },
   {
    "id": "E_UIJEONGBU",
@@ -256,7 +256,7 @@
    "down_offset_min": 3,
    "up_offset_min": 17,
    "dwell_sec": 30,
-   "run_factor": 0.85
+   "run_factor": 0.78
   },
   {
    "id": "S_GWANGMYEONG",
@@ -489,7 +489,7 @@
    "down_offset_min": 4,
    "up_offset_min": 7,
    "dwell_sec": 30,
-   "run_factor": 0.8
+   "run_factor": 0.74
   }
  ]
 }

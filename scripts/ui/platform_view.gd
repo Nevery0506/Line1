@@ -28,6 +28,9 @@ const DOOR_W := 28.0
 const APPROACH_SEC := 18.0   ## 접근 애니메이션 길이(게임 초)
 const DEPART_SEC := 18.0
 const PEOPLE_SCALE := 2      ## 열차 높이 대비 실제 사람 키 비율에 맞춘 배율
+const PASS_BEFORE := 6.0     ## 통과 열차: 지나가는 시각 앞뒤로 보이는 시간(게임 초)
+const PASS_AFTER := 6.0
+const PASS_SPEED := 190.0    ## 통과 속도 (게임 초당 픽셀, 보통 속도로 약 1.6초에 10량이 지나간다)
 
 var session: GameSession
 var crowd := Crowd.new(1)
@@ -212,6 +215,10 @@ func _update_crowd(dt: float) -> void:
 	if _spawn_timer <= 0.0 and crowd.waiting_count() < target:
 		crowd.spawn_walk_in(1 if level < 0.7 else 2)
 		_spawn_timer = randf_range(0.8, 2.5) / maxf(level, 0.2)
+	# 급행이 통과하는 동안 승객들이 바람에 흔들린다
+	var passing := info.is_empty() and not session.scheduler.train_passing(session.station_id, session.direction, session.clock.time_sec, PASS_BEFORE * 0.5, PASS_AFTER * 0.5).is_empty()
+	for p in crowd.people:
+		p.jostle = 1.0 if passing else 0.0
 	crowd.update(dt, doors_open)
 	# 내려서 문 앞에 선 플레이어는 곧 줄 하나에 가서 선다
 	if not _player_boarding and player.state == Person.State.WAIT and player.spot < 0 and crowd.people.has(player):
@@ -246,6 +253,18 @@ func _draw() -> void:
 	if not info.is_empty():
 		door = info["door"]
 		_draw_train(info["train"], track_rect, info["offset"], door, font)
+	else:
+		# 서 있는 열차가 없을 때 급행이 서지 않고 휙 지나간다
+		var pinfo := session.scheduler.train_passing(session.station_id, session.direction, session.clock.time_sec, PASS_BEFORE, PASS_AFTER)
+		if not pinfo.is_empty():
+			var dtp: float = session.clock.time_sec - float(pinfo["pass_t"])
+			var ox := roundf(dtp * PASS_SPEED - CAR_W * CARS * 0.5 + size.x * 0.5)
+			_draw_train(pinfo["train"], track_rect, ox, 0.0, font)
+			# 바람에 흔들리는 사람들 · 속도선
+			for k in 8:
+				var ly := track_top + 10.0 + k * 9.0
+				var lx := fmod(session.clock.time_sec * 900.0 + k * 97.0, w + 200.0) - 100.0
+				draw_rect(Rect2(lx, ly, 40, 1), Color(1, 1, 1, 0.35))
 
 	_draw_screen_doors(track_top, floor_y, door)
 

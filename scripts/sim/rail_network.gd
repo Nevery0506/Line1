@@ -105,7 +105,7 @@ func _load_chain(chain: Dictionary) -> void:
 			_append_unique(_dir_names[Train.Dir.DOWN], sid, chain.get("down_dir", ""))
 		if i > 0 or loop:
 			_append_unique(_dir_names[Train.Dir.UP], sid, chain.get("up_dir", ""))
-	_layout_chain(ids, int(chain.get("map_row", 0)))
+	_layout_chain(ids, int(chain.get("map_row", 0)), int(chain.get("col0", -999)))
 	if loop:
 		map_links.append(PackedStringArray([ids[ids.size() - 1], ids[0]]))
 	var quad: bool = int(chain.get("tracks", 1)) >= 2
@@ -122,9 +122,11 @@ func _load_chain(chain: Dictionary) -> void:
 		_append_unique(_next[Train.Dir.UP], b, a)
 
 
-func _layout_chain(ids: Array, row: int) -> void:
+func _layout_chain(ids: Array, row: int, col0: int = -999) -> void:
 	var start_col := 0
-	if map_pos.has(ids[0]):
+	if col0 != -999:
+		start_col = col0   # 다른 호선: 환승역이 위아래로 맞도록 열을 지정
+	elif map_pos.has(ids[0]):
 		start_col = int((map_pos[ids[0]] as Vector2).x)
 	for i in ids.size():
 		var sid: String = ids[i]

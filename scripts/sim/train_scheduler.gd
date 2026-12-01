@@ -324,7 +324,7 @@ func _express_right_behind(tr: Train, i: int) -> Train:
 	if _segments.has(seg_key) and not (_segments[seg_key]["queue"] as Array).is_empty():
 		e = _segments[seg_key]["queue"][0]          # 앞 구간을 달려오는 첫 열차
 	else:
-		var prefix := "%s|%d|%s|" % [prev, tr.direction, tr.station_at(i - 2) if i > 1 else "-"]
+		var prefix := "%s|%d|" % [prev, tr.direction]
 		for plat in ["1", "2", "3", "TL", "TE"]:
 			var k: String = prefix + plat
 			if _stations.has(k):
@@ -389,13 +389,14 @@ func _mark_hold(tr: Train, i: int, reason: String) -> void:
 		tr.stops[i]["hold"] = reason
 
 
-## 역 점유 키: 역·방향·들어온 쪽·승강장. 복복선에서 서지 않고 지나가는 열차는 통과선(급행선)을 쓴다.
+## 역 점유 키: 역·방향·승강장. 승강장이 하나뿐인 역은 어느 쪽에서 들어오든 한 번에 한 대만 선다.
+## 복복선에서 서지 않고 지나가는 열차는 통과선(급행선)을 쓴다 (추월 가능).
 func _station_key(tr: Train, i: int) -> String:
 	var from := tr.station_at(i - 1) if i > 0 else "-"
 	var plat := str(tr.platform_at(i))
 	if i > 0 and not tr.stops_at_index(i) and network.is_quad(from, tr.station_at(i)):
 		plat = "T" + tr.service.track
-	return "%s|%d|%s|%s" % [tr.station_at(i), tr.direction, from, plat]
+	return "%s|%d|%s" % [tr.station_at(i), tr.direction, plat]
 
 
 ## 구간 키: 복복선이면 급행선·완행선이 따로
@@ -737,6 +738,21 @@ func upcoming(station_id: String, direction: int, t: float, limit: int = 3, plat
 		out.append({ "train": tr, "eta": tr.arr(i) - t, "dwelling": tr.arr(i) <= t })
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["eta"] < b["eta"])
 	return out.slice(0, limit)
+
+
+## 승강장 화면용: station_id를 서지 않고 지나가는 열차 (지나가는 시각 앞뒤 before~after 초 안). 없으면 빈 Dictionary.
+## 반환: { "train": Train, "index": int, "pass_t": 지나가는 시각 }
+func train_passing(station_id: String, direction: int, t: float, before: float, after: float) -> Dictionary:
+	for tr in trains:
+		if tr.direction != direction:
+			continue
+		var i := tr.index_of(station_id)
+		if i <= 0 or i >= tr.last_index() or tr.stops_at_index(i):
+			continue
+		var pt := tr.arr(i)
+		if t >= pt - before and t <= pt + after:
+			return { "train": tr, "index": i, "pass_t": pt }
+	return {}
 
 
 ## 승강장 화면용: station_id(direction 방향)에 접근 중·정차 중·막 출발한 열차.

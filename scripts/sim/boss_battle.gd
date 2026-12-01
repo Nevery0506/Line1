@@ -112,8 +112,17 @@ func skills() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var special: Dictionary = boss.get("boss_skill", {})
 	var room := 3 if not special.is_empty() else 4
+	# 보스마다 상황에 맞는 이름·설명 (효과는 같다)
+	var flavor: Dictionary = boss.get("skill_flavor", {})
 	for sk in unlocked.slice(0, room):
-		out.append(sk)
+		var f: Dictionary = flavor.get(sk["id"], {})
+		if f.is_empty():
+			out.append(sk)
+		else:
+			var copy: Dictionary = sk.duplicate()
+			copy["name"] = f.get("name", sk["name"])
+			copy["desc"] = f.get("desc", sk.get("desc", ""))
+			out.append(copy)
 	if not special.is_empty():
 		out.append(special)
 	return out
@@ -163,6 +172,11 @@ func use_skill(id: String) -> Array[Dictionary]:
 		return [{ "text": "지금은 쓸 수 없다.", "fx": "" }]
 	pp[id] = int(pp[id]) - 1
 	var steps: Array[Dictionary] = [{ "text": "나의 [%s]! %s" % [sk["name"], sk.get("desc", "")], "fx": str(sk.get("fx", "skill")), "who": "me" }]
+	# 고른 대응에 따라 내 멘탈도 오르내린다 (참고 버티면 회복, 맞서면 소모)
+	var dm := float(sk.get("mental", 0))
+	if dm != 0.0:
+		_set_mental(mental() + dm)
+		steps.append({ "text": "(멘탈 %+d)" % int(dm), "fx": "heal" if dm > 0.0 else "", "who": "me" })
 	var sp := str(boss.get("special", ""))
 	# 보스 전용 기술
 	match id:
@@ -239,11 +253,13 @@ func talk(success: bool) -> Array[Dictionary]:
 	if success:
 		stats["crits"] = int(stats["crits"]) + 1
 		momentum = maxf(0.0, momentum - 15.0)
-		steps.append({ "text": "크리티컬! 말문이 막힌 진상!", "fx": "crit" })
+		_set_mental(mental() + 3.0)
+		steps.append({ "text": "크리티컬! 말문이 막힌 진상! (속이 시원하다, 멘탈 +3)", "fx": "crit" })
 		steps.append_array(_hit_boss(14.0 * 2.0 * rng.randf_range(0.9, 1.1), true))
 	else:
 		face = maxf(0.0, face - 5.0)
-		steps.append({ "text": "말이 꼬였다… (체면 -5)", "fx": "miss" })
+		_set_mental(mental() - 4.0)
+		steps.append({ "text": "말이 꼬였다… (체면 -5, 멘탈 -4)", "fx": "miss" })
 		steps.append_array(_hit_boss(5.0, false))
 	return _cat(steps, _after_player())
 

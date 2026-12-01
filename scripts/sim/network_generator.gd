@@ -158,6 +158,41 @@ static func generate(rng: RandomNumberGenerator) -> Dictionary:
 		var se := _service("S_E", "shuttle", [trunk[ke], e_end], "all", [e_end], [trunk[ke]], 20, 10, 5)
 		se["platforms"] = { trunk[ke]: 3 }
 		services.append(se)
+	# ── 다른 호선 2개: 2호선 색(본선·A 갈래와 환승), 9호선 색(B 갈래·2호선과 환승, 급행 있음) ──
+	# 환승역은 같은 이름 역끼리 자동으로 이어진다 (역 id는 "x:이름", "y:이름")
+	var cross_t: String = majors[2] if majors.size() > 2 else trunk[3]
+	var cross_a: String = line_a[mini(line_a.size() - 2, ka + 2)]
+	var xa := _names(rng, used, rng.randi_range(2, 3))
+	var xb := _names(rng, used, rng.randi_range(3, 4))
+	var xc := _names(rng, used, rng.randi_range(2, 3))
+	var line_x: Array = xa + [cross_t] + xb + [cross_a] + xc
+	var cross_b: String = line_b[mini(line_b.size() - 2, kb + 1)]
+	var cross_x: String = xb[xb.size() / 2]
+	var ya := _names(rng, used, rng.randi_range(2, 3))
+	var yb := _names(rng, used, rng.randi_range(3, 4))
+	var yc := _names(rng, used, rng.randi_range(2, 3))
+	var line_y: Array = ya + [cross_b] + yb + [cross_x] + yc
+	var x_ids: Array = []
+	for n: String in line_x:
+		x_ids.append("x:" + n)
+		stations.append({ "id": "x:" + n, "name": n, "name_en": "", "line": "2", "transfer": [] })
+	var y_ids: Array = []
+	for n: String in line_y:
+		y_ids.append("y:" + n)
+		stations.append({ "id": "y:" + n, "name": n, "name_en": "", "line": "9", "transfer": [] })
+	var chx := _chain("line_x", x_ids, 5, line_x[line_x.size() - 1], line_x[0], rng)
+	chx["col0"] = trunk.find(cross_t) - line_x.find(cross_t)
+	chains.append(chx)
+	var chy := _chain("line_y", y_ids, 6, line_y[line_y.size() - 1], line_y[0], rng)
+	chy["col0"] = trunk.size() - 1 + line_b.find(cross_b) - line_y.find(cross_b)
+	chains.append(chy)
+	services.append(_service("L_X", "local", [x_ids[0], x_ids[x_ids.size() - 1]], "all", [line_x[line_x.size() - 1]], [line_x[0]], 6, 0, 3))
+	services.append(_service("L_Y", "local", [y_ids[0], y_ids[y_ids.size() - 1]], "all", [line_y[line_y.size() - 1]], [line_y[0]], 8, 1, 5))
+	var ey_stops: Array = [y_ids[0], y_ids[y_ids.size() - 1], "y:" + cross_b, "y:" + cross_x]
+	for id: String in y_ids:
+		if not ey_stops.has(id) and rng.randf() < 0.35:
+			ey_stops.append(id)
+	services.append(_service("E_Y", "express", [y_ids[0], y_ids[y_ids.size() - 1]], ey_stops, [line_y[line_y.size() - 1]], [line_y[0]], 12, 5, 9))
 	for sv: Dictionary in services:
 		sv["fixed_stops"] = true   # 설계한 정차 패턴을 그대로 쓴다 (무작위로 바꾸지 않음)
 
@@ -175,20 +210,23 @@ static func make_mission(net: RailNetwork, rng: RandomNumberGenerator) -> Dictio
 	for attempt in 200:
 		var a: String = ids[rng.randi_range(0, ids.size() - 1)]
 		var b: String = ids[rng.randi_range(0, ids.size() - 1)]
-		var path := net.find_path(a, b)
+		var path := net.find_path(a, b, true)
 		if path.size() < 9:
 			continue
 		var crosses := false
 		for k in range(1, path.size() - 1):
 			var sid := path[k]
-			if net.next_stations(sid, Train.Dir.DOWN).size() + net.next_stations(sid, Train.Dir.UP).size() > 2:
-				crosses = true
+			if net.next_stations(sid, Train.Dir.DOWN).size() + net.next_stations(sid, Train.Dir.UP).size() > 2 \
+					or net.line_of(sid) != net.line_of(path[k - 1]):
+				crosses = true   # 분기역을 지나거나 다른 호선으로 갈아탄다
 		if crosses or attempt > 150:
 			start = a
 			dest = b
 			break
-	var path := net.find_path(start, dest)
-	var dir := "down" if net.next_stations(start, Train.Dir.DOWN).has(path[1]) else "up"
+	var path := net.find_path(start, dest, true)
+	var dir := "down"
+	if path.size() > 1 and net.next_stations(start, Train.Dir.UP).has(path[1]):
+		dir = "up"
 	var rush_morning := rng.randf() < 0.5
 	var minute := rng.randi_range(0, 18) * 5
 	var start_min := (7 * 60 if rush_morning else 17 * 60 + 30) + minute
@@ -244,5 +282,5 @@ static func _service(id: String, kind: String, route: Array, stops: Variant, dow
 		"down_labels": down_labels, "up_labels": up_labels,
 		"first": "05:30", "last": "23:30",
 		"headway_min": headway, "down_offset_min": down_off, "up_offset_min": up_off,
-		"dwell_sec": 30, "run_factor": 0.85 if kind == "express" else 1.0,
+		"dwell_sec": 30, "run_factor": 0.78 if kind == "express" else 1.0,
 	}
