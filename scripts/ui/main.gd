@@ -490,7 +490,7 @@ func _update_comfort_ui() -> void:
 
 	var scale := GameClock.FAST_SCALE if session.clock.fast else GameClock.NORMAL_SCALE
 	# 승강장에서는 역명판 아래, 차내에서는 맨 위(창문 쪽)에 띄워 좌석·승객을 가리지 않는다
-	_mini.offset_top = 4.0 if on_train else 58.0
+	_mini.offset_top = 4.0 if on_train else (76.0 if session.network.platform_count(session.station_id) > 1 else 58.0)   # 승강장 안내 줄을 가리지 않게
 	_mini.visible = true
 	_mini_bar2.visible = false
 	if not session.squeeze.is_empty():

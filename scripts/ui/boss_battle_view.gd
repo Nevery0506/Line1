@@ -441,7 +441,7 @@ func _process(delta: float) -> void:
 
 
 func _boss_center() -> Vector2:
-	return Vector2(470, 150) + _boss_off
+	return Vector2(470, 126) + _boss_off
 
 
 # ── 그리기 ─────────────────────────────────────────────────
@@ -500,7 +500,7 @@ func _draw_background() -> void:
 		draw_rect(Rect2(x + 120 - sc, 40, 2, 70), Color(0.2, 0.22, 0.26))
 	draw_rect(Rect2(0, 170, w, 18), Color("3d6fb6").darkened(0.45))
 	draw_rect(Rect2(0, 188, w, h - 188), Color("6b6f78").darkened(0.3))
-	draw_colored_polygon(_ellipse(Vector2(470, 214), 90, 13), Color(0, 0, 0, 0.3))
+	draw_colored_polygon(_ellipse(Vector2(470, 190), 90, 13), Color(0, 0, 0, 0.3))
 	draw_colored_polygon(_ellipse(Vector2(150, 288), 95, 14), Color(0, 0, 0, 0.3))
 
 
@@ -523,7 +523,7 @@ func _draw_audience(font: Font) -> void:
 
 func _draw_boss() -> void:
 	var look: Dictionary = battle.boss.get("look", {})
-	var feet := Vector2(470, 212) + _boss_off + Vector2(0, roundf(sin(_t * 2.2) * 2.0))
+	var feet := Vector2(470, 188) + _boss_off + Vector2(0, roundf(sin(_t * 2.2) * 2.0))
 	var a := _boss_alpha
 	match _exit:
 		"walk":
@@ -575,21 +575,39 @@ func _draw_boss() -> void:
 	elif look.get("train", false):
 		_draw_train_boss(feet, a)
 	elif look.get("pigeon", false):
-		_boss_person.alpha = a
-		_boss_person.draw(self, feet, false, 9)
-		# 왕관
-		var cx := feet.x - 10
-		draw_colored_polygon(PackedVector2Array([Vector2(cx - 14, feet.y - 74), Vector2(cx - 14, feet.y - 90), Vector2(cx - 7, feet.y - 82), Vector2(cx, feet.y - 94), Vector2(cx + 7, feet.y - 82), Vector2(cx + 14, feet.y - 90), Vector2(cx + 14, feet.y - 74)]), Color(1, 0.8, 0.1, a))
+		_draw_pigeon_boss(feet, a)
 	else:
 		_boss_person.alpha = a
 		_boss_person.draw(self, feet, false, 6)
 	if not battle.minion.is_empty():
 		_minion_person.facing = -1
-		_minion_person.draw(self, Vector2(560, 214) + Vector2(0, sin(_t * 3.0) * 2.0), false, 4)
+		_minion_person.draw(self, Vector2(568, 190) + Vector2(0, sin(_t * 3.0) * 2.0), false, 4)
 	if battle.awake:
 		draw_string(get_theme_default_font(), feet + Vector2(-8, -150), "!!", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, RED)
 	if battle.mood == "cry":
 		draw_string(get_theme_default_font(), feet + Vector2(-20, -128), "ㅠㅠ", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("6fb3e8"))
+
+
+## 비둘기 왕: 커다란 비둘기 + 왕관, 고개를 까딱거린다
+func _draw_pigeon_boss(feet: Vector2, a: float) -> void:
+	var s := 6.0
+	var bob := 1.0 if fmod(_t, 0.6) < 0.3 else 0.0
+	var px := func(x: float, y: float, w: float, h: float, c: Color) -> void:
+		draw_rect(Rect2(feet.x + x * s, feet.y + y * s, w * s, h * s), Color(c, a))
+	var body := Color("8a8f99")
+	px.call(-2, -1, 1, 1, Color("d77a4a"))       # 발
+	px.call(1, -1, 1, 1, Color("d77a4a"))
+	px.call(-5, -9, 10, 8, body)                 # 몸통
+	px.call(-7, -7, 3, 4, body.darkened(0.2))    # 꼬리
+	px.call(-3, -7, 6, 3, body.lightened(0.15))  # 날개
+	px.call(2, -10, 3, 3, Color("4f7a6a"))       # 목 (초록 광택)
+	px.call(2 + bob, -14, 4, 4, body)            # 머리
+	px.call(4 + bob, -13, 1, 1, Color("d7263d")) # 눈
+	px.call(6 + bob, -12, 2, 1, Color("c9b28a")) # 부리
+	# 왕관
+	var cx := feet.x + (4 + bob) * s
+	var cy := feet.y - 14 * s
+	draw_colored_polygon(PackedVector2Array([Vector2(cx - 14, cy), Vector2(cx - 14, cy - 16), Vector2(cx - 7, cy - 8), Vector2(cx, cy - 20), Vector2(cx + 7, cy - 8), Vector2(cx + 14, cy - 16), Vector2(cx + 14, cy)]), Color(1, 0.8, 0.1, a))
 
 
 ## 최종 보스 「만원 열차」: 열차 앞모습이 숨을 쉬듯 부풀었다 줄었다
@@ -669,7 +687,7 @@ func _panel(r: Rect2, edge: Color) -> void:
 func _draw_hud(font: Font) -> void:
 	var b := battle.boss
 	# 보스 이름표
-	_panel(Rect2(10, 8, 270, 66), AMBER)
+	_panel(Rect2(10, 8, 270, 74), AMBER)
 	draw_string(font, Vector2(16, 24), str(b.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AMBER)
 	var t := battle.boss_type()
 	var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 6
@@ -678,12 +696,12 @@ func _draw_hud(font: Font) -> void:
 	var ph := battle.phase_info()
 	draw_string(font, Vector2(22 + tw, 40), "페이즈 %d/%d · %s" % [battle.phase + 1, (b.get("phases", []) as Array).size(), ph.get("name", "")], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	var plabel := "인내심" if b.get("special", "") != "sneak" else "남은 어깨"
-	_bar(78, 48, 160, 7, _shown_patience / battle.patience_max, Color("ff5a46"), plabel, font)
-	draw_string(font, Vector2(242, 56), "%d%%" % int(100.0 * battle.patience / battle.patience_max), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	_bar(78, 47, 160, 7, _shown_patience / battle.patience_max, Color("ff5a46"), plabel, font)
+	draw_string(font, Vector2(242, 55), "%d%%" % int(100.0 * battle.patience / battle.patience_max), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	var mcol := AMBER if battle.momentum < 80.0 or fmod(_t, 0.4) < 0.2 else RED
-	_bar(78, 61, 160, 5, battle.momentum / 100.0, mcol, "기세", font)
+	_bar(78, 64, 160, 5, battle.momentum / 100.0, mcol, "기세", font)
 	if battle.shield > 0.0:
-		draw_string(font, Vector2(242, 68), "방어 %d" % int(battle.shield), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("9fd3ff"))
+		draw_string(font, Vector2(242, 70), "방어 %d" % int(battle.shield), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("9fd3ff"))
 	# 턴·시간
 	_panel(Rect2(290, 8, 340, 16), EDGE)
 	var clock := GameClock.format_hhmm(session.clock.time_sec) if session != null else "--:--"
@@ -703,16 +721,16 @@ func _draw_hud(font: Font) -> void:
 		draw_string(font, Vector2(296, y + 13), "빠져나간 정도 %d%% %s" % [int(minf(100.0, battle.sneak)), "· 각성!!" if battle.awake else "· 공격하면 깬다"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	# 2:1
 	if not battle.minion.is_empty():
-		_panel(Rect2(520, 160, 110, 22), RED)
-		draw_string(font, Vector2(526, 175), "+ %s" % battle.minion["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, RED)
+		_panel(Rect2(520, 82, 110, 18), RED)
+		draw_string(font, Vector2(526, 95), "+ %s" % battle.minion["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, RED)
 	# 내 상태
-	_panel(Rect2(372, 196, 258, 64), Color("00a84d"))
+	_panel(Rect2(372, 194, 258, 74), Color("00a84d"))
 	var rank_name: String = Profile.RANKS[clampi(battle.rank, 0, Profile.RANKS.size() - 1)]
-	draw_string(font, Vector2(378, 212), "나 · %s" % rank_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GREEN)
-	_bar(430, 218, 150, 6, _shown_mental / 100.0, GREEN, "멘탈", font)
-	draw_string(font, Vector2(586, 225), "%d" % int(battle.mental()), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	draw_string(font, Vector2(378, 208), "나 · %s" % rank_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GREEN)
+	_bar(430, 216, 150, 6, _shown_mental / 100.0, GREEN, "멘탈", font)
+	draw_string(font, Vector2(586, 223), "%d" % int(battle.mental()), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	_bar(430, 232, 150, 5, battle.face / 100.0, Color("78c8ff"), "체면", font)
-	_bar(430, 245, 150, 5, battle.drowsiness() / 100.0, Color("9b6dff"), "졸음", font)
+	_bar(430, 248, 150, 5, battle.drowsiness() / 100.0, Color("9b6dff"), "졸음", font)
 
 
 func _draw_bottom(font: Font) -> void:
@@ -862,8 +880,9 @@ func _draw_intro(font: Font) -> void:
 
 func _draw_result(font: Font) -> void:
 	var w := size.x
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, minf(0.75, _result_t * 2.0)))
 	var r := _result
+	var dark := 0.75 if r.get("won", false) or r.get("fled", false) else 0.45
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, minf(dark, _result_t * 2.0)))
 	if r.get("won", false) or r.get("fled", false):
 		draw_rect(Rect2(0, 12, w, 20), Color.BLACK)
 		var ann := "승객 여러분의 협조로 진상이 하차하였습니다. 이용해 주셔서 감사합니다." if r.get("won", false) else "진상을 피해 다른 칸으로 옮겼습니다. 이용에 참고하시기 바랍니다."
@@ -877,7 +896,8 @@ func _draw_result(font: Font) -> void:
 			draw_string(font, Vector2(200, 106 + i * 20), rows[i][1], HORIZONTAL_ALIGNMENT_RIGHT, 150, 12, Color.WHITE)
 		draw_string(font, Vector2(40, 222), "보상", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AMBER)
 		var coins := int(r.get("coins", 0)) - int(r.get("spent", 0))
-		draw_string(font, Vector2(40, 240), "· 코인 %+d%s" % [coins, "" if _g().career else " (실험 모드: 지급 없음)"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+		var coin_text := "· 코인 %+d" % coins if _g().career else "· 코인: 실험 모드라 지급하지 않는다"
+		draw_string(font, Vector2(40, 240), coin_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 		if not str(r.get("ally", "")).is_empty():
 			draw_string(font, Vector2(40, 258), "· 아군 전향: %s이(가) 동료가 되었다!" % battle.boss.get("name", ""), HORIZONTAL_ALIGNMENT_LEFT, 320, 12, GREEN)
 		draw_string(font, Vector2(40, 276), "· 진상 도감 %d / 10" % (_g().profile.dex.size() + (0 if _g().profile.dex.has(r.get("boss_id", "")) else 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
@@ -891,9 +911,7 @@ func _draw_result(font: Font) -> void:
 			_draw_card(font, Rect2(384, 44, 232, 290))
 		draw_string(font, Vector2(0, 352), "Enter: 계속", HORIZONTAL_ALIGNMENT_CENTER, w, 12, DIM)
 	else:
-		_me.draw(self, Vector2(180, 300), false, 7)
-		for k in 4:
-			draw_arc(Vector2(180, 150 - _result_t * 20.0 - k * 22), 14 - k * 2, 0, TAU, 16, Color(0.8, 0.9, 1.0, maxf(0.0, 0.9 - _result_t * 0.15)), 2.0)
+		# 영혼이 빠져나가는 모습은 뒤쪽 대전 화면(_draw_me)이 그린다
 		draw_string(font, Vector2(40, 336), { "mental": "멘탈이 바닥났다", "door": "내릴 역을 지나쳤다", "time": "지각이다…" }.get(r.get("lost", ""), "졌다"), HORIZONTAL_ALIGNMENT_CENTER, 280, 24, RED)
 		var paper := Rect2(340, 36, 280, 300)
 		draw_rect(paper, Color("faf6e8"))

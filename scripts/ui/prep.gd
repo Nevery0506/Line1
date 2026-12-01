@@ -170,7 +170,9 @@ func _refresh() -> void:
 	var left := Profile.PROMOTE_EVERY - profile.wins
 	_info.text = "출근 %d일차 · %s%s" % [profile.day, profile.rank_name(),
 			"" if profile.is_top_rank() else "  (승진까지 출근 성공 %d번)" % left]
-	_coins.text = "%d 코인" % profile.coins
+	_coins.text = "진상 도감 %d/10 · 아군 %d · %d 코인" % [profile.dex.size(), profile.allies.size(), profile.coins]
+	if not profile.dex_title().is_empty():
+		_info.text += "  [칭호: %s]" % profile.dex_title()
 	var diff_name: String = GameSession.DIFFICULTY_NAMES[_today["difficulty"]]
 	var idx: int = _today["mission_index"]
 	if idx >= 0:

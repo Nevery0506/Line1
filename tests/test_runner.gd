@@ -39,6 +39,7 @@ func _initialize() -> void:
 	_test_phone_line_map()
 	_test_section_closure()
 	_test_hardcore_platforms()
+	_test_boss_battle()
 	_test_items()
 	_test_queues_and_villain_actors()
 	_test_scenes_load()
@@ -1414,3 +1415,168 @@ func _test_hardcore_platforms() -> void:
 			print("    실패: ", s.finish_reason, " (", m["start"], " → ", m["destination"], ")")
 		s.dispose()
 	check(solved == tried, "하드코어 노선 %d개 모두 자동 플레이로 시간 안에 도착 (%d/%d)" % [tried, solved, tried])
+
+
+func _boss(id: String, rank_value: int = 3, session_ref: GameSession = null, allies_list: Array = [], seed_value: int = 5) -> BossBattle:
+	return BossBattle.new(BossBattle.load_data(), id, session_ref, seed_value, rank_value, allies_list)
+
+
+## 상성이 가장 좋은 남은 기술로 계속 공격
+func _fight_best(b: BossBattle, max_turns: int = 40) -> void:
+	var guard := 0
+	while not b.finished and guard < max_turns:
+		guard += 1
+		if not b.quiz.is_empty():
+			b.answer_quiz(int(b.quiz.get("answer", 0)))
+			continue
+		var best := ""
+		var best_v := -1.0
+		for sk in b.skills():
+			if int(b.pp.get(sk["id"], 0)) <= 0 or float(sk.get("power", 0)) <= 0.0:
+				continue
+			var v := float(sk.get("power", 0)) * b.effectiveness(sk)
+			if v > best_v:
+				best_v = v
+				best = sk["id"]
+		if best.is_empty():
+			b.talk(true)
+		else:
+			b.use_skill(best)
+
+
+func _test_boss_battle() -> void:
+	print("[진상 대전]")
+	var data := BossBattle.load_data()
+	var bosses: Array = data.get("bosses", [])
+	check(bosses.size() == 10, "보스 %d종" % bosses.size())
+	var ok := true
+	for bd: Dictionary in bosses:
+		for k in ["id", "name", "type", "hp", "phases", "special_move", "look", "defeat", "quote", "intro"]:
+			if not bd.has(k):
+				ok = false
+				print("    빠짐: ", bd.get("id", "?"), " ", k)
+		if not (data["types"] as Array).has(bd.get("type", "")):
+			ok = false
+	check(ok, "보스마다 등장·페이즈·필살기·퇴장·도감 데이터가 있다")
+	var b0 := _boss("toshi", 0)
+	var names := PackedStringArray()
+	for sk in b0.skills():
+		names.append(sk["name"])
+	check(b0.skills().size() == 4 and names.has("무시하기") and names.has("토시 사 주기"), "인턴: 무시하기·이어폰·자는 척 + 보스 전용 (%s)" % ", ".join(names))
+	var b6 := _boss("door_totem", 6)
+	var has_dinner := false
+	for sk in b6.skills():
+		if sk["id"] == "dinner":
+			has_dinner = true
+	check(has_dinner and b6.skills().size() <= 4, "부장: 회식 제안 해금, 기술은 최대 4개")
+	var ign: Dictionary = {}
+	for sk in b0.skills():
+		if sk["id"] == "ignore":
+			ign = sk
+	check(is_equal_approx(b0.effectiveness(ign), 2.0), "상성: 무시하기는 영업형에 효과 굉장 (×2)")
+	# 일반 승리
+	var b := _boss("debater", 3)
+	_fight_best(b)
+	check(b.finished and b.result.get("won", false), "끝장 토론가를 회의 화법(특효)으로 이긴다: %s등급 %d턴" % [b.result.get("grade", "-"), b.result.get("turns", 0)])
+	# 보스별 규칙
+	var t := _boss("toshi", 0)
+	t.use_skill("buy_toshi")
+	check(t.result.get("won", false) and t.result.get("ally", "") == "toshi" and t.result.get("spent", 0) == 100, "토시맨: 사 주면(100코인) 아군")
+	var g := _boss("speaker_grandpa", 0)
+	g.use_skill("teach_mute")
+	check(not g.quiz.is_empty(), "할아버지: 끄는 법 퀴즈가 나온다")
+	g.answer_quiz(1)
+	check(not g.finished, "오답이면 계속 싸운다")
+	g.pp["teach_mute"] = 1
+	g.use_skill("teach_mute")
+	g.answer_quiz(0)
+	check(g.result.get("ally", "") == "speaker_grandpa", "정답이면 아군 전향")
+	var bag := _boss("bag_guardian", 0)
+	bag.data = bag.data.duplicate()
+	bag.data["train_events"] = [{ "id": "brake", "name": "급정거!", "text": "", "weight": 1 }]
+	var guard := 0
+	while not bag.finished and guard < 30:
+		bag.talk(false)
+		guard += 1
+	check(bag.result.get("how", "") == "brake", "가방 수호자: 급정거로 캐리어가 굴러가 자동 승리")
+	var sk_ := _boss("shoulder_king", 3)
+	sk_.use_skill("meeting_talk")
+	check(sk_.awake, "수면왕: 공격하면 깨서 각성")
+	var sk2 := _boss("shoulder_king", 3)
+	for k in 3:
+		if not sk2.finished:
+			sk2.use_skill("sneak_out")
+	check(sk2.result.get("how", "") == "sneak", "몰래 빠지기 3번이면 탈출")
+	var door := _boss("door_totem", 0)
+	guard = 0
+	while not door.finished and guard < 20:
+		door.talk(false)
+		guard += 1
+	check(door.result.get("lost", "") == "door", "문 앞 장승: 문 닫힐 때까지 못 이기면 내릴 역을 지나친다")
+	var deb := _boss("debater", 0, null, [], 3)
+	guard = 0
+	var bombed := false
+	while not deb.finished and guard < 20 and not bombed:
+		deb.talk(false)
+		bombed = not deb.quiz.is_empty()
+		guard += 1
+	check(bombed, "끝장 토론가: 질문 폭탄 퀴즈")
+	var fin := _boss("crowded_train", 6, null, ["toshi", "pigeon_king"])
+	_fight_best(fin, 80)
+	check(fin.finished and fin.phase >= 1, "최종 보스 만원 열차: 페이즈 %d까지, 결과 %s" % [fin.phase + 1, "승리" if fin.result.get("won", false) else fin.result.get("lost", "")])
+	var two := _boss("line_cutter", 0)
+	two.minion = { "name": "동료 진상", "hp": 30.0, "atk": 5.0 }
+	var p_before := two.patience
+	var fought := false
+	for k in 6:
+		if two.minion.is_empty() or two.finished:
+			break
+		two.let_them_fight()
+		fought = two.minion.is_empty()
+	check(fought or two.patience < p_before or two.finished, "2:1: 둘이 싸우게 두기")
+	# 세션과 함께: 아이템·도망·시간
+	var s := _new_rush_session(77)
+	s.boss_data = data
+	var pr := Profile.new()
+	pr.load_items("res://data/items.json")
+	s.equip_items(["garlic", "gimbap", "coffee"], pr.items)
+	s.boss_rank = 3
+	var t0 := s.clock.time_sec
+	var pf := s.start_boss("perfume_bomber")
+	check(pf != null and s.boss_battle == pf, "진상 대전 시작")
+	s.tick(5.0)
+	check(is_equal_approx(s.clock.time_sec, t0), "대전 중에는 실시간으로 시간이 흐르지 않는다 (턴제)")
+	check(pf.can_flee(), "승강장에서는 도망칠 수 있다")
+	var hp0 := pf.patience
+	pf.use_item(0)
+	check(pf.patience <= hp0 - pf.patience_max * 0.59 or pf.finished, "향수 폭격기에게 마늘 도시락: 냄새 대결 (인내심 %d → %d)" % [int(hp0), int(pf.patience)])
+	check(s.clock.time_sec - t0 >= 19.0 or pf.finished, "한 턴에 게임 시간 20~30초 (%d초)" % int(s.clock.time_sec - t0))
+	_fight_best(pf)
+	var r := s.end_boss()
+	check(s.boss_battle == null and not r.is_empty(), "대전이 끝나면 결과가 남는다 (%s)" % ("승리 " + str(r.get("grade", "")) if r.get("won", false) else str(r.get("lost", ""))))
+	s.start_boss("pigeon_king")
+	s.boss_battle.use_item(1)
+	check(s.boss_battle.result.get("ally", "") == "pigeon_king", "비둘기 왕: 삼각김밥을 주면 아군")
+	s.end_boss()
+	s.dispose()
+	# 기록
+	var prof := Profile.new()
+	prof.reset()
+	var c0 := prof.coins
+	prof.record_battle({ "won": true, "boss_id": "toshi", "grade": "A", "coins": 200, "spent": 100, "ally": "toshi" })
+	prof.record_battle({ "won": false, "boss_id": "door_totem", "boss_name": "문 앞 장승", "diary": "오늘…" })
+	check(prof.dex.has("toshi") and prof.allies.has("toshi") and prof.coins == c0 + 100 and prof.diary.size() == 1, "도감·아군·코인·흑역사 기록")
+	var p0 := Profile.new()
+	p0.rank = 0
+	var p6 := Profile.new()
+	p6.rank = 6
+	check(p6.boss_chance() > p0.boss_chance(), "직급이 오를수록 진상 대전이 자주 (%.0f%% → %.0f%%)" % [p0.boss_chance() * 100, p6.boss_chance() * 100])
+	# 열 명 모두 끝까지 싸울 수 있다 (오류 없이)
+	var all_done := true
+	for bd: Dictionary in bosses:
+		var x := _boss(bd["id"], 6, null, [], 9)
+		_fight_best(x, 80)
+		if not x.finished:
+			all_done = false
+			print("    안 끝남: ", bd["id"])
+	check(all_done, "보스 10종 모두 대전이 끝까지 진행된다")

@@ -206,7 +206,7 @@ func use_skill(id: String) -> Array[Dictionary]:
 		return _cat(steps, _after_player())
 	var dmg := float(sk.get("power", 10)) * mult * rng.randf_range(0.85, 1.15)
 	if id == boss.get("weakness", "@"):
-		dmg *= 2.0
+		dmg *= 1.5
 		steps.append({ "text": "★ 특효! 진상이 크게 흔들린다!", "fx": "flash" })
 	elif mult >= 1.9:
 		steps.append({ "text": "효과가 굉장하다!", "fx": "" })
