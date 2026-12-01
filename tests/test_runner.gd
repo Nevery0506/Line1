@@ -31,6 +31,8 @@ func _initialize() -> void:
 	_test_crowd_lanes()
 	_test_signal_stop()
 	_test_phone_pick_and_platform()
+	_test_comfort()
+	_test_minigames()
 	_test_scenes_load()
 	print("")
 	if _failures == 0:
@@ -185,6 +187,9 @@ func _solve(m: Dictionary, no_villains: VillainDirector, difficulty: String, see
 
 
 func _autopilot(s: GameSession, planner: RoutePlanner) -> void:
+	if not s.squeeze.is_empty():
+		s.squeeze_press()   # 낑겨타기: 게임 1초에 한 번씩 밀기 (보통 속도에서 초당 6번)
+		return
 	if s.player_state == GameSession.PlayerState.ON_TRAIN:
 		if s.can_alight():
 			var plan := planner.plan(s.station_id, s.train.direction, s.clock.time_sec, s.destination_id)
@@ -308,7 +313,7 @@ func _test_new_events() -> void:
 	while s2.boardable_trains().is_empty():
 		s2.advance_game_time(1.0)
 	var tr := s2.boardable_trains()[0]
-	s2.board(tr)
+	s2._board_now(tr)   # 낑겨타기 없이 바로 (이 테스트는 행선지 변경 확인용)
 	while s2.train.status_at(s2.clock.time_sec)["phase"] == Train.Phase.DWELLING:
 		s2.advance_game_time(1.0)
 	var expected := tr.station_at(tr.next_stop_index(tr.status_at(s2.clock.time_sec)["index"]))
@@ -768,6 +773,130 @@ func _test_phone_pick_and_platform() -> void:
 	check(pv._sign_width(font) > 0.0 and pv._sign_width(font) <= 632.0, "역명판 폭이 화면 안에 들어간다")
 	pv.free()
 	s.dispose()
+
+
+func _new_rush_session(seed_value: int) -> GameSession:
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "incheon", "start_time": "08:00", "time_limit_min": 120 }
+	var s := GameSession.new()
+	s.setup(_net, VillainDirector.new(), m, seed_value)
+	s.deadline_sec = s.clock.time_sec + 4 * 3600.0
+	return s
+
+
+func _board_first(s: GameSession, press_per_sec: float) -> void:
+	var acc := 0.0
+	var guard := 0
+	while s.player_state == GameSession.PlayerState.ON_PLATFORM and guard < 3000:
+		if s.squeeze.is_empty() and not s.boardable_trains().is_empty():
+			s.board(s.boardable_trains()[0])
+		acc += press_per_sec
+		while acc >= 1.0 and not s.squeeze.is_empty():
+			s.squeeze_press()
+			acc -= 1.0
+		s.advance_game_time(1.0)
+		guard += 1
+
+
+func _test_comfort() -> void:
+	print("[서서 가기 / 앉아 가기]")
+	var s := _new_rush_session(2)
+	_board_first(s, 2.0)
+	s.seat_contest = {}
+	s.mental = 80.0
+	for k in 300:
+		s.advance_game_time(1.0)
+		s.seat_contest = {}
+	var standing_drop := 80.0 - s.mental
+	check(standing_drop > 1.0 and s.drowsiness == 0.0, "서서 5분: 멘탈 -%.1f, 졸음 없음" % standing_drop)
+	s.seated = true
+	s.mental = 50.0
+	for k in 180:
+		s.advance_game_time(1.0)
+		s.drowsy_prompt = {}
+	check(s.mental > 52.0 and s.drowsiness > 30.0, "앉아서 3분: 멘탈 +%.1f, 졸음 %.0f" % [s.mental - 50.0, s.drowsiness])
+	s.dispose()
+
+
+func _test_minigames() -> void:
+	print("[미니게임]")
+	# 낑겨타기: 열심히 밀면 탄다 / 안 밀면 못 탄다
+	var s := _new_rush_session(3)
+	check(s.crowd_level() >= GameSession.SQUEEZE_CROWD, "출근 시간 혼잡도 %.2f → 낑겨타기" % s.crowd_level())
+	_board_first(s, 2.5)
+	check(s.player_state == GameSession.PlayerState.ON_TRAIN, "E를 빠르게 연타하면 밀고 탄다")
+	s.dispose()
+	var s2 := _new_rush_session(3)
+	var first: Train = null
+	var guard := 0
+	while first == null and guard < 3000:
+		if not s2.boardable_trains().is_empty():
+			first = s2.boardable_trains()[0]
+			s2.board(first)
+		s2.advance_game_time(1.0)
+		guard += 1
+	check(not s2.squeeze.is_empty(), "탑승 시도 → 낑겨타기 시작")
+	while not s2.squeeze.is_empty():
+		s2.squeeze_press() if int(s2.clock.time_sec) % 3 == 0 else null
+		s2.advance_game_time(1.0)
+	check(s2.player_state == GameSession.PlayerState.ON_PLATFORM, "느리게 밀면 문이 닫혀 못 탄다 (쉽지 않다)")
+	s2.dispose()
+
+	# 자리 차지하기
+	var s3 := _new_rush_session(4)
+	_board_first(s3, 2.5)
+	s3._start_seat_contest()
+	var dir: int = s3.seat_contest["dir"]
+	while not s3.seat_contest.is_empty():
+		s3.seat_press(dir)
+		s3.seat_press(dir)
+		s3.advance_game_time(1.0)
+	check(s3.seated, "빈자리 방향을 빠르게 연타하면 앉는다")
+	s3.seated = false
+	s3._start_seat_contest()
+	dir = s3.seat_contest["dir"]
+	while not s3.seat_contest.is_empty():
+		s3.seat_press(-dir)
+		s3.advance_game_time(1.0)
+	check(not s3.seated, "반대 방향을 누르면 경쟁 승객이 먼저 앉는다")
+
+	# 졸음 이겨내기
+	s3.seated = true
+	s3.drowsiness = 60.0
+	s3._next_prompt_at = 0.0
+	s3.advance_game_time(1.0)
+	check(not s3.drowsy_prompt.is_empty(), "졸음 %d → 키 입력 요구: %s" % [int(s3.drowsiness), s3.drowsy_prompt.get("key", "")])
+	var before := s3.drowsiness
+	s3.drowsy_press(s3.drowsy_prompt["key"])
+	check(s3.drowsiness < before - 15.0, "맞는 키를 누르면 졸음이 깬다 (%.0f → %.0f)" % [before, s3.drowsiness])
+	# 무시하면 잠든다
+	var t0 := s3.clock.time_sec
+	var slept := false
+	while s3.clock.time_sec - t0 < 600.0:
+		s3.advance_game_time(1.0)
+		if s3.asleep:
+			slept = true
+			check(not s3.can_alight(), "잠든 동안에는 내릴 수 없다")
+			break
+	check(slept, "졸음을 무시하면 잠들어 버린다 (%d초 만에)" % int(s3.clock.time_sec - t0))
+	var station_before := s3.station_id
+	while s3.asleep and s3.player_state == GameSession.PlayerState.ON_TRAIN:
+		s3.advance_game_time(1.0)
+	check(not s3.asleep and s3.station_id != station_before, "깨어 보니 %s → %s (정거장을 지나쳤다)" % [_net.station_name(station_before), _net.station_name(s3.station_id)])
+
+	# 배려석 양보
+	s3.seated = true
+	s3.priority_seat = true
+	s3.active_event = {}
+	var tries := 0
+	while s3.active_event.is_empty() and tries < 40:
+		s3._on_my_train_stopped(0)
+		tries += 1
+	check(s3.active_event.get("name", "") == "교통약자 배려석", "배려석에 앉아 있으면 양보 상황이 생긴다")
+	s3.mental = 50.0
+	var m_before := s3.mental
+	s3.choose_option(0)
+	check(not s3.seated and s3.mental > m_before, "양보하면 일어서고 멘탈 +")
+	s3.dispose()
 
 
 func _test_scenes_load() -> void:

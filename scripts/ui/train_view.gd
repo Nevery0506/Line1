@@ -25,6 +25,7 @@ var crowd := Crowd.new(2)
 var player := Person.new(424242)
 
 var _scroll: float = 0.0
+var _seat_x: float = -1.0       ## 플레이어가 앉은 자리 (앉아 있지 않으면 -1)
 var _last_t := -1.0
 var _train_id := -1
 var _handled_stop := ""
@@ -92,6 +93,7 @@ func _update_crowd(dt: float) -> void:
 	if tr.id != _train_id:
 		_train_id = tr.id
 		_handled_stop = ""
+		_seat_x = -1.0
 		_build_crowd(level)
 
 	var st := tr.status_at(t)
@@ -106,6 +108,7 @@ func _update_crowd(dt: float) -> void:
 			crowd.enter_from_doors(_door_centers(), int(lerpf(1.0, 7.0, level)))
 			_reseat(0.2, level)
 	crowd.update(dt, doors_open)
+	_update_player_seat()
 
 	var villain: Person = null
 	if session.has_active_event():
@@ -114,6 +117,23 @@ func _update_crowd(dt: float) -> void:
 				villain = p
 	for p in crowd.people:
 		p.alert = p == villain
+
+
+## 플레이어가 앉으면 가까운 좌석을 차지하고(앉아 있던 승객은 비킨다), 일어나면 다시 선다.
+func _update_player_seat() -> void:
+	if session.seated and _seat_x < 0.0:
+		var best := -1.0
+		for sx in _seat_positions():
+			if sx > 10.0 and sx < size.x - 10.0 and (best < 0.0 or absf(sx - player.x) < absf(best - player.x)):
+				best = sx
+		_seat_x = best
+		for p in crowd.people.duplicate():
+			if p.state == Person.State.SIT and absf(p.x - _seat_x) < 1.0:
+				crowd.people.erase(p)
+	elif not session.seated and _seat_x >= 0.0:
+		player.x = _seat_x
+		player.target_x = _seat_x
+		_seat_x = -1.0
 
 
 func _build_crowd(level: float) -> void:
@@ -230,7 +250,10 @@ func _draw() -> void:
 	for p in crowd.sorted_for_draw():
 		if p.state != Person.State.SIT:
 			p.draw(self, Vector2(p.x, floor_y + 26 - p.lane * 9 + bob), false, ps)
-	player.draw(self, Vector2(player.x, floor_y + 30 + bob), false, ps)
+	if _seat_x >= 0.0:
+		player.draw(self, Vector2(_seat_x, floor_y - 17 + bob), true, ps)
+	else:
+		player.draw(self, Vector2(player.x, floor_y + 30 + bob), false, ps)
 
 	if session.block_next_alight:
 		draw_string(font, Vector2(0, h - 2), "! 출입문 앞이 막혀 있다", HORIZONTAL_ALIGNMENT_CENTER, w, 12, LedStyle.RED)

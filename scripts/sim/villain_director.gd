@@ -70,5 +70,6 @@ func resolve(event: Dictionary, choice_index: int, rng: RandomNumberGenerator) -
 		"train_delay": float(effect.get("train_delay", 0)),
 		"line_delay": float(effect.get("line_delay", 0)),
 		"terminate_next_stop": bool(effect.get("terminate_next_stop", false)),
+		"stand_up": bool(effect.get("stand_up", false)),
 		"text": str(effect.get("result", "")),
 	}

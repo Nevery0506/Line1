@@ -5,6 +5,7 @@ extends Control
 ##   장면(승강장/차내) + 하단 LED 안내방송 + 좌상단 알림
 ##   LED 콘솔: 전광판 또는 다음 정차역 │ 행동 버튼(단축키)
 ## 조작: E/R 탑승·하차, Q 건너편, Space 배속, Tab 휴대전화(1~4 탭, ←/→ 역·노선), 1~9 이벤트 선택
+## 미니게임: 낑겨타기 E 연타, 자리 차지하기 ←/→ 연타, 졸음 이겨내기 W/A/S/D, 앉아 있을 때 R 일어서기
 
 const TITLE_SCENE := "res://scenes/title.tscn"
 const TOAST_SEC := 3.0
@@ -37,6 +38,14 @@ const TOAST_SEC := 3.0
 
 var session: GameSession
 var phone: Phone
+var _mini: PanelContainer       ## 미니게임 안내 창
+var _mini_title: Label
+var _mini_bar: ProgressBar
+var _mini_bar2: ProgressBar
+var _mini_hint: Label
+var _drowse_shade: ColorRect    ## 졸음이 오면 화면이 어두워진다
+var _drowse_bar: ProgressBar
+var _pose_label: Label
 var _toast_left := 0.0
 var _keys: Dictionary = {}          ## Key -> Callable (현재 행동 버튼의 단축키)
 var _alight_button: Button
@@ -67,6 +76,7 @@ func _ready() -> void:
 	add_child(phone)
 	move_child(phone, event_panel.get_index())   # 이벤트·결과 창보다 아래
 
+	_build_comfort_ui()
 	session.announcement.connect(_on_announcement)
 	session.notice.connect(_add_log)
 	session.phone_alert.connect(_on_phone_alert)
@@ -106,6 +116,7 @@ func _process(delta: float) -> void:
 		_fast_button.set_pressed_no_signal(session.clock.fast)
 	if _phone_button != null:
 		_phone_button.text = "[Tab] 휴대전화" if phone.unread == 0 else "[Tab] 휴대전화 (%d)" % phone.unread
+	_update_comfort_ui()
 
 	if _toast_left > 0.0:
 		_toast_left -= delta
@@ -123,6 +134,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif session.has_active_event():
 		if key >= KEY_1 and key <= KEY_9:
 			session.choose_option(key - KEY_1)
+	elif not session.squeeze.is_empty() and key == KEY_E:
+		session.squeeze_press()
+	elif not session.seat_contest.is_empty() and (key == KEY_LEFT or key == KEY_RIGHT):
+		session.seat_press(-1 if key == KEY_LEFT else 1)
+	elif not session.drowsy_prompt.is_empty() and key in [KEY_W, KEY_A, KEY_S, KEY_D]:
+		session.drowsy_press(OS.get_keycode_string(key))
 	elif phone.visible and key >= KEY_1 and key <= KEY_4:
 		phone.set_tab(key - KEY_1)
 	elif phone.visible and (key == KEY_LEFT or key == KEY_RIGHT):
@@ -161,6 +178,8 @@ func _rebuild_actions() -> void:
 			_add_action(KEY_Q, "건너편: " + net.direction_label(session.station_id, other).trim_suffix(" 방면"), session.switch_platform)
 		GameSession.PlayerState.ON_TRAIN:
 			_alight_button = _add_action(KEY_E, "하차", session.alight)
+			if session.seated:
+				_add_action(KEY_R, "일어서기", session.stand_up)
 
 	_fast_button = _add_action(KEY_SPACE, "배속", func() -> void: session.clock.fast = not session.clock.fast)
 	_fast_button.toggle_mode = true
@@ -206,6 +225,106 @@ func _update_next_stops() -> void:
 
 	# 목적지에 가는지/서는지는 알려주지 않는다 (플레이어가 행선지와 정차역을 보고 판단)
 	next_hint.text = "이 열차의 종착역은 %s입니다" % net.station_name(tr.station_at(tr.last_index()))
+
+
+# ── 서서/앉아 가기, 미니게임 화면 ─────────────────────────
+
+func _build_comfort_ui() -> void:
+	var stage := toast.get_parent() as Control
+	# 졸음 어둠: 장면 위, 알림·안내방송 띠 아래
+	_drowse_shade = ColorRect.new()
+	_drowse_shade.color = Color(0, 0, 0, 0)
+	_drowse_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drowse_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage.add_child(_drowse_shade)
+	stage.move_child(_drowse_shade, train_view.get_index() + 1)
+
+	# 미니게임 창 (장면 가운데 위쪽)
+	_mini = PanelContainer.new()
+	_mini.visible = false
+	_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mini.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_mini.offset_left = -130
+	_mini.offset_right = 130
+	_mini.offset_top = 58
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	_mini.add_child(v)
+	_mini_title = Label.new()
+	_mini_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mini_title.add_theme_color_override("font_color", LedStyle.AMBER)
+	v.add_child(_mini_title)
+	_mini_bar = ProgressBar.new()
+	_mini_bar.custom_minimum_size = Vector2(240, 8)
+	_mini_bar.show_percentage = false
+	v.add_child(_mini_bar)
+	_mini_bar2 = ProgressBar.new()
+	_mini_bar2.custom_minimum_size = Vector2(240, 8)
+	_mini_bar2.show_percentage = false
+	var red := StyleBoxFlat.new()
+	red.bg_color = Color("d7263d")
+	_mini_bar2.add_theme_stylebox_override("fill", red)
+	v.add_child(_mini_bar2)
+	_mini_hint = Label.new()
+	_mini_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_mini_hint)
+	stage.add_child(_mini)
+
+	# 상태줄: 서서/앉아 + 졸음 게이지
+	var row := mental_bar.get_parent()
+	_pose_label = Label.new()
+	_pose_label.add_theme_color_override("font_color", Color(0.54, 0.58, 0.64))
+	row.add_child(_pose_label)
+	row.move_child(_pose_label, mental_bar.get_index() + 1)
+	_drowse_bar = ProgressBar.new()
+	_drowse_bar.custom_minimum_size = Vector2(32, 6)
+	_drowse_bar.tooltip_text = "졸음"
+	_drowse_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_drowse_bar.show_percentage = false
+	var purple := StyleBoxFlat.new()
+	purple.bg_color = Color("9b6dff")
+	_drowse_bar.add_theme_stylebox_override("fill", purple)
+	row.add_child(_drowse_bar)
+	row.move_child(_drowse_bar, _pose_label.get_index() + 1)
+
+
+func _update_comfort_ui() -> void:
+	var on_train := session.player_state == GameSession.PlayerState.ON_TRAIN
+	_pose_label.text = ("앉음" if session.seated else "서서") if on_train else ""
+	_drowse_bar.visible = on_train and (session.seated or session.drowsiness > 1.0)
+	_drowse_bar.value = session.drowsiness
+	var shade := clampf((session.drowsiness - 40.0) / 60.0, 0.0, 1.0) * 0.55 if on_train else 0.0
+	if session.asleep:
+		shade = 0.85
+	_drowse_shade.color.a = shade
+
+	var scale := GameClock.FAST_SCALE if session.clock.fast else GameClock.NORMAL_SCALE
+	# 승강장에서는 역명판 아래, 차내에서는 맨 위(창문 쪽)에 띄워 좌석·승객을 가리지 않는다
+	_mini.offset_top = 4.0 if on_train else 58.0
+	_mini.visible = true
+	_mini_bar2.visible = false
+	if not session.squeeze.is_empty():
+		_mini_title.text = "출근길 지옥철! E를 연타해서 밀고 타자"
+		_mini_bar.value = session.squeeze["progress"]
+		_mini_hint.text = "문 닫히기까지 %.1f초" % (session.squeeze_time_left() / scale)
+	elif not session.seat_contest.is_empty():
+		var right: bool = int(session.seat_contest["dir"]) > 0
+		_mini_title.text = "빈자리 발견! %s 연타" % ("→" if right else "←")
+		_mini_bar.value = session.seat_contest["me"]
+		_mini_bar2.visible = true
+		_mini_bar2.value = session.seat_contest["rival"]
+		_mini_hint.text = "위: 나  아래: 경쟁 승객" + (" (배려석)" if session.seat_contest.get("priority", false) else "")
+	elif not session.drowsy_prompt.is_empty():
+		var left: float = float(session.drowsy_prompt["until"]) - session.clock.time_sec
+		_mini_title.text = "졸음이 쏟아진다…  [ %s ] 를 눌러라!" % session.drowsy_prompt["key"]
+		_mini_bar.value = 100.0 * clampf(left / float(session.drowsy_prompt["window"]), 0.0, 1.0)
+		_mini_hint.text = "틀리거나 놓치면 더 졸린다"
+	elif session.asleep:
+		_mini_title.text = "Zzz… 잠들었다"
+		_mini_bar.value = 0.0
+		_mini_hint.text = "열차가 어디까지 갔을까…"
+	else:
+		_mini.visible = false
 
 
 # ── 신호 처리 ──────────────────────────────────────────────

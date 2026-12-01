@@ -81,7 +81,7 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_status")
 
 [node name="Row" type="HBoxContainer" parent="Layout/StatusBar"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 7
 
 [node name="RouteLabel" type="Label" parent="Layout/StatusBar/Row"]
 unique_name_in_owner = true
@@ -111,7 +111,7 @@ text = "멘탈"
 
 [node name="MentalBar" type="ProgressBar" parent="Layout/StatusBar/Row"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(64, 6)
+custom_minimum_size = Vector2(50, 6)
 layout_mode = 2
 size_flags_vertical = 4
 value = 100.0
