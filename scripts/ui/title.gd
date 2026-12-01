@@ -69,6 +69,7 @@ func _ready() -> void:
 	quit_button.pressed.connect(func() -> void: get_tree().quit())
 	%StartButton.pressed.connect(func() -> void: get_tree().change_scene_to_file(PREP_SCENE))
 	%SettingsButton.pressed.connect(_show_page.bind(settings_page))
+	%LabButton.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/lab.tscn"))
 	%SettingsBack.pressed.connect(_show_page.bind(menu))
 	_show_page(menu)
 

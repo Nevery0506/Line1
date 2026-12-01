@@ -993,7 +993,7 @@ func _test_queues_and_villain_actors() -> void:
 
 func _test_scenes_load() -> void:
 	print("[씬]")
-	for path in ["res://scenes/title.tscn", "res://scenes/main.tscn"]:
+	for path in ["res://scenes/title.tscn", "res://scenes/main.tscn", "res://scenes/prep.tscn", "res://scenes/lab.tscn"]:
 		var ps: PackedScene = load(path)
 		check(ps != null and ps.can_instantiate(), "%s 로드" % path)
 		if ps != null:

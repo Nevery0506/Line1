@@ -71,6 +71,12 @@ custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 text = "게임 시작"
 
+[node name="LabButton" type="Button" parent="Center/Box/Menu"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+text = "실험 모드"
+
 [node name="SettingsButton" type="Button" parent="Center/Box/Menu"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 24)

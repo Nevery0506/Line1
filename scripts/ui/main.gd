@@ -591,6 +591,8 @@ func _on_mission_finished(success: bool, reason: String) -> void:
 			retry_button.text = "다시 출근"
 		back_button.text = "출근 준비로"
 		_career_result = true
+	elif Game.from_lab:
+		back_button.text = "실험 모드로"
 	result_panel.show()
 
 
@@ -609,4 +611,9 @@ func _on_retry() -> void:
 
 func _on_back() -> void:
 	Game.end_session()
-	get_tree().change_scene_to_file(PREP_SCENE if _career_result else TITLE_SCENE)
+	if _career_result:
+		get_tree().change_scene_to_file(PREP_SCENE)
+	elif Game.from_lab:
+		get_tree().change_scene_to_file("res://scenes/lab.tscn")
+	else:
+		get_tree().change_scene_to_file(TITLE_SCENE)

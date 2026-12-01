@@ -28,6 +28,8 @@ var mission_seed: int = 0
 var profile := Profile.new()
 var career: bool = false         ## 출근 준비 화면에서 시작한 출근인지 (결과가 경력에 반영된다)
 var today: Dictionary = {}
+var from_lab: bool = false       ## 실험 모드에서 시작한 판 (끝나면 실험 모드 화면으로 돌아간다)
+var custom_mission: Dictionary = {}
 
 
 func _ready() -> void:
@@ -97,6 +99,7 @@ func _process(delta: float) -> void:
 ## 실제 1호선 미션. 급행 정차역은 플레이할 때마다 무작위로 바뀐다.
 func start_mission(index: int, seed_value: int = -1) -> GameSession:
 	career = false
+	from_lab = false
 	if index < 0 or index >= missions.size():
 		push_error("미션 번호가 올바르지 않습니다: %d" % index)
 		return null
@@ -112,6 +115,7 @@ func start_mission(index: int, seed_value: int = -1) -> GameSession:
 ## 어려움 모드: 지어낸 역 이름의 가상 노선을 새로 만들고, 출발역·목적지도 무작위로 정한다.
 func start_random_mission(seed_value: int = -1) -> GameSession:
 	career = false
+	from_lab = false
 	mission_index = -1
 	mission_seed = seed_value if seed_value >= 0 else randi()
 	var rng := RandomNumberGenerator.new()
@@ -132,10 +136,45 @@ func _begin(net: RailNetwork, mission: Dictionary, session_seed: int) -> GameSes
 	return session
 
 
+## 실험 모드: 출발역·방향·목적지·출발 시각·난이도를 직접 골라 실제 노선(1·2·9호선)에서 시작
+func start_custom(start_id: String, direction: int, dest_id: String, start_time: String, difficulty_id: String,
+		seed_value: int = -1) -> GameSession:
+	var net := RailNetwork.load_from_files(STATIONS_PATH, SERVICES_PATH)
+	mission_index = -2
+	career = false
+	from_lab = true
+	difficulty = difficulty_id
+	mission_seed = seed_value if seed_value >= 0 else randi()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = mission_seed
+	net.randomize_express_stops(rng)
+	custom_mission = {
+		"id": "lab", "title": "실험",
+		"description": "%s → %s (실험 모드)" % [net.station_name(start_id), net.station_name(dest_id)],
+		"start": start_id, "start_direction": "up" if direction == Train.Dir.UP else "down",
+		"destination": dest_id, "start_time": start_time, "time_limit_min": 120,
+	}
+	return _begin(net, custom_mission, rng.randi())
+
+
+## 실험 모드의 하드코어: 처음 보는 가상 노선, 무작위 출발/도착, 어려움
+func start_hardcore() -> GameSession:
+	difficulty = "hard"
+	var s := start_random_mission()
+	from_lab = true
+	return s
+
+
 ## 같은 미션을 다시: 가상 노선은 같은 노선·같은 출발/도착으로, 실제 노선은 새 급행 정차역으로
 func restart_mission() -> GameSession:
+	if mission_index == -2:
+		var dir := Train.Dir.UP if custom_mission.get("start_direction", "down") == "up" else Train.Dir.DOWN
+		return start_custom(custom_mission["start"], dir, custom_mission["destination"], custom_mission["start_time"], difficulty)
 	if mission_index < 0:
-		return start_random_mission(mission_seed)
+		var lab := from_lab
+		var s := start_random_mission(mission_seed)
+		from_lab = lab
+		return s
 	return start_mission(mission_index)
 
 
