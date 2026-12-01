@@ -65,6 +65,10 @@ func arr0(i: int) -> float:
 	return stops[i]["arr0"]
 
 
+func dep0(i: int) -> float:
+	return stops[i].get("dep0", stops[i]["dep"])
+
+
 ## 그 역 도착 기준 지연(초)
 func delay_at(i: int) -> float:
 	return arr(i) - arr0(i)
@@ -118,9 +122,10 @@ func is_express() -> bool:
 ## "급행 동인천행", "인천행"
 func display_name() -> String:
 	var k := service.kind_label()
+	var dest := dest_label if dest_label.ends_with("순환") else dest_label + "행"   # 2호선: "외선순환", "내선순환"
 	if k.is_empty():
-		return "%s행" % dest_label
-	return "%s %s행" % [k, dest_label]
+		return dest
+	return "%s %s" % [k, dest]
 
 
 ## 시각 t에서의 상태. index는 DWELLING이면 정차 중인 역, RUNNING이면 다음에 도착할 지점.

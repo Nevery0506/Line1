@@ -16,6 +16,8 @@ static func level(t: float, network: RailNetwork = null, station_id: String = ""
 		lv = maxf(lv, 0.8)
 	if network != null and not station_id.is_empty() and not network.transfers(station_id).is_empty():
 		lv += 0.1
+	if network != null and network.line_of(station_id) == "2":
+		lv += 0.15   # 2호선은 늘 미어터진다
 	return clampf(lv, 0.0, 1.0)
 
 

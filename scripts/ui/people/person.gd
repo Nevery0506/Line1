@@ -36,6 +36,58 @@ var act: String = ""         ## 지금 하는 동작
 var anim_t: float = 0.0      ## 동작 애니메이션 시간 (게임 초)
 var spot: int = -1           ## 승강장 줄 번호 (줄 서기)
 var sit_on_arrive: bool = false  ## 걸어가 도착하면 앉는다 (차내 빈자리)
+var elder: bool = false      ## 어르신 (흰머리, 살짝 구부정)
+var alpha: float = 1.0       ## 문을 드나들 때 서서히 나타나고 사라진다
+var lift: float = 0.0        ## 문턱을 오르내릴 때 위로 뜨는 정도 (도트 단위)
+var door_t: float = -1.0     ## 문 통과 애니메이션 진행 (0→1, -1이면 안 함)
+var delay: float = 0.0       ## 이 시간(게임 초)이 지나야 움직이기 시작 (줄 순서대로 탑승)
+var jostle: float = 0.0      ## 떠밀림 흔들림 세기
+var emerge: bool = false     ## door_t 진행 중: true면 문에서 나오는 중(서서히 나타남), false면 문으로 들어가는 중(사라짐)
+var lane_vis: float = -1.0   ## 화면에 그리는 줄 위치 (lane으로 부드럽게 따라간다)
+
+const DOOR_ANIM_SEC := 2.4   ## 문을 드나드는 데 걸리는 시간(게임 초, 보통 속도로 약 0.4초)
+const DOOR_LIFT := 5.0       ## 문턱을 넘을 때 위로 뜨는 정도
+
+
+## 문 드나들기 시작
+func start_door(coming_out: bool) -> void:
+	door_t = 0.0
+	emerge = coming_out
+	alpha = 0.0 if coming_out else 1.0
+	lift = DOOR_LIFT if coming_out else 0.0
+
+
+## 문 드나들기 진행. 끝나면 true (들어가는 중이었다면 이제 사라져도 된다)
+func tick_door(dt: float) -> bool:
+	if door_t < 0.0:
+		return false
+	door_t = minf(1.0, door_t + dt / DOOR_ANIM_SEC)
+	var e := door_t * door_t * (3.0 - 2.0 * door_t)
+	if emerge:
+		alpha = e
+		lift = (1.0 - e) * DOOR_LIFT
+	else:
+		alpha = 1.0 - e
+		lift = e * DOOR_LIFT
+	if door_t >= 1.0:
+		door_t = -1.0
+		if emerge:
+			alpha = 1.0
+			lift = 0.0
+		return true
+	return false
+
+
+## 그릴 줄 위치 (lane_vis를 lane 쪽으로 옮긴다)
+func update_lane_vis(dt: float) -> void:
+	if lane_vis < -0.5:
+		lane_vis = float(lane)
+	else:
+		lane_vis = move_toward(lane_vis, float(lane), dt * 1.2)
+
+
+func vis_lane() -> float:
+	return float(lane) if lane_vis < -0.5 else lane_vis
 
 
 func _init(look_seed: int = 0, start_x: float = 0.0, start_lane: int = 0) -> void:
@@ -69,7 +121,7 @@ func is_walking() -> bool:
 func draw(ci: CanvasItem, feet: Vector2, sitting: bool = false, scale: int = 1) -> void:
 	var h := absi(look)
 	var skin: Color = SKIN[h % SKIN.size()]
-	var hair: Color = HAIR[(h / 4) % HAIR.size()]
+	var hair: Color = Color("d8d8d8") if elder else HAIR[(h / 4) % HAIR.size()]
 	var top: Color = PLAYER_TOP if is_player else TOPS[(h / 7) % TOPS.size()]
 	var bottom: Color = BOTTOMS[(h / 13) % BOTTOMS.size()]
 	var accessory := (h / 17) % 6   # 0~1 없음, 2 백팩, 3 휴대폰, 4 숄더백, 5 모자
@@ -82,9 +134,14 @@ func draw(ci: CanvasItem, feet: Vector2, sitting: bool = false, scale: int = 1) 
 		sway = roundf(sin(anim_t * 2.2) * 2.0) * s
 	elif act == "push":
 		sway = roundf(sin(anim_t * 9.0)) * s
-	var o := Vector2(roundf(feet.x) + sway, roundf(feet.y))
+	if jostle > 0.0:
+		sway += roundf(sin(anim_t * 13.0 + float(h % 7)) * jostle) * s
+	var o := Vector2(roundf(feet.x) + sway, roundf(feet.y - lift * s))
+	var a := clampf(alpha, 0.0, 1.0)
+	if a <= 0.01:
+		return
 	var px := func(x: float, y: float, w: float, hh: float, c: Color) -> void:
-		ci.draw_rect(Rect2(o.x + x * s, o.y + y * s, w * s, hh * s), c)
+		ci.draw_rect(Rect2(o.x + x * s, o.y + y * s, w * s, hh * s), Color(c, c.a * a))
 	var step_a := 0.0
 	if is_walking() and not sitting:
 		step_a = 1.0 if int(walk_phase / (3.0 * s)) % 2 == 0 else -1.0
@@ -133,6 +190,14 @@ func _draw_act(ci: CanvasItem, px: Callable, o: Vector2, s: float, sitting: bool
 			px.call(2 * facing, head_top + 2, 2, 3, Color("222831"))       # 귀에 댄 휴대전화
 			px.call(3 * facing, head_top + 4, 1, 4, top.darkened(0.25))
 			_bubble(ci, o, s, head_top, ("여보세요!!" if blink else "아니 그게~") if act == "phone" else ("뿅뿅♪" if blink else "띠리링"))
+		"glare":
+			# 째려보기: 찌푸린 눈썹, 때때로 "흥!" 말풍선
+			px.call(-2, head_top + 1, 2, 1, Color("1b1b1f"))
+			px.call(1, head_top + 1, 2, 1, Color("1b1b1f"))
+			px.call(-1, head_top + 2, 1, 1, Color("d7263d"))
+			px.call(2, head_top + 2, 1, 1, Color("d7263d"))
+			if fmod(anim_t, 3.0) < 1.4:
+				_bubble(ci, o, s, head_top, "흥!" if fmod(anim_t, 6.0) < 3.0 else "…", Color("d7263d"))
 		"look":
 			px.call(1 * facing, -11 if not sitting else -8, 2, 2, Color("9fd3ff") if blink else Color("6fb3e8"))
 		"earphone":

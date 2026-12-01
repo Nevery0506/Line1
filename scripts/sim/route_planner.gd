@@ -6,7 +6,9 @@ extends RefCounted
 const SWITCH_PLATFORM_SEC := GameSession.PLATFORM_SWITCH_SEC
 
 var scheduler: TrainScheduler
-var _by_station: Dictionary = {}  ## station_id -> Array[[Train, index]]
+## station_id -> { "계통id|방향" -> Array[[Train, index]] (출발 순서) }
+## 같은 계통·같은 방향 열차는 서로 앞지르지 않으므로, 역마다 계통·방향별로 '처음 탈 수 있는 열차'만 보면 된다.
+var _by_station: Dictionary = {}
 
 
 func _init(sch: TrainScheduler) -> void:
@@ -17,12 +19,40 @@ func _init(sch: TrainScheduler) -> void:
 				continue
 			var sid := tr.station_at(i)
 			if not _by_station.has(sid):
-				_by_station[sid] = []
-			(_by_station[sid] as Array).append([tr, i])
+				_by_station[sid] = {}
+			var key := "%s|%d" % [tr.service.id, tr.direction]
+			var groups: Dictionary = _by_station[sid]
+			if not groups.has(key):
+				groups[key] = []
+			(groups[key] as Array).append([tr, i])
+	for sid: String in _by_station:
+		for key: String in _by_station[sid]:
+			(_by_station[sid][key] as Array).sort_custom(func(a: Array, b: Array) -> bool:
+				return (a[0] as Train).dep0(a[1]) < (b[0] as Train).dep0(b[1]))
+
+
+## 출발 순서로 정렬된 목록에서 earliest 이후 처음 출발하는 항목 (이분 탐색)
+static func _first_after(list: Array, earliest: float) -> Array:
+	var lo := 0
+	var hi := list.size()
+	while lo < hi:
+		var mid := (lo + hi) >> 1
+		var e: Array = list[mid]
+		if (e[0] as Train).dep(e[1]) < earliest:
+			lo = mid + 1
+		else:
+			hi = mid
+	# 지연으로 순서가 조금 바뀌었을 수 있어 몇 개 더 살펴본다
+	for k in range(maxi(0, lo - 2), mini(list.size(), lo + 3)):
+		var e: Array = list[k]
+		if (e[0] as Train).dep(e[1]) >= earliest:
+			return e
+	return []
 
 
 ## from_id 승강장(direction 방향)에 시각 t에 있을 때 to_id까지 가장 빨리 도착하는 방법.
-## 반환: { "arrival": float(도달 불가면 INF), "legs": [{ "train", "from_index", "to_index" }] }
+## 반환: { "arrival": float(도달 불가면 INF), "legs": [{ "train", "from_index", "to_index" } 또는 { "transfer": true, "from_station", "to_station", "sec" }] }
+## 다른 호선 환승은 걸어서 network.transfer_time()만큼 걸리고, 도착하면 어느 방향 승강장이든 고를 수 있다.
 func plan(from_id: String, direction: int, t: float, to_id: String) -> Dictionary:
 	var best: Dictionary = { from_id: t }
 	var arrive_dir: Dictionary = { from_id: direction }
@@ -38,12 +68,23 @@ func plan(from_id: String, direction: int, t: float, to_id: String) -> Dictionar
 		if u.is_empty() or u == to_id:
 			break
 		done[u] = true
-		for entry: Array in _by_station.get(u, []):
+		var net := scheduler.network
+		for v: String in net.transfer_targets(u):
+			var tv := u_time + net.transfer_time(u, v)
+			if tv < best.get(v, INF):
+				best[v] = tv
+				arrive_dir[v] = -1
+				via[v] = { "transfer": true, "from_station": u, "to_station": v, "sec": net.transfer_time(u, v) }
+		var groups: Dictionary = _by_station.get(u, {})
+		for key: String in groups:
+			var list: Array = groups[key]
+			var gdir: int = (list[0][0] as Train).direction
+			var buffer := 0.0 if gdir == arrive_dir[u] or arrive_dir[u] == -1 else SWITCH_PLATFORM_SEC
+			var entry := _first_after(list, u_time + buffer)
+			if entry.is_empty():
+				continue
 			var tr: Train = entry[0]
 			var i: int = entry[1]
-			var buffer := 0.0 if tr.direction == arrive_dir[u] else SWITCH_PLATFORM_SEC
-			if tr.dep(i) < u_time + buffer:
-				continue
 			for j in range(i + 1, tr.stops.size()):
 				if not tr.stops_at_index(j):
 					continue

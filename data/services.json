@@ -1,73 +1,416 @@
 {
-  "_comment": "운행계통. route는 하행 방향 경유지(waypoint) 목록이며 사이 역은 자동으로 채워진다. stops는 \"all\" 또는 정차역 id 배열. 상행 열차는 같은 경로를 거꾸로 달린다. 시간·간격·정차역은 게임용 근사치이므로 실제 시간표로 검증해서 고쳐 쓸 것.",
-  "services": [
-    {
-      "id": "L_INCHEON",
-      "kind": "local",
-      "route": ["seoul", "guro", "incheon"],
-      "stops": "all",
-      "down_labels": ["인천"],
-      "up_labels": ["청량리", "광운대", "의정부", "소요산"],
-      "first": "05:30", "last": "23:30",
-      "headway_min": 10, "down_offset_min": 0, "up_offset_min": 4,
-      "dwell_sec": 30
-    },
-    {
-      "id": "L_GYEONGBU",
-      "kind": "local",
-      "route": ["seoul", "guro", "suwon"],
-      "stops": "all",
-      "down_labels": ["천안", "병점", "신창", "서동탄"],
-      "up_labels": ["청량리", "광운대", "동두천", "의정부"],
-      "first": "05:35", "last": "23:35",
-      "headway_min": 10, "down_offset_min": 5, "up_offset_min": 8,
-      "dwell_sec": 30
-    },
-    {
-      "id": "L_GURO",
-      "kind": "local",
-      "route": ["seoul", "guro"],
-      "stops": "all",
-      "down_labels": ["구로"],
-      "up_labels": ["광운대"],
-      "first": "06:02", "last": "22:02",
-      "headway_min": 30, "down_offset_min": 0, "up_offset_min": 15,
-      "dwell_sec": 30
-    },
-    {
-      "id": "E_DONGINCHEON",
-      "kind": "express",
-      "route": ["yongsan", "guro", "dongincheon"],
-      "stops": ["yongsan", "noryangjin", "yeongdeungpo", "sindorim", "guro", "gaebong", "yeokgok", "sosa", "bucheon", "songnae", "bupyeong", "dongam", "juan", "jemulpo", "dongincheon"],
-      "down_labels": ["동인천"],
-      "up_labels": ["용산"],
-      "first": "05:45", "last": "23:00",
-      "headway_min": 15, "down_offset_min": 7, "up_offset_min": 2,
-      "dwell_sec": 30,
-      "run_factor": 0.85
-    },
-    {
-      "id": "E_CHEONAN",
-      "kind": "express",
-      "route": ["seoul", "guro", "suwon"],
-      "stops": ["seoul", "yongsan", "noryangjin", "yeongdeungpo", "geumcheon", "anyang", "geumjeong", "gunpo", "uiwang", "skku", "suwon"],
-      "down_labels": ["천안", "신창"],
-      "up_labels": ["서울역", "용산"],
-      "first": "05:50", "last": "22:50",
-      "headway_min": 30, "down_offset_min": 12, "up_offset_min": 20,
-      "dwell_sec": 30,
-      "run_factor": 0.85
-    },
-    {
-      "id": "S_GWANGMYEONG",
-      "kind": "shuttle",
-      "route": ["yeongdeungpo", "guro", "geumcheon", "gwangmyeong"],
-      "stops": "all",
-      "down_labels": ["광명"],
-      "up_labels": ["영등포"],
-      "first": "06:10", "last": "22:10",
-      "headway_min": 40, "down_offset_min": 0, "up_offset_min": 20,
-      "dwell_sec": 30
-    }
-  ]
+ "_comment": "운행계통. route는 하행 방향 경유지 목록이며 사이 역은 자동으로 채워진다. stops는 \"all\" 또는 정차역 id 배열 (급행 정차역은 플레이마다 무작위로 바뀐다). 시간·간격은 게임용 근사치.",
+ "services": [
+  {
+   "id": "L_INCHEON",
+   "kind": "local",
+   "route": [
+    "kwangwoon",
+    "seoul",
+    "guro",
+    "incheon"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "인천"
+   ],
+   "up_labels": [
+    "광운대",
+    "청량리"
+   ],
+   "first": "05:30",
+   "last": "23:30",
+   "headway_min": 10,
+   "down_offset_min": 0,
+   "up_offset_min": 4,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L_CHEONAN",
+   "kind": "local",
+   "route": [
+    "dongducheon",
+    "seoul",
+    "guro",
+    "cheonan"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "천안"
+   ],
+   "up_labels": [
+    "동두천"
+   ],
+   "first": "05:35",
+   "last": "23:35",
+   "headway_min": 20,
+   "down_offset_min": 5,
+   "up_offset_min": 8,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L_SINCHANG",
+   "kind": "local",
+   "route": [
+    "soyosan",
+    "seoul",
+    "guro",
+    "sinchang"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "신창"
+   ],
+   "up_labels": [
+    "소요산"
+   ],
+   "first": "05:40",
+   "last": "23:00",
+   "headway_min": 30,
+   "down_offset_min": 15,
+   "up_offset_min": 18,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L_BYEONGJEOM",
+   "kind": "local",
+   "route": [
+    "uijeongbu",
+    "seoul",
+    "guro",
+    "byeongjeom"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "병점"
+   ],
+   "up_labels": [
+    "의정부"
+   ],
+   "first": "05:45",
+   "last": "23:20",
+   "headway_min": 20,
+   "down_offset_min": 10,
+   "up_offset_min": 13,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L_SEODONGTAN",
+   "kind": "local",
+   "route": [
+    "kwangwoon",
+    "seoul",
+    "guro",
+    "byeongjeom",
+    "seodongtan"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "서동탄"
+   ],
+   "up_labels": [
+    "광운대"
+   ],
+   "first": "06:00",
+   "last": "22:30",
+   "headway_min": 40,
+   "down_offset_min": 25,
+   "up_offset_min": 28,
+   "dwell_sec": 30
+  },
+  {
+   "id": "S_YEONCHEON",
+   "kind": "shuttle",
+   "route": [
+    "yeoncheon",
+    "soyosan"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "소요산"
+   ],
+   "up_labels": [
+    "연천"
+   ],
+   "first": "05:50",
+   "last": "22:50",
+   "headway_min": 40,
+   "down_offset_min": 0,
+   "up_offset_min": 20,
+   "dwell_sec": 30
+  },
+  {
+   "id": "E_DONGINCHEON",
+   "kind": "express",
+   "route": [
+    "yongsan",
+    "guro",
+    "dongincheon"
+   ],
+   "stops": [
+    "yongsan",
+    "noryangjin",
+    "yeongdeungpo",
+    "sindorim",
+    "guro",
+    "gaebong",
+    "yeokgok",
+    "sosa",
+    "bucheon",
+    "songnae",
+    "bupyeong",
+    "dongam",
+    "juan",
+    "jemulpo",
+    "dongincheon"
+   ],
+   "down_labels": [
+    "동인천"
+   ],
+   "up_labels": [
+    "용산"
+   ],
+   "first": "05:45",
+   "last": "23:00",
+   "headway_min": 15,
+   "down_offset_min": 7,
+   "up_offset_min": 2,
+   "dwell_sec": 30,
+   "run_factor": 0.85
+  },
+  {
+   "id": "E_CHEONAN",
+   "kind": "express",
+   "route": [
+    "seoul",
+    "guro",
+    "cheonan"
+   ],
+   "stops": [
+    "seoul",
+    "yongsan",
+    "noryangjin",
+    "yeongdeungpo",
+    "geumcheon",
+    "anyang",
+    "geumjeong",
+    "gunpo",
+    "uiwang",
+    "skku",
+    "suwon",
+    "byeongjeom",
+    "osan",
+    "pyeongtaek_jije",
+    "pyeongtaek",
+    "seonghwan",
+    "dujeong",
+    "cheonan"
+   ],
+   "down_labels": [
+    "천안"
+   ],
+   "up_labels": [
+    "서울역"
+   ],
+   "first": "05:50",
+   "last": "22:50",
+   "headway_min": 30,
+   "down_offset_min": 12,
+   "up_offset_min": 20,
+   "dwell_sec": 30,
+   "run_factor": 0.85
+  },
+  {
+   "id": "E_UIJEONGBU",
+   "kind": "express",
+   "route": [
+    "dongducheon",
+    "cheongnyangni",
+    "seoul"
+   ],
+   "stops": [
+    "dongducheon",
+    "deokjeong",
+    "yangju",
+    "uijeongbu",
+    "dobongsan",
+    "changdong",
+    "kwangwoon",
+    "seokgye",
+    "hoegi",
+    "cheongnyangni",
+    "dongmyo",
+    "jongno3",
+    "cityhall",
+    "seoul"
+   ],
+   "down_labels": [
+    "서울역"
+   ],
+   "up_labels": [
+    "동두천"
+   ],
+   "first": "06:00",
+   "last": "22:00",
+   "headway_min": 30,
+   "down_offset_min": 3,
+   "up_offset_min": 17,
+   "dwell_sec": 30,
+   "run_factor": 0.85
+  },
+  {
+   "id": "S_GWANGMYEONG",
+   "kind": "shuttle",
+   "route": [
+    "yeongdeungpo",
+    "guro",
+    "geumcheon",
+    "gwangmyeong"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "광명"
+   ],
+   "up_labels": [
+    "영등포"
+   ],
+   "first": "06:10",
+   "last": "22:10",
+   "headway_min": 40,
+   "down_offset_min": 0,
+   "up_offset_min": 20,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L2_LOOP",
+   "kind": "local",
+   "line": "2",
+   "route": [
+    "l2_cityhall",
+    "l2_seongsu",
+    "l2_gangnam",
+    "l2_sindorim",
+    "l2_chungjeongno"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "외선순환"
+   ],
+   "up_labels": [
+    "내선순환"
+   ],
+   "first": "05:30",
+   "last": "23:50",
+   "headway_min": 4,
+   "down_offset_min": 0,
+   "up_offset_min": 2,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L2_SEONGSU",
+   "kind": "local",
+   "line": "2",
+   "route": [
+    "l2_seongsu",
+    "l2_sinseol"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "신설동"
+   ],
+   "up_labels": [
+    "성수"
+   ],
+   "first": "05:30",
+   "last": "23:50",
+   "headway_min": 10,
+   "down_offset_min": 0,
+   "up_offset_min": 5,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L2_SINJEONG",
+   "kind": "local",
+   "line": "2",
+   "route": [
+    "l2_sindorim",
+    "l2_kkachisan"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "까치산"
+   ],
+   "up_labels": [
+    "신도림"
+   ],
+   "first": "05:30",
+   "last": "23:50",
+   "headway_min": 10,
+   "down_offset_min": 3,
+   "up_offset_min": 8,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L9_LOCAL",
+   "kind": "local",
+   "line": "9",
+   "route": [
+    "l9_gaehwa",
+    "l9_vhs"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "중앙보훈병원"
+   ],
+   "up_labels": [
+    "개화"
+   ],
+   "first": "05:30",
+   "last": "23:40",
+   "headway_min": 8,
+   "down_offset_min": 0,
+   "up_offset_min": 3,
+   "dwell_sec": 30
+  },
+  {
+   "id": "E9_EXPRESS",
+   "kind": "express",
+   "line": "9",
+   "route": [
+    "l9_gimpo_airport",
+    "l9_vhs"
+   ],
+   "stops": [
+    "l9_gimpo_airport",
+    "l9_magoknaru",
+    "l9_gayang",
+    "l9_yeomchang",
+    "l9_dangsan",
+    "l9_yeouido",
+    "l9_noryangjin",
+    "l9_dongjak",
+    "l9_express_bus",
+    "l9_sinnonhyeon",
+    "l9_seonjeongneung",
+    "l9_bongeunsa",
+    "l9_sports",
+    "l9_seokchon",
+    "l9_olympic_park",
+    "l9_vhs"
+   ],
+   "down_labels": [
+    "중앙보훈병원"
+   ],
+   "up_labels": [
+    "김포공항"
+   ],
+   "first": "05:40",
+   "last": "23:00",
+   "headway_min": 8,
+   "down_offset_min": 4,
+   "up_offset_min": 7,
+   "dwell_sec": 30,
+   "run_factor": 0.8
+  }
+ ]
 }

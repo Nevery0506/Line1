@@ -11,12 +11,21 @@ var _run_sec: Dictionary = {}                 ## "a|b" -> 주행시간(초), 양
 var _next: Array[Dictionary] = [{}, {}]       ## [Train.Dir] -> { id -> Array[String] }
 var _dir_names: Array[Dictionary] = [{}, {}]  ## [Train.Dir] -> { id -> Array[String] } 방면 이름
 
-## 노선도(모식도) 좌표: id -> Vector2i(열, 줄). 구간(chain)마다 map_row 줄에 이어서 배치된다.
+## 노선도 좌표: id -> Vector2. 역 데이터에 map(좌표)이 있으면 그대로, 없으면(가상 노선) 구간마다 map_row 줄에 이어서 배치.
 var map_pos: Dictionary = {}
 var map_cols: int = 0
 var map_rows: int = 0
 var map_links: Array[PackedStringArray] = []  ## 노선도에 그릴 인접 역 쌍
+var map_rect: Rect2 = Rect2()                 ## 노선도 좌표 범위
 
+## 다른 호선 환승: 이름이 같은 역끼리 이어진다. id -> Array[id]
+var line_links: Dictionary = {}
+var _transfer_sec: Dictionary = {}            ## "a|b" -> 환승 소요시간(초)
+const TRANSFER_MIN_SEC := 120.0
+const TRANSFER_MAX_SEC := 300.0
+## 호선별 색
+const LINE_COLORS := { "1": Color("0052a4"), "2": Color("00a84d"), "9": Color("bdb092") }
+const LINE_BADGE := { "1": "①", "2": "②", "9": "⑨" }
 
 static func load_from_files(stations_path: String, services_path: String) -> RailNetwork:
 	return from_data(JsonUtil.read(stations_path), JsonUtil.read(services_path))
@@ -44,28 +53,61 @@ func load_stations(data: Variant) -> void:
 		stations[sid] = s
 	for chain: Dictionary in data.get("chains", []):
 		_load_chain(chain)
+	_link_same_name_stations()
+	_compute_map_rect()
 
+
+func _link_same_name_stations() -> void:
+	var by_name: Dictionary = {}
+	for sid: String in stations:
+		var n: String = stations[sid].get("name", sid)
+		if not by_name.has(n):
+			by_name[n] = []
+		(by_name[n] as Array).append(sid)
+	for n: String in by_name:
+		var ids: Array = by_name[n]
+		if ids.size() < 2:
+			continue
+		for a: String in ids:
+			for b: String in ids:
+				if a != b and line_of(a) != line_of(b):
+					_append_unique(line_links, a, b)
+					_transfer_sec[_key(a, b)] = 180.0
+
+
+func _compute_map_rect() -> void:
+	var first := true
+	for sid: String in map_pos:
+		var p: Vector2 = map_pos[sid]
+		if first:
+			map_rect = Rect2(p, Vector2.ZERO)
+			first = false
+		else:
+			map_rect = map_rect.expand(p)
 
 func _load_chain(chain: Dictionary) -> void:
 	var cid: String = chain.get("id", "?")
-	var ids: Array = chain.get("stations", [])
+	var ids: Array = chain.get("stations", []).duplicate()
 	var runs: Array = chain.get("run_sec", [])
-	if runs.size() != ids.size() - 1:
-		errors.append("chain '%s': run_sec 개수(%d)는 역 개수-1(%d)이어야 합니다." % [cid, runs.size(), ids.size() - 1])
+	var loop: bool = chain.get("loop", false)
+	if runs.size() != ids.size() - (0 if loop else 1):
+		errors.append("chain '%s': run_sec 개수(%d)가 역 개수와 맞지 않습니다." % [cid, runs.size()])
 		return
 	for i in ids.size():
 		var sid: String = ids[i]
 		if not stations.has(sid):
 			errors.append("chain '%s': 알 수 없는 역 '%s'" % [cid, sid])
 			return
-		if i < ids.size() - 1:
+		if i < ids.size() - 1 or loop:
 			_append_unique(_dir_names[Train.Dir.DOWN], sid, chain.get("down_dir", ""))
-		if i > 0:
+		if i > 0 or loop:
 			_append_unique(_dir_names[Train.Dir.UP], sid, chain.get("up_dir", ""))
 	_layout_chain(ids, int(chain.get("map_row", 0)))
+	if loop:
+		map_links.append(PackedStringArray([ids[ids.size() - 1], ids[0]]))
 	for i in runs.size():
 		var a: String = ids[i]
-		var b: String = ids[i + 1]
+		var b: String = ids[(i + 1) % ids.size()]
 		var sec := float(runs[i])
 		_run_sec[_key(a, b)] = sec
 		_run_sec[_key(b, a)] = sec
@@ -76,11 +118,15 @@ func _load_chain(chain: Dictionary) -> void:
 func _layout_chain(ids: Array, row: int) -> void:
 	var start_col := 0
 	if map_pos.has(ids[0]):
-		start_col = (map_pos[ids[0]] as Vector2i).x
+		start_col = int((map_pos[ids[0]] as Vector2).x)
 	for i in ids.size():
 		var sid: String = ids[i]
 		if not map_pos.has(sid):
-			map_pos[sid] = Vector2i(start_col + i, row)
+			var m: Variant = stations[sid].get("map", null)
+			if m is Array and (m as Array).size() == 2:
+				map_pos[sid] = Vector2(float(m[0]), float(m[1]))
+			else:
+				map_pos[sid] = Vector2(start_col + i, row)
 		if i > 0:
 			map_links.append(PackedStringArray([ids[i - 1], sid]))
 		map_cols = maxi(map_cols, start_col + i + 1)
@@ -133,6 +179,40 @@ func station_call(station_id: String) -> String:
 	return n if n.ends_with("역") else n + "역"
 
 
+## 호선 ("1", "2", "9"). 가상 노선은 "1"
+func line_of(station_id: String) -> String:
+	if not stations.has(station_id):
+		return "1"
+	return str(stations[station_id].get("line", "1"))
+
+
+func line_color(station_id: String) -> Color:
+	return LINE_COLORS.get(line_of(station_id), LINE_COLORS["1"])
+
+
+func line_badge(station_id: String) -> String:
+	return LINE_BADGE.get(line_of(station_id), "①")
+
+
+## 걸어서 갈아탈 수 있는 다른 호선 역들
+func transfer_targets(station_id: String) -> Array:
+	return line_links.get(station_id, [])
+
+
+## 환승 소요시간(초). 판마다 randomize_transfers()로 2~5분 사이에서 정해진다.
+func transfer_time(a: String, b: String) -> float:
+	return _transfer_sec.get(_key(a, b), -1.0)
+
+
+func randomize_transfers(rng: RandomNumberGenerator) -> void:
+	for a: String in line_links:
+		for b: String in line_links[a]:
+			if a < b:
+				var sec := roundf(rng.randf_range(TRANSFER_MIN_SEC, TRANSFER_MAX_SEC) / 10.0) * 10.0
+				_transfer_sec[_key(a, b)] = sec
+				_transfer_sec[_key(b, a)] = sec
+
+
 func transfers(station_id: String) -> Array:
 	if not stations.has(station_id):
 		return []
@@ -148,7 +228,7 @@ func direction_label(station_id: String, direction: int) -> String:
 
 
 ## 두 역 사이 경로(양 끝 포함). 방향 무시, 홉 수 기준 최단 경로. 없으면 빈 배열.
-func find_path(from_id: String, to_id: String) -> PackedStringArray:
+func find_path(from_id: String, to_id: String, with_transfers: bool = false) -> PackedStringArray:
 	if not stations.has(from_id) or not stations.has(to_id):
 		return PackedStringArray()
 	var prev: Dictionary = { from_id: "" }
@@ -157,11 +237,13 @@ func find_path(from_id: String, to_id: String) -> PackedStringArray:
 		var cur: String = queue.pop_front()
 		if cur == to_id:
 			break
-		for dir in [Train.Dir.DOWN, Train.Dir.UP]:
-			for n: String in next_stations(cur, dir):
-				if not prev.has(n):
-					prev[n] = cur
-					queue.append(n)
+		var around: Array = next_stations(cur, Train.Dir.DOWN) + next_stations(cur, Train.Dir.UP)
+		if with_transfers:
+			around += transfer_targets(cur)
+		for n: String in around:
+			if not prev.has(n):
+				prev[n] = cur
+				queue.append(n)
 	if not prev.has(to_id):
 		return PackedStringArray()
 	var path := PackedStringArray()

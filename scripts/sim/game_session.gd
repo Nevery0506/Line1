@@ -15,7 +15,7 @@ signal fell_asleep                              ## 잠들었다 (화면을 검�
 signal item_used(id: String)                    ## 아이템 사용 (화면 연출용)
 signal minigame_changed                         ## 낑겨타기·자리 차지하기·졸음 미니게임 시작/끝
 
-enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED }
+enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED, TRANSFER }
 
 const PLATFORM_SWITCH_SEC := 60.0   ## 반대편 승강장으로 건너가는 시간
 const APPROACH_NOTICE_SEC := 60.0   ## 열차 접근 안내 시점
@@ -39,6 +39,15 @@ const SEAT_EXIT_SEC := 6.0           ## 앉아 있다 내리려면 문 닫히기
 const SQUEEZE_CROWD := 0.55          ## 이 혼잡도 이상이면 탈 때 낑겨타기
 const SQUEEZE_PUSH := 10.0           ## E 한 번에 들어가는 정도
 const DROWSY_KEYS := ["W", "A", "S", "D"]
+## 앉아 있을 때 방해 요소: 멘탈이 서서히 줄어든다. 일어서면(R) 끝난다 (째려보는 어르신에게는 양보한 셈)
+const SEAT_ANNOY_CHECK := 30.0       ## 이 간격(게임 초)마다 굴린다
+const SEAT_ANNOYANCES := [
+	{ "id": "grandma", "name": "째려보는 할머니", "text": "앞에 선 할머니가 아까부터 나를 째려본다…", "drain": 0.09, "yield": 6.0, "actor": "front", "elder": true, "weight": 3 },
+	{ "id": "ajumma", "name": "장바구니 아주머니", "text": "아주머니가 장바구니를 무릎 앞에 들이밀며 째려본다", "drain": 0.08, "yield": 4.0, "actor": "front", "weight": 3 },
+	{ "id": "leaner", "name": "어깨 베개", "text": "옆 사람이 내 어깨에 기대어 잠들었다. 무겁다…", "drain": 0.06, "actor": "side", "act": "lean_sleep", "weight": 2 },
+	{ "id": "spreader", "name": "쩍벌 옆자리", "text": "옆 사람이 다리를 쩍 벌려 내 자리를 파고든다", "drain": 0.05, "actor": "side", "act": "spread", "weight": 2 },
+	{ "id": "loud", "name": "소리 켠 영상", "text": "옆 사람이 이어폰 없이 영상을 크게 틀었다", "drain": 0.05, "actor": "side", "act": "game", "weight": 2 },
+]
 const EVENT_COOLDOWN := 75.0         ## 진상 이벤트 사이 최소 간격(게임 초)
 
 var network: RailNetwork
@@ -75,6 +84,8 @@ var asleep: bool = false
 var _sleep_until: float = 0.0
 var _slept_at: float = 0.0
 var squeeze: Dictionary = {}          ## 낑겨타기: { train, progress, decay }
+var seat_annoy: Dictionary = {}       ## 앉아 있을 때 방해: { id, name, text, drain, yield, actor, act, until }
+var _annoy_wait: float = 0.0
 var drowsy_prompt: Dictionary = {}    ## 졸음 이겨내기: { key, until, window }
 var _next_prompt_at: float = 0.0
 var _last_event_t: float = -INF
@@ -94,6 +105,11 @@ var passives: Dictionary = {}          ## 챙겨 온 passive 아이템 id -> tru
 var items_used: Array[String] = []     ## 이번 출근에서 소모한 아이템 (가방에서 뺀다)
 var mods: Dictionary = {}              ## villain / incident / drain 배율
 var _skip_squeeze_once: bool = false
+## 다른 호선으로 환승 중 (통로를 걸으며 인파에 떠밀린다)
+var transfer_to: String = ""
+var transfer_dir: int = Train.Dir.DOWN
+var transfer_from_t: float = 0.0
+var transfer_until: float = 0.0
 var _boarded_at: String = ""          ## "열차id:역인덱스": 탄 역에서는 내리지 못한다
 
 
@@ -115,6 +131,7 @@ func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Di
 	destination_id = mission.get("destination", "")
 	direction = Train.Dir.UP if mission.get("start_direction", "down") == "up" else Train.Dir.DOWN
 
+	network.randomize_transfers(rng)   # 환승 소요시간: 판마다 2~5분
 	scheduler = TrainScheduler.new(network)
 	scheduler.build(start_sec - 3.0 * 3600.0, start_sec + 3.0 * 3600.0, rng)
 	scheduler.sync_to(start_sec)
@@ -170,6 +187,7 @@ func advance_game_time(game_sec: float) -> void:
 	_tick_comfort(game_sec)
 	if is_finished():
 		return
+	_tick_transfer(game_sec)
 	_check_approach()
 	_check_door_close()
 	_tick_platform_events(game_sec)
@@ -492,6 +510,7 @@ func _tick_comfort(dt: float) -> void:
 		return
 	if seated:
 		mental = minf(100.0, mental + SIT_RECOVER * dt)
+		_tick_seat_annoy(t, dt)
 		var hour := fmod(t / 3600.0, 24.0)
 		var gain := DROWSY_GAIN * (1.4 if hour < 7.0 or hour >= 21.0 else 1.0)
 		drowsiness = minf(100.0, drowsiness + gain * dt)
@@ -505,7 +524,7 @@ func _tick_comfort(dt: float) -> void:
 
 ## 환승역(다른 노선이 있거나 노선이 갈라지는 역): 승객이 한꺼번에 내리고 탄다
 func is_transfer_station(sid: String) -> bool:
-	if not network.transfers(sid).is_empty():
+	if not network.transfers(sid).is_empty() or not network.transfer_targets(sid).is_empty():
 		return true
 	return network.next_stations(sid, Train.Dir.DOWN).size() + network.next_stations(sid, Train.Dir.UP).size() > 2
 
@@ -518,6 +537,7 @@ func _end_minigames() -> void:
 	var had := is_minigame_active()
 	squeeze = {}
 	drowsy_prompt = {}
+	seat_annoy = {}
 	if had:
 		minigame_changed.emit()
 
@@ -600,6 +620,13 @@ func stand_up() -> void:
 func _stand_up(announce: bool) -> void:
 	if not seated:
 		return
+	if not seat_annoy.is_empty():
+		var y := float(seat_annoy.get("yield", 0.0))
+		if announce and y > 0.0:
+			mental = minf(100.0, mental + y)
+			notice.emit("자리를 양보했다. \"아이고, 고마워요.\" (멘탈 +%d)" % int(y))
+			announce = false
+		seat_annoy = {}
 	seated = false
 	priority_seat = false
 	drowsy_prompt = {}
@@ -607,6 +634,53 @@ func _stand_up(announce: bool) -> void:
 		notice.emit("자리에서 일어났다.")
 	minigame_changed.emit()
 	state_changed.emit()
+
+
+# 앉아 있을 때 방해 ────────────────────
+
+func _tick_seat_annoy(t: float, dt: float) -> void:
+	if not seat_annoy.is_empty():
+		mental = maxf(0.0, mental - float(seat_annoy["drain"]) * dt)
+		if t >= float(seat_annoy["until"]):
+			notice.emit("%s이(가) 사라졌다. 휴…" % seat_annoy["name"])
+			seat_annoy = {}
+			minigame_changed.emit()
+		return
+	_annoy_wait += dt
+	if _annoy_wait < SEAT_ANNOY_CHECK:
+		return
+	_annoy_wait = 0.0
+	if asleep or rng.randf() > 0.12 + 0.18 * crowd_level():
+		return
+	start_seat_annoy()
+
+
+## 방해 요소를 시작한다 (id를 주면 그것, 아니면 무게에 따라 무작위)
+func start_seat_annoy(id: String = "") -> void:
+	if not seated or not seat_annoy.is_empty():
+		return
+	var pick: Dictionary = {}
+	if not id.is_empty():
+		for a: Dictionary in SEAT_ANNOYANCES:
+			if a["id"] == id:
+				pick = a
+	else:
+		var total := 0.0
+		for a: Dictionary in SEAT_ANNOYANCES:
+			total += float(a["weight"])
+		var r := rng.randf() * total
+		for a: Dictionary in SEAT_ANNOYANCES:
+			r -= float(a["weight"])
+			if r <= 0.0:
+				pick = a
+				break
+	if pick.is_empty():
+		return
+	seat_annoy = pick.duplicate()
+	seat_annoy["until"] = clock.time_sec + rng.randf_range(90.0, 240.0)
+	clock.fast = false
+	notice.emit(str(pick["text"]))
+	minigame_changed.emit()
 
 
 # 졸음 이겨내기 ──────────────────────────
@@ -659,6 +733,59 @@ func _fall_asleep(t: float) -> void:
 	fell_asleep.emit()
 	notice.emit("스르르… 잠들어 버렸다.")
 	minigame_changed.emit()
+	state_changed.emit()
+
+
+# ── 다른 호선 환승 ───────────────────────────────────────
+
+## 이 승강장에서 걸어서 갈아탈 수 있는 곳들: [{ to, dir, label, sec }]
+func transfer_options() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if player_state != PlayerState.ON_PLATFORM:
+		return out
+	for to: String in network.transfer_targets(station_id):
+		for dir: int in [Train.Dir.DOWN, Train.Dir.UP]:
+			if network.next_stations(to, dir).is_empty():
+				continue
+			out.append({ "to": to, "dir": dir, "sec": network.transfer_time(station_id, to),
+				"label": "%s호선 %s" % [network.line_of(to), network.direction_label(to, dir)] })
+	return out
+
+
+func start_transfer(to: String, dir: int) -> bool:
+	if player_state != PlayerState.ON_PLATFORM or has_active_event() or not squeeze.is_empty():
+		return false
+	if not network.transfer_targets(station_id).has(to):
+		return false
+	var sec := network.transfer_time(station_id, to)
+	player_state = PlayerState.TRANSFER
+	transfer_to = to
+	transfer_dir = dir
+	transfer_from_t = clock.time_sec
+	transfer_until = clock.time_sec + sec
+	notice.emit("%s호선 갈아타는 곳으로… 사람들에 떠밀려 간다 (약 %d분)" % [network.line_of(to), int(round(sec / 60.0))])
+	state_changed.emit()
+	return true
+
+
+## 환승 진행률 (0~1)
+func transfer_progress() -> float:
+	if player_state != PlayerState.TRANSFER:
+		return 0.0
+	return clampf((clock.time_sec - transfer_from_t) / maxf(1.0, transfer_until - transfer_from_t), 0.0, 1.0)
+
+
+func _tick_transfer(dt: float) -> void:
+	if player_state != PlayerState.TRANSFER:
+		return
+	mental = maxf(0.0, mental - 0.012 * dt)   # 인파에 떠밀리는 피로
+	if clock.time_sec < transfer_until:
+		return
+	player_state = PlayerState.ON_PLATFORM
+	station_id = transfer_to
+	direction = transfer_dir
+	clock.fast = false
+	notice.emit("%s %s 승강장에 도착했다. (%s)" % [network.line_badge(station_id), network.station_name(station_id), network.direction_label(station_id, direction)])
 	state_changed.emit()
 
 
@@ -771,7 +898,7 @@ func _tick_incidents(game_sec: float) -> void:
 func trigger_incident(cause: Dictionary, delay_sec: float, at_station: String = "") -> Dictionary:
 	var t := clock.time_sec
 	var here := station_id
-	var path := network.find_path(here, destination_id)
+	var path := network.find_path(here, destination_id, true)
 	var sid := at_station
 	if sid.is_empty():
 		if path.size() > 1 and rng.randf() < 0.7:

@@ -42,6 +42,10 @@ var _last_t := -1.0
 var _train_id := -1
 var _handled_stop := ""
 var _front_spawn_pending := false
+var _annoy_key := ""           ## 지금 연기 중인 앉은 자리 방해 (seat_annoy)
+var _annoy_actor: Person = null
+var _annoy_temp := false
+var _stood_x: float = -1.0   ## 방금 일어난 자리 (다시 앉으려면 한 번 벗어나야 한다)
 var _passing := ""          ## 지금 통과 중인 역 이름 (급행)
 
 
@@ -131,6 +135,7 @@ func _update_crowd(dt: float) -> void:
 		_train_id = tr.id
 		_handled_stop = ""
 		_seat_x = -1.0
+		_stood_x = -1.0
 		_build_crowd(level)
 
 	var st := tr.status_at(t)
@@ -156,12 +161,17 @@ func _update_crowd(dt: float) -> void:
 	else:
 		_wave_at = -1.0
 	crowd.update(dt, doors_open)
+	if player.door_t >= 0.0:
+		player.tick_door(dt)
+	elif player.is_walking() and _seat_x < 0.0:
+		player.step(dt)
 	player.show_marker = level < 0.88   # 꽉 찬 열차에서는 내가 어디 있는지 표시하지 않는다
 	if not doors_open:
 		_top_up_front(level)
 	_rivals_seek(dt, level)
 	_try_auto_sit()
 	_update_player_seat()
+	_update_annoy_actor()
 	villain.update(session, player)
 
 
@@ -179,7 +189,54 @@ func _update_player_seat() -> void:
 	elif not session.seated and _seat_x >= 0.0:
 		player.x = _seat_x
 		player.target_x = _seat_x
+		_stood_x = _seat_x
 		_seat_x = -1.0
+
+
+## 앉아 있을 때 방해: 앞에 서서 째려보는 어르신 / 옆자리 승객의 동작
+func _update_annoy_actor() -> void:
+	var a := session.seat_annoy
+	var key := "" if a.is_empty() else "%s:%s" % [a["id"], a["until"]]
+	if key == _annoy_key:
+		if _annoy_actor != null and _annoy_temp and _seat_x >= 0.0:
+			_annoy_actor.target_x = _seat_x + 4.0   # 내 앞에 버티고 선다
+		return
+	# 끝난 연기 정리
+	if _annoy_actor != null:
+		_annoy_actor.alert = false
+		if _annoy_temp:
+			_annoy_actor.act = ""
+			_annoy_actor.state = Person.State.LEAVE
+			_annoy_actor.target_x = -30.0 if _annoy_actor.x < size.x * 0.5 else size.x + 30.0
+		else:
+			_annoy_actor.act = ""
+	_annoy_actor = null
+	_annoy_temp = false
+	_annoy_key = key
+	if a.is_empty() or _seat_x < 0.0:
+		return
+	if a["actor"] == "front":
+		var doors := _door_centers()
+		var p := Person.new(crowd.rng.randi(), Crowd._nearest(doors, _seat_x), 0)
+		p.elder = bool(a.get("elder", false))
+		p.target_x = _seat_x + 4.0
+		p.state = Person.State.WALK
+		p.act = "glare"
+		p.alert = true
+		crowd.people.append(p)
+		_annoy_actor = p
+		_annoy_temp = true
+	else:
+		var best: Person = null
+		for p in crowd.people:
+			if p.state == Person.State.SIT and absf(p.x - _seat_x) > 1.0 and (best == null or absf(p.x - _seat_x) < absf(best.x - _seat_x)):
+				best = p
+		if best == null:
+			return
+		best.act = str(a.get("act", ""))
+		best.facing = 1 if best.x < _seat_x else -1
+		best.alert = true
+		_annoy_actor = best
 
 
 ## 아이템 연출: 마늘 도시락(주변이 물러나고 근처 좌석이 빈다), 녹음기(우르르 하차)
@@ -237,6 +294,12 @@ func _is_priority_seat(sx: float) -> bool:
 func _try_auto_sit() -> void:
 	if not session.can_move() or _seat_x >= 0.0:
 		return
+	# 방금 일어난 자리는, 그 자리에서 벗어났다가 다시 와야 앉는다 (R로 일어서자마자 다시 앉는 문제)
+	if _stood_x >= 0.0:
+		if absf(player.x - _stood_x) > SIT_REACH * 2.5:
+			_stood_x = -1.0
+		else:
+			return
 	for sx in _seat_positions():
 		if absf(sx - player.x) > SIT_REACH or sx < 6.0 or sx > size.x - 6.0 or not _seat_free(sx, true):
 			continue
@@ -313,9 +376,10 @@ func _build_crowd(level: float) -> void:
 	_front_spawn_pending = false
 	_add_front(int(clampf(inverse_lerp(0.7, 0.92, level), 0.0, 1.0) * 36.0), true)
 	var doors := _door_centers()
-	player.x = doors[mini(1, doors.size() - 1)] - 12.0
-	player.target_x = player.x
+	player.x = doors[mini(1, doors.size() - 1)]
+	player.target_x = player.x - 12.0
 	player.lane = 0
+	player.start_door(true)   # 문으로 들어와 문턱을 넘으며 나타난다
 
 
 ## 비어 있는 좌석 x 위치들 (ratio: 그중 이만큼만 채울 몫으로 돌려준다)
@@ -410,7 +474,7 @@ func _draw() -> void:
 			p.draw(self, Vector2(p.x, floor_y - 17 + bob), true, ps)
 	for p in crowd.sorted_for_draw():
 		if p.state != Person.State.SIT and p.lane != FRONT_LANE:
-			p.draw(self, Vector2(p.x, floor_y + 26 - p.lane * 9 + bob), false, ps)
+			p.draw(self, Vector2(p.x, floor_y + 26 - p.vis_lane() * 9 + bob), false, ps)
 	if _seat_x >= 0.0:
 		player.draw(self, Vector2(_seat_x, floor_y - 17 + bob), true, ps)
 	else:
@@ -437,7 +501,7 @@ func _draw_outside(r: Rect2, at_station: bool, station_name: String) -> void:
 		if not station_name.is_empty() and r.size.x > 60.0:
 			var sign := Rect2(r.position.x + r.size.x * 0.5 - 34, r.position.y + 6, 68, 16)
 			draw_rect(sign, Color.WHITE)
-			draw_rect(Rect2(sign.position.x, sign.end.y - 3, sign.size.x, 3), LedStyle.LINE1_BLUE)
+			draw_rect(Rect2(sign.position.x, sign.end.y - 3, sign.size.x, 3), session.network.line_color(session.train.station_at(0)))
 			draw_string(get_theme_default_font(), Vector2(sign.position.x, sign.position.y + 11), station_name,
 					HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Color("111111"))
 		return
@@ -506,7 +570,7 @@ func _draw_passing(r: Rect2) -> void:
 		if clip.size.x > 0.0:
 			draw_rect(clip, Color.WHITE)
 			if clip.size.x >= sign.size.x - 0.5:
-				draw_rect(Rect2(sign.position.x, sign.end.y - 3, sign.size.x, 3), LedStyle.LINE1_BLUE)
+				draw_rect(Rect2(sign.position.x, sign.end.y - 3, sign.size.x, 3), session.network.line_color(session.train.station_at(0)))
 				draw_string(font, Vector2(sign.position.x, sign.position.y + 10), _passing,
 						HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Color("111111"))
 		sx += PASS_SIGN_GAP

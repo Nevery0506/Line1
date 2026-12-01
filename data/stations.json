@@ -1,86 +1,2612 @@
 {
-  "_comment": "역 목록과 구간(chain). map_row는 화면 위쪽 노선도에서 그 구간이 그려질 줄(0=맨 위). chain의 stations는 반드시 '하행' 순서(서울에서 멀어지는 방향)로 적는다. run_sec[i]는 stations[i] → stations[i+1] 표준 주행시간(초, 완행 기준 근사치).",
-  "stations": [
-    { "id": "seoul",        "name": "서울역",          "name_en": "Seoul Station",       "transfer": ["4호선", "경의·중앙선", "공항철도", "GTX-A"] },
-    { "id": "namyeong",     "name": "남영",            "name_en": "Namyeong" },
-    { "id": "yongsan",      "name": "용산",            "name_en": "Yongsan",             "transfer": ["경의·중앙선"] },
-    { "id": "noryangjin",   "name": "노량진",          "name_en": "Noryangjin",          "transfer": ["9호선"] },
-    { "id": "daebang",      "name": "대방",            "name_en": "Daebang",             "transfer": ["신림선"] },
-    { "id": "singil",       "name": "신길",            "name_en": "Singil",              "transfer": ["5호선"] },
-    { "id": "yeongdeungpo", "name": "영등포",          "name_en": "Yeongdeungpo" },
-    { "id": "sindorim",     "name": "신도림",          "name_en": "Sindorim",            "transfer": ["2호선"] },
-    { "id": "guro",         "name": "구로",            "name_en": "Guro" },
-
-    { "id": "guil",         "name": "구일",            "name_en": "Guil" },
-    { "id": "gaebong",      "name": "개봉",            "name_en": "Gaebong" },
-    { "id": "oryu_dong",    "name": "오류동",          "name_en": "Oryu-dong" },
-    { "id": "onsu",         "name": "온수",            "name_en": "Onsu",                "transfer": ["7호선"] },
-    { "id": "yeokgok",      "name": "역곡",            "name_en": "Yeokgok" },
-    { "id": "sosa",         "name": "소사",            "name_en": "Sosa",                "transfer": ["서해선"] },
-    { "id": "bucheon",      "name": "부천",            "name_en": "Bucheon" },
-    { "id": "jung_dong",    "name": "중동",            "name_en": "Jung-dong" },
-    { "id": "songnae",      "name": "송내",            "name_en": "Songnae" },
-    { "id": "bugae",        "name": "부개",            "name_en": "Bugae" },
-    { "id": "bupyeong",     "name": "부평",            "name_en": "Bupyeong",            "transfer": ["인천1호선"] },
-    { "id": "baegun",       "name": "백운",            "name_en": "Baegun" },
-    { "id": "dongam",       "name": "동암",            "name_en": "Dongam" },
-    { "id": "ganseok",      "name": "간석",            "name_en": "Ganseok" },
-    { "id": "juan",         "name": "주안",            "name_en": "Juan",                "transfer": ["인천2호선"] },
-    { "id": "dohwa",        "name": "도화",            "name_en": "Dohwa" },
-    { "id": "jemulpo",      "name": "제물포",          "name_en": "Jemulpo" },
-    { "id": "dowon",        "name": "도원",            "name_en": "Dowon" },
-    { "id": "dongincheon",  "name": "동인천",          "name_en": "Dongincheon" },
-    { "id": "incheon",      "name": "인천",            "name_en": "Incheon",             "transfer": ["수인·분당선"] },
-
-    { "id": "gasan",        "name": "가산디지털단지",  "name_en": "Gasan Digital Complex", "transfer": ["7호선"] },
-    { "id": "doksan",       "name": "독산",            "name_en": "Doksan" },
-    { "id": "geumcheon",    "name": "금천구청",        "name_en": "Geumcheon-gu Office" },
-    { "id": "seoksu",       "name": "석수",            "name_en": "Seoksu" },
-    { "id": "gwanak",       "name": "관악",            "name_en": "Gwanak" },
-    { "id": "anyang",       "name": "안양",            "name_en": "Anyang" },
-    { "id": "myeonghak",    "name": "명학",            "name_en": "Myeonghak" },
-    { "id": "geumjeong",    "name": "금정",            "name_en": "Geumjeong",           "transfer": ["4호선"] },
-    { "id": "gunpo",        "name": "군포",            "name_en": "Gunpo" },
-    { "id": "dangjeong",    "name": "당정",            "name_en": "Dangjeong" },
-    { "id": "uiwang",       "name": "의왕",            "name_en": "Uiwang" },
-    { "id": "skku",         "name": "성균관대",        "name_en": "Sungkyunkwan Univ." },
-    { "id": "hwaseo",       "name": "화서",            "name_en": "Hwaseo" },
-    { "id": "suwon",        "name": "수원",            "name_en": "Suwon",               "transfer": ["수인·분당선"] },
-
-    { "id": "gwangmyeong",  "name": "광명",            "name_en": "Gwangmyeong" }
-  ],
-  "chains": [
-    {
-      "id": "trunk",
-      "map_row": 1,
-      "_comment": "서울역~구로 공용 구간",
-      "down_dir": "인천·천안", "up_dir": "서울",
-      "stations": ["seoul", "namyeong", "yongsan", "noryangjin", "daebang", "singil", "yeongdeungpo", "sindorim", "guro"],
-      "run_sec":  [120, 90, 180, 120, 90, 90, 90, 120]
-    },
-    {
-      "id": "gyeongin",
-      "map_row": 0,
-      "_comment": "경인선 구로~인천",
-      "down_dir": "인천", "up_dir": "서울",
-      "stations": ["guro", "guil", "gaebong", "oryu_dong", "onsu", "yeokgok", "sosa", "bucheon", "jung_dong", "songnae", "bugae", "bupyeong", "baegun", "dongam", "ganseok", "juan", "dohwa", "jemulpo", "dowon", "dongincheon", "incheon"],
-      "run_sec":  [120, 120, 120, 120, 150, 120, 120, 120, 120, 120, 120, 120, 90, 120, 90, 90, 90, 120, 90, 120]
-    },
-    {
-      "id": "gyeongbu",
-      "map_row": 2,
-      "_comment": "경부선 구로~수원 (실제 노선은 천안·신창까지 이어짐)",
-      "down_dir": "천안", "up_dir": "서울",
-      "stations": ["guro", "gasan", "doksan", "geumcheon", "seoksu", "gwanak", "anyang", "myeonghak", "geumjeong", "gunpo", "dangjeong", "uiwang", "skku", "hwaseo", "suwon"],
-      "run_sec":  [150, 90, 120, 180, 120, 120, 120, 120, 120, 90, 150, 150, 180, 120]
-    },
-    {
-      "id": "gwangmyeong_shuttle",
-      "map_row": 3,
-      "_comment": "광명셔틀 분기",
-      "down_dir": "광명", "up_dir": "영등포",
-      "stations": ["geumcheon", "gwangmyeong"],
-      "run_sec":  [300]
-    }
-  ]
+ "_comment": "역 목록과 구간(chain). tools/gen_network.py로 생성한다. line: 호선, map: 노선도 좌표(대략적인 지리 배치). chain의 stations는 '하행' 순서, run_sec[i]는 stations[i] → stations[i+1] 표준 주행시간(초). loop=true인 chain(2호선)은 마지막 역 → 첫 역도 이어진다. 이름이 같은 역은 호선이 달라도 환승역으로 연결된다.",
+ "stations": [
+  {
+   "id": "yeoncheon",
+   "name": "연천",
+   "name_en": "Yeoncheon",
+   "line": "1",
+   "map": [
+    8.0,
+    -27.0
+   ]
+  },
+  {
+   "id": "jeongok",
+   "name": "전곡",
+   "name_en": "Jeongok",
+   "line": "1",
+   "map": [
+    8.0,
+    -26.45
+   ]
+  },
+  {
+   "id": "cheongsan",
+   "name": "청산",
+   "name_en": "Cheongsan",
+   "line": "1",
+   "map": [
+    8.0,
+    -25.9
+   ]
+  },
+  {
+   "id": "soyosan",
+   "name": "소요산",
+   "name_en": "Soyosan",
+   "line": "1",
+   "map": [
+    8.0,
+    -25.35
+   ]
+  },
+  {
+   "id": "dongducheon",
+   "name": "동두천",
+   "name_en": "Dongducheon",
+   "line": "1",
+   "map": [
+    8.0,
+    -24.8
+   ]
+  },
+  {
+   "id": "bosan",
+   "name": "보산",
+   "name_en": "Bosan",
+   "line": "1",
+   "map": [
+    8.0,
+    -24.25
+   ]
+  },
+  {
+   "id": "dongducheon_jungang",
+   "name": "동두천중앙",
+   "name_en": "Dongducheon Jungang",
+   "line": "1",
+   "map": [
+    8.0,
+    -23.7
+   ]
+  },
+  {
+   "id": "jihaeng",
+   "name": "지행",
+   "name_en": "Jihaeng",
+   "line": "1",
+   "map": [
+    8.0,
+    -23.15
+   ]
+  },
+  {
+   "id": "deokjeong",
+   "name": "덕정",
+   "name_en": "Deokjeong",
+   "line": "1",
+   "map": [
+    8.0,
+    -22.6
+   ]
+  },
+  {
+   "id": "deokgye",
+   "name": "덕계",
+   "name_en": "Deokgye",
+   "line": "1",
+   "map": [
+    8.0,
+    -22.05
+   ]
+  },
+  {
+   "id": "yangju",
+   "name": "양주",
+   "name_en": "Yangju",
+   "line": "1",
+   "map": [
+    8.0,
+    -21.5
+   ]
+  },
+  {
+   "id": "nogyang",
+   "name": "녹양",
+   "name_en": "Nogyang",
+   "line": "1",
+   "map": [
+    8.0,
+    -20.95
+   ]
+  },
+  {
+   "id": "ganeung",
+   "name": "가능",
+   "name_en": "Ganeung",
+   "line": "1",
+   "map": [
+    8.0,
+    -20.4
+   ]
+  },
+  {
+   "id": "uijeongbu",
+   "name": "의정부",
+   "name_en": "Uijeongbu",
+   "line": "1",
+   "map": [
+    8.0,
+    -19.85
+   ],
+   "transfer": [
+    "의정부경전철"
+   ]
+  },
+  {
+   "id": "hoeryong",
+   "name": "회룡",
+   "name_en": "Hoeryong",
+   "line": "1",
+   "map": [
+    8.0,
+    -18.6
+   ]
+  },
+  {
+   "id": "mangwolsa",
+   "name": "망월사",
+   "name_en": "Mangwolsa",
+   "line": "1",
+   "map": [
+    8.0,
+    -17.35
+   ]
+  },
+  {
+   "id": "dobongsan",
+   "name": "도봉산",
+   "name_en": "Dobongsan",
+   "line": "1",
+   "map": [
+    8.0,
+    -16.1
+   ],
+   "transfer": [
+    "7호선"
+   ]
+  },
+  {
+   "id": "dobong",
+   "name": "도봉",
+   "name_en": "Dobong",
+   "line": "1",
+   "map": [
+    8.0,
+    -14.85
+   ]
+  },
+  {
+   "id": "banghak",
+   "name": "방학",
+   "name_en": "Banghak",
+   "line": "1",
+   "map": [
+    8.0,
+    -13.6
+   ]
+  },
+  {
+   "id": "changdong",
+   "name": "창동",
+   "name_en": "Changdong",
+   "line": "1",
+   "map": [
+    8.0,
+    -12.35
+   ],
+   "transfer": [
+    "4호선"
+   ]
+  },
+  {
+   "id": "nokcheon",
+   "name": "녹천",
+   "name_en": "Nokcheon",
+   "line": "1",
+   "map": [
+    8.0,
+    -11.1
+   ]
+  },
+  {
+   "id": "wolgye",
+   "name": "월계",
+   "name_en": "Wolgye",
+   "line": "1",
+   "map": [
+    8.0,
+    -9.85
+   ]
+  },
+  {
+   "id": "kwangwoon",
+   "name": "광운대",
+   "name_en": "Kwangwoon Univ.",
+   "line": "1",
+   "map": [
+    8.0,
+    -8.6
+   ]
+  },
+  {
+   "id": "seokgye",
+   "name": "석계",
+   "name_en": "Seokgye",
+   "line": "1",
+   "map": [
+    8.0,
+    -7.35
+   ],
+   "transfer": [
+    "6호선"
+   ]
+  },
+  {
+   "id": "sinimun",
+   "name": "신이문",
+   "name_en": "Sinimun",
+   "line": "1",
+   "map": [
+    8.0,
+    -6.1
+   ]
+  },
+  {
+   "id": "hufs",
+   "name": "외대앞",
+   "name_en": "Hankuk Univ. of Foreign Studies",
+   "line": "1",
+   "map": [
+    8.0,
+    -4.85
+   ]
+  },
+  {
+   "id": "hoegi",
+   "name": "회기",
+   "name_en": "Hoegi",
+   "line": "1",
+   "map": [
+    8.0,
+    -3.6
+   ],
+   "transfer": [
+    "경의·중앙선"
+   ]
+  },
+  {
+   "id": "cheongnyangni",
+   "name": "청량리",
+   "name_en": "Cheongnyangni",
+   "line": "1",
+   "map": [
+    8.0,
+    -1.0
+   ],
+   "transfer": [
+    "경의·중앙선",
+    "수인·분당선"
+   ]
+  },
+  {
+   "id": "jegi",
+   "name": "제기동",
+   "name_en": "Jegi-dong",
+   "line": "1",
+   "map": [
+    7.0,
+    -0.5
+   ]
+  },
+  {
+   "id": "sinseol",
+   "name": "신설동",
+   "name_en": "Sinseol-dong",
+   "line": "1",
+   "map": [
+    6.0,
+    0.0
+   ],
+   "transfer": [
+    "2호선",
+    "우이신설선"
+   ]
+  },
+  {
+   "id": "dongmyo",
+   "name": "동묘앞",
+   "name_en": "Dongmyo",
+   "line": "1",
+   "map": [
+    5.0,
+    0.0
+   ],
+   "transfer": [
+    "6호선"
+   ]
+  },
+  {
+   "id": "dongdaemun",
+   "name": "동대문",
+   "name_en": "Dongdaemun",
+   "line": "1",
+   "map": [
+    4.0,
+    0.0
+   ],
+   "transfer": [
+    "4호선"
+   ]
+  },
+  {
+   "id": "jongno5",
+   "name": "종로5가",
+   "name_en": "Jongno 5(o)-ga",
+   "line": "1",
+   "map": [
+    3.0,
+    0.0
+   ]
+  },
+  {
+   "id": "jongno3",
+   "name": "종로3가",
+   "name_en": "Jongno 3(sam)-ga",
+   "line": "1",
+   "map": [
+    2.0,
+    0.0
+   ],
+   "transfer": [
+    "3호선",
+    "5호선"
+   ]
+  },
+  {
+   "id": "jonggak",
+   "name": "종각",
+   "name_en": "Jonggak",
+   "line": "1",
+   "map": [
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "id": "cityhall",
+   "name": "시청",
+   "name_en": "City Hall",
+   "line": "1",
+   "map": [
+    0.0,
+    0.0
+   ],
+   "transfer": [
+    "2호선"
+   ]
+  },
+  {
+   "id": "seoul",
+   "name": "서울역",
+   "name_en": "Seoul Station",
+   "line": "1",
+   "map": [
+    0.0,
+    1.2
+   ],
+   "transfer": [
+    "4호선",
+    "경의·중앙선",
+    "공항철도",
+    "GTX-A"
+   ]
+  },
+  {
+   "id": "namyeong",
+   "name": "남영",
+   "name_en": "Namyeong",
+   "line": "1",
+   "map": [
+    0.0,
+    2.2
+   ]
+  },
+  {
+   "id": "yongsan",
+   "name": "용산",
+   "name_en": "Yongsan",
+   "line": "1",
+   "map": [
+    0.0,
+    3.2
+   ],
+   "transfer": [
+    "경의·중앙선"
+   ]
+  },
+  {
+   "id": "noryangjin",
+   "name": "노량진",
+   "name_en": "Noryangjin",
+   "line": "1",
+   "map": [
+    -0.5,
+    4.0
+   ],
+   "transfer": [
+    "9호선"
+   ]
+  },
+  {
+   "id": "daebang",
+   "name": "대방",
+   "name_en": "Daebang",
+   "line": "1",
+   "map": [
+    -1.0,
+    4.6
+   ],
+   "transfer": [
+    "신림선"
+   ]
+  },
+  {
+   "id": "singil",
+   "name": "신길",
+   "name_en": "Singil",
+   "line": "1",
+   "map": [
+    -1.5,
+    5.1
+   ],
+   "transfer": [
+    "5호선"
+   ]
+  },
+  {
+   "id": "yeongdeungpo",
+   "name": "영등포",
+   "name_en": "Yeongdeungpo",
+   "line": "1",
+   "map": [
+    -2.1,
+    5.6
+   ]
+  },
+  {
+   "id": "sindorim",
+   "name": "신도림",
+   "name_en": "Sindorim",
+   "line": "1",
+   "map": [
+    -3.0,
+    6.0
+   ],
+   "transfer": [
+    "2호선"
+   ]
+  },
+  {
+   "id": "guro",
+   "name": "구로",
+   "name_en": "Guro",
+   "line": "1",
+   "map": [
+    -3.6,
+    6.6
+   ]
+  },
+  {
+   "id": "guil",
+   "name": "구일",
+   "name_en": "Guil",
+   "line": "1",
+   "map": [
+    -4.5,
+    6.6
+   ]
+  },
+  {
+   "id": "gaebong",
+   "name": "개봉",
+   "name_en": "Gaebong",
+   "line": "1",
+   "map": [
+    -5.4,
+    6.6
+   ]
+  },
+  {
+   "id": "oryu_dong",
+   "name": "오류동",
+   "name_en": "Oryu-dong",
+   "line": "1",
+   "map": [
+    -6.3,
+    6.6
+   ]
+  },
+  {
+   "id": "onsu",
+   "name": "온수",
+   "name_en": "Onsu",
+   "line": "1",
+   "map": [
+    -7.2,
+    6.6
+   ],
+   "transfer": [
+    "7호선"
+   ]
+  },
+  {
+   "id": "yeokgok",
+   "name": "역곡",
+   "name_en": "Yeokgok",
+   "line": "1",
+   "map": [
+    -8.1,
+    6.6
+   ]
+  },
+  {
+   "id": "sosa",
+   "name": "소사",
+   "name_en": "Sosa",
+   "line": "1",
+   "map": [
+    -9.0,
+    6.6
+   ],
+   "transfer": [
+    "서해선"
+   ]
+  },
+  {
+   "id": "bucheon",
+   "name": "부천",
+   "name_en": "Bucheon",
+   "line": "1",
+   "map": [
+    -9.9,
+    6.6
+   ]
+  },
+  {
+   "id": "jung_dong",
+   "name": "중동",
+   "name_en": "Jung-dong",
+   "line": "1",
+   "map": [
+    -10.8,
+    6.6
+   ]
+  },
+  {
+   "id": "songnae",
+   "name": "송내",
+   "name_en": "Songnae",
+   "line": "1",
+   "map": [
+    -11.7,
+    6.6
+   ]
+  },
+  {
+   "id": "bugae",
+   "name": "부개",
+   "name_en": "Bugae",
+   "line": "1",
+   "map": [
+    -12.6,
+    6.6
+   ]
+  },
+  {
+   "id": "bupyeong",
+   "name": "부평",
+   "name_en": "Bupyeong",
+   "line": "1",
+   "map": [
+    -13.5,
+    6.6
+   ],
+   "transfer": [
+    "인천1호선"
+   ]
+  },
+  {
+   "id": "baegun",
+   "name": "백운",
+   "name_en": "Baegun",
+   "line": "1",
+   "map": [
+    -14.4,
+    6.6
+   ]
+  },
+  {
+   "id": "dongam",
+   "name": "동암",
+   "name_en": "Dongam",
+   "line": "1",
+   "map": [
+    -15.3,
+    6.6
+   ]
+  },
+  {
+   "id": "ganseok",
+   "name": "간석",
+   "name_en": "Ganseok",
+   "line": "1",
+   "map": [
+    -16.2,
+    6.6
+   ]
+  },
+  {
+   "id": "juan",
+   "name": "주안",
+   "name_en": "Juan",
+   "line": "1",
+   "map": [
+    -17.1,
+    6.6
+   ],
+   "transfer": [
+    "인천2호선"
+   ]
+  },
+  {
+   "id": "dohwa",
+   "name": "도화",
+   "name_en": "Dohwa",
+   "line": "1",
+   "map": [
+    -18.0,
+    6.6
+   ]
+  },
+  {
+   "id": "jemulpo",
+   "name": "제물포",
+   "name_en": "Jemulpo",
+   "line": "1",
+   "map": [
+    -18.9,
+    6.6
+   ]
+  },
+  {
+   "id": "dowon",
+   "name": "도원",
+   "name_en": "Dowon",
+   "line": "1",
+   "map": [
+    -19.8,
+    6.6
+   ]
+  },
+  {
+   "id": "dongincheon",
+   "name": "동인천",
+   "name_en": "Dongincheon",
+   "line": "1",
+   "map": [
+    -20.7,
+    6.6
+   ]
+  },
+  {
+   "id": "incheon",
+   "name": "인천",
+   "name_en": "Incheon",
+   "line": "1",
+   "map": [
+    -21.6,
+    6.6
+   ],
+   "transfer": [
+    "수인·분당선"
+   ]
+  },
+  {
+   "id": "gasan",
+   "name": "가산디지털단지",
+   "name_en": "Gasan Digital Complex",
+   "line": "1",
+   "map": [
+    -3.0,
+    7.45
+   ],
+   "transfer": [
+    "7호선"
+   ]
+  },
+  {
+   "id": "doksan",
+   "name": "독산",
+   "name_en": "Doksan",
+   "line": "1",
+   "map": [
+    -3.0,
+    8.3
+   ]
+  },
+  {
+   "id": "geumcheon",
+   "name": "금천구청",
+   "name_en": "Geumcheon-gu Office",
+   "line": "1",
+   "map": [
+    -3.0,
+    9.15
+   ]
+  },
+  {
+   "id": "seoksu",
+   "name": "석수",
+   "name_en": "Seoksu",
+   "line": "1",
+   "map": [
+    -3.0,
+    10.0
+   ]
+  },
+  {
+   "id": "gwanak",
+   "name": "관악",
+   "name_en": "Gwanak",
+   "line": "1",
+   "map": [
+    -3.0,
+    10.85
+   ]
+  },
+  {
+   "id": "anyang",
+   "name": "안양",
+   "name_en": "Anyang",
+   "line": "1",
+   "map": [
+    -3.0,
+    11.7
+   ]
+  },
+  {
+   "id": "myeonghak",
+   "name": "명학",
+   "name_en": "Myeonghak",
+   "line": "1",
+   "map": [
+    -3.0,
+    12.55
+   ]
+  },
+  {
+   "id": "geumjeong",
+   "name": "금정",
+   "name_en": "Geumjeong",
+   "line": "1",
+   "map": [
+    -3.0,
+    13.4
+   ],
+   "transfer": [
+    "4호선"
+   ]
+  },
+  {
+   "id": "gunpo",
+   "name": "군포",
+   "name_en": "Gunpo",
+   "line": "1",
+   "map": [
+    -3.0,
+    14.25
+   ]
+  },
+  {
+   "id": "dangjeong",
+   "name": "당정",
+   "name_en": "Dangjeong",
+   "line": "1",
+   "map": [
+    -3.0,
+    15.1
+   ]
+  },
+  {
+   "id": "uiwang",
+   "name": "의왕",
+   "name_en": "Uiwang",
+   "line": "1",
+   "map": [
+    -3.0,
+    15.95
+   ]
+  },
+  {
+   "id": "skku",
+   "name": "성균관대",
+   "name_en": "Sungkyunkwan Univ.",
+   "line": "1",
+   "map": [
+    -3.0,
+    16.8
+   ]
+  },
+  {
+   "id": "hwaseo",
+   "name": "화서",
+   "name_en": "Hwaseo",
+   "line": "1",
+   "map": [
+    -3.0,
+    17.65
+   ]
+  },
+  {
+   "id": "suwon",
+   "name": "수원",
+   "name_en": "Suwon",
+   "line": "1",
+   "map": [
+    -3.0,
+    18.5
+   ],
+   "transfer": [
+    "수인·분당선"
+   ]
+  },
+  {
+   "id": "seryu",
+   "name": "세류",
+   "name_en": "Seryu",
+   "line": "1",
+   "map": [
+    -3.0,
+    19.1
+   ]
+  },
+  {
+   "id": "byeongjeom",
+   "name": "병점",
+   "name_en": "Byeongjeom",
+   "line": "1",
+   "map": [
+    -3.0,
+    19.7
+   ]
+  },
+  {
+   "id": "sema",
+   "name": "세마",
+   "name_en": "Sema",
+   "line": "1",
+   "map": [
+    -3.0,
+    20.3
+   ]
+  },
+  {
+   "id": "osan_univ",
+   "name": "오산대",
+   "name_en": "Osan College",
+   "line": "1",
+   "map": [
+    -3.0,
+    20.9
+   ]
+  },
+  {
+   "id": "osan",
+   "name": "오산",
+   "name_en": "Osan",
+   "line": "1",
+   "map": [
+    -3.0,
+    21.5
+   ]
+  },
+  {
+   "id": "jinwi",
+   "name": "진위",
+   "name_en": "Jinwi",
+   "line": "1",
+   "map": [
+    -3.0,
+    22.1
+   ]
+  },
+  {
+   "id": "songtan",
+   "name": "송탄",
+   "name_en": "Songtan",
+   "line": "1",
+   "map": [
+    -3.0,
+    22.7
+   ]
+  },
+  {
+   "id": "seojeongri",
+   "name": "서정리",
+   "name_en": "Seojeong-ri",
+   "line": "1",
+   "map": [
+    -3.0,
+    23.3
+   ]
+  },
+  {
+   "id": "pyeongtaek_jije",
+   "name": "평택지제",
+   "name_en": "Pyeongtaek Jije",
+   "line": "1",
+   "map": [
+    -3.0,
+    23.9
+   ],
+   "transfer": [
+    "SRT"
+   ]
+  },
+  {
+   "id": "pyeongtaek",
+   "name": "평택",
+   "name_en": "Pyeongtaek",
+   "line": "1",
+   "map": [
+    -3.0,
+    24.5
+   ]
+  },
+  {
+   "id": "seonghwan",
+   "name": "성환",
+   "name_en": "Seonghwan",
+   "line": "1",
+   "map": [
+    -3.0,
+    25.1
+   ]
+  },
+  {
+   "id": "jiksan",
+   "name": "직산",
+   "name_en": "Jiksan",
+   "line": "1",
+   "map": [
+    -3.0,
+    25.7
+   ]
+  },
+  {
+   "id": "dujeong",
+   "name": "두정",
+   "name_en": "Dujeong",
+   "line": "1",
+   "map": [
+    -3.0,
+    26.3
+   ]
+  },
+  {
+   "id": "cheonan",
+   "name": "천안",
+   "name_en": "Cheonan",
+   "line": "1",
+   "map": [
+    -3.0,
+    26.9
+   ],
+   "transfer": [
+    "KTX"
+   ]
+  },
+  {
+   "id": "bongmyeong",
+   "name": "봉명",
+   "name_en": "Bongmyeong",
+   "line": "1",
+   "map": [
+    -3.0,
+    27.5
+   ]
+  },
+  {
+   "id": "ssangyong",
+   "name": "쌍용",
+   "name_en": "Ssangyong",
+   "line": "1",
+   "map": [
+    -3.0,
+    28.1
+   ]
+  },
+  {
+   "id": "asan",
+   "name": "아산",
+   "name_en": "Asan",
+   "line": "1",
+   "map": [
+    -3.0,
+    28.7
+   ]
+  },
+  {
+   "id": "tangjeong",
+   "name": "탕정",
+   "name_en": "Tangjeong",
+   "line": "1",
+   "map": [
+    -3.0,
+    29.3
+   ]
+  },
+  {
+   "id": "baebang",
+   "name": "배방",
+   "name_en": "Baebang",
+   "line": "1",
+   "map": [
+    -3.0,
+    29.9
+   ]
+  },
+  {
+   "id": "onyang",
+   "name": "온양온천",
+   "name_en": "Onyang Oncheon",
+   "line": "1",
+   "map": [
+    -3.0,
+    30.5
+   ]
+  },
+  {
+   "id": "sinchang",
+   "name": "신창",
+   "name_en": "Sinchang",
+   "line": "1",
+   "map": [
+    -3.0,
+    31.1
+   ]
+  },
+  {
+   "id": "gwangmyeong",
+   "name": "광명",
+   "name_en": "Gwangmyeong",
+   "line": "1",
+   "map": [
+    -4.3,
+    9.9
+   ],
+   "transfer": [
+    "KTX"
+   ]
+  },
+  {
+   "id": "seodongtan",
+   "name": "서동탄",
+   "name_en": "Seodongtan",
+   "line": "1",
+   "map": [
+    -1.8,
+    19.8
+   ]
+  },
+  {
+   "id": "l2_cityhall",
+   "name": "시청",
+   "name_en": "City Hall",
+   "line": "2",
+   "map": [
+    0.25,
+    0.25
+   ],
+   "transfer": [
+    "1호선"
+   ]
+  },
+  {
+   "id": "l2_euljiro1",
+   "name": "을지로입구",
+   "name_en": "Euljiro 1(il)-ga",
+   "line": "2",
+   "map": [
+    1.0,
+    0.5
+   ]
+  },
+  {
+   "id": "l2_euljiro3",
+   "name": "을지로3가",
+   "name_en": "Euljiro 3(sam)-ga",
+   "line": "2",
+   "map": [
+    2.0,
+    0.55
+   ],
+   "transfer": [
+    "3호선"
+   ]
+  },
+  {
+   "id": "l2_euljiro4",
+   "name": "을지로4가",
+   "name_en": "Euljiro 4(sa)-ga",
+   "line": "2",
+   "map": [
+    3.0,
+    0.6
+   ],
+   "transfer": [
+    "5호선"
+   ]
+  },
+  {
+   "id": "l2_ddp",
+   "name": "동대문역사문화공원",
+   "name_en": "Dongdaemun History & Culture Park",
+   "line": "2",
+   "map": [
+    4.0,
+    0.65
+   ],
+   "transfer": [
+    "4호선",
+    "5호선"
+   ]
+  },
+  {
+   "id": "l2_sindang",
+   "name": "신당",
+   "name_en": "Sindang",
+   "line": "2",
+   "map": [
+    5.0,
+    0.9
+   ],
+   "transfer": [
+    "6호선"
+   ]
+  },
+  {
+   "id": "l2_sangwangsimni",
+   "name": "상왕십리",
+   "name_en": "Sangwangsimni",
+   "line": "2",
+   "map": [
+    5.9,
+    1.2
+   ]
+  },
+  {
+   "id": "l2_wangsimni",
+   "name": "왕십리",
+   "name_en": "Wangsimni",
+   "line": "2",
+   "map": [
+    6.7,
+    1.5
+   ],
+   "transfer": [
+    "5호선",
+    "경의·중앙선",
+    "수인·분당선"
+   ]
+  },
+  {
+   "id": "l2_hanyang",
+   "name": "한양대",
+   "name_en": "Hanyang Univ.",
+   "line": "2",
+   "map": [
+    7.2,
+    2.1
+   ]
+  },
+  {
+   "id": "l2_ttukseom",
+   "name": "뚝섬",
+   "name_en": "Ttukseom",
+   "line": "2",
+   "map": [
+    7.7,
+    2.7
+   ]
+  },
+  {
+   "id": "l2_seongsu",
+   "name": "성수",
+   "name_en": "Seongsu",
+   "line": "2",
+   "map": [
+    8.3,
+    3.2
+   ]
+  },
+  {
+   "id": "l2_konkuk",
+   "name": "건대입구",
+   "name_en": "Konkuk Univ.",
+   "line": "2",
+   "map": [
+    9.2,
+    3.5
+   ],
+   "transfer": [
+    "7호선"
+   ]
+  },
+  {
+   "id": "l2_guui",
+   "name": "구의",
+   "name_en": "Guui",
+   "line": "2",
+   "map": [
+    10.1,
+    3.8
+   ]
+  },
+  {
+   "id": "l2_gangbyeon",
+   "name": "강변",
+   "name_en": "Gangbyeon",
+   "line": "2",
+   "map": [
+    11.0,
+    4.1
+   ]
+  },
+  {
+   "id": "l2_jamsilnaru",
+   "name": "잠실나루",
+   "name_en": "Jamsillaru",
+   "line": "2",
+   "map": [
+    11.4,
+    4.9
+   ]
+  },
+  {
+   "id": "l2_jamsil",
+   "name": "잠실",
+   "name_en": "Jamsil",
+   "line": "2",
+   "map": [
+    11.0,
+    5.7
+   ],
+   "transfer": [
+    "8호선"
+   ]
+  },
+  {
+   "id": "l2_jamsilsaenae",
+   "name": "잠실새내",
+   "name_en": "Jamsilsaenae",
+   "line": "2",
+   "map": [
+    10.1,
+    6.0
+   ]
+  },
+  {
+   "id": "l2_sports",
+   "name": "종합운동장",
+   "name_en": "Sports Complex",
+   "line": "2",
+   "map": [
+    9.2,
+    6.2
+   ],
+   "transfer": [
+    "9호선"
+   ]
+  },
+  {
+   "id": "l2_samseong",
+   "name": "삼성",
+   "name_en": "Samseong",
+   "line": "2",
+   "map": [
+    8.3,
+    6.5
+   ]
+  },
+  {
+   "id": "l2_seolleung",
+   "name": "선릉",
+   "name_en": "Seolleung",
+   "line": "2",
+   "map": [
+    7.4,
+    6.8
+   ],
+   "transfer": [
+    "수인·분당선"
+   ]
+  },
+  {
+   "id": "l2_yeoksam",
+   "name": "역삼",
+   "name_en": "Yeoksam",
+   "line": "2",
+   "map": [
+    6.5,
+    7.0
+   ]
+  },
+  {
+   "id": "l2_gangnam",
+   "name": "강남",
+   "name_en": "Gangnam",
+   "line": "2",
+   "map": [
+    5.6,
+    7.2
+   ],
+   "transfer": [
+    "신분당선"
+   ]
+  },
+  {
+   "id": "l2_kyodae",
+   "name": "교대",
+   "name_en": "Seoul Nat'l Univ. of Education",
+   "line": "2",
+   "map": [
+    4.6,
+    7.3
+   ],
+   "transfer": [
+    "3호선"
+   ]
+  },
+  {
+   "id": "l2_seocho",
+   "name": "서초",
+   "name_en": "Seocho",
+   "line": "2",
+   "map": [
+    3.7,
+    7.4
+   ]
+  },
+  {
+   "id": "l2_bangbae",
+   "name": "방배",
+   "name_en": "Bangbae",
+   "line": "2",
+   "map": [
+    2.8,
+    7.6
+   ]
+  },
+  {
+   "id": "l2_sadang",
+   "name": "사당",
+   "name_en": "Sadang",
+   "line": "2",
+   "map": [
+    1.9,
+    7.9
+   ],
+   "transfer": [
+    "4호선"
+   ]
+  },
+  {
+   "id": "l2_nakseongdae",
+   "name": "낙성대",
+   "name_en": "Nakseongdae",
+   "line": "2",
+   "map": [
+    1.0,
+    8.3
+   ]
+  },
+  {
+   "id": "l2_snu",
+   "name": "서울대입구",
+   "name_en": "Seoul Nat'l Univ.",
+   "line": "2",
+   "map": [
+    0.1,
+    8.5
+   ]
+  },
+  {
+   "id": "l2_bongcheon",
+   "name": "봉천",
+   "name_en": "Bongcheon",
+   "line": "2",
+   "map": [
+    -0.8,
+    8.5
+   ]
+  },
+  {
+   "id": "l2_sillim",
+   "name": "신림",
+   "name_en": "Sillim",
+   "line": "2",
+   "map": [
+    -1.6,
+    8.3
+   ],
+   "transfer": [
+    "신림선"
+   ]
+  },
+  {
+   "id": "l2_sindaebang",
+   "name": "신대방",
+   "name_en": "Sindaebang",
+   "line": "2",
+   "map": [
+    -2.3,
+    8.0
+   ]
+  },
+  {
+   "id": "l2_guro_digital",
+   "name": "구로디지털단지",
+   "name_en": "Guro Digital Complex",
+   "line": "2",
+   "map": [
+    -2.6,
+    7.4
+   ]
+  },
+  {
+   "id": "l2_daerim",
+   "name": "대림",
+   "name_en": "Daerim",
+   "line": "2",
+   "map": [
+    -2.8,
+    6.8
+   ],
+   "transfer": [
+    "7호선"
+   ]
+  },
+  {
+   "id": "l2_sindorim",
+   "name": "신도림",
+   "name_en": "Sindorim",
+   "line": "2",
+   "map": [
+    -3.2,
+    6.2
+   ],
+   "transfer": [
+    "1호선"
+   ]
+  },
+  {
+   "id": "l2_mullae",
+   "name": "문래",
+   "name_en": "Mullae",
+   "line": "2",
+   "map": [
+    -2.9,
+    5.6
+   ]
+  },
+  {
+   "id": "l2_ydp_gucheong",
+   "name": "영등포구청",
+   "name_en": "Yeongdeungpo-gu Office",
+   "line": "2",
+   "map": [
+    -2.8,
+    5.0
+   ],
+   "transfer": [
+    "5호선"
+   ]
+  },
+  {
+   "id": "l2_dangsan",
+   "name": "당산",
+   "name_en": "Dangsan",
+   "line": "2",
+   "map": [
+    -2.6,
+    4.4
+   ],
+   "transfer": [
+    "9호선"
+   ]
+  },
+  {
+   "id": "l2_hapjeong",
+   "name": "합정",
+   "name_en": "Hapjeong",
+   "line": "2",
+   "map": [
+    -2.4,
+    3.6
+   ],
+   "transfer": [
+    "6호선"
+   ]
+  },
+  {
+   "id": "l2_hongdae",
+   "name": "홍대입구",
+   "name_en": "Hongik Univ.",
+   "line": "2",
+   "map": [
+    -2.1,
+    2.8
+   ],
+   "transfer": [
+    "경의·중앙선",
+    "공항철도"
+   ]
+  },
+  {
+   "id": "l2_sinchon",
+   "name": "신촌",
+   "name_en": "Sinchon",
+   "line": "2",
+   "map": [
+    -1.7,
+    2.1
+   ]
+  },
+  {
+   "id": "l2_ewha",
+   "name": "이대",
+   "name_en": "Ewha Womans Univ.",
+   "line": "2",
+   "map": [
+    -1.3,
+    1.5
+   ]
+  },
+  {
+   "id": "l2_ahyeon",
+   "name": "아현",
+   "name_en": "Ahyeon",
+   "line": "2",
+   "map": [
+    -0.9,
+    1.0
+   ]
+  },
+  {
+   "id": "l2_chungjeongno",
+   "name": "충정로",
+   "name_en": "Chungjeongno",
+   "line": "2",
+   "map": [
+    -0.4,
+    0.5
+   ],
+   "transfer": [
+    "5호선"
+   ]
+  },
+  {
+   "id": "l2_yongdap",
+   "name": "용답",
+   "name_en": "Yongdap",
+   "line": "2",
+   "map": [
+    8.9,
+    2.4
+   ]
+  },
+  {
+   "id": "l2_sindap",
+   "name": "신답",
+   "name_en": "Sindap",
+   "line": "2",
+   "map": [
+    8.4,
+    1.5
+   ]
+  },
+  {
+   "id": "l2_yongdu",
+   "name": "용두",
+   "name_en": "Yongdu",
+   "line": "2",
+   "map": [
+    7.4,
+    0.8
+   ]
+  },
+  {
+   "id": "l2_sinseol",
+   "name": "신설동",
+   "name_en": "Sinseol-dong",
+   "line": "2",
+   "map": [
+    6.15,
+    0.3
+   ],
+   "transfer": [
+    "1호선",
+    "우이신설선"
+   ]
+  },
+  {
+   "id": "l2_dorimcheon",
+   "name": "도림천",
+   "name_en": "Dorimcheon",
+   "line": "2",
+   "map": [
+    -3.9,
+    5.8
+   ]
+  },
+  {
+   "id": "l2_yangcheon_gu",
+   "name": "양천구청",
+   "name_en": "Yangcheon-gu Office",
+   "line": "2",
+   "map": [
+    -4.7,
+    5.5
+   ]
+  },
+  {
+   "id": "l2_sinjeong_ne",
+   "name": "신정네거리",
+   "name_en": "Sinjeongnegeori",
+   "line": "2",
+   "map": [
+    -5.5,
+    5.3
+   ]
+  },
+  {
+   "id": "l2_kkachisan",
+   "name": "까치산",
+   "name_en": "Kkachisan",
+   "line": "2",
+   "map": [
+    -6.3,
+    5.1
+   ],
+   "transfer": [
+    "5호선"
+   ]
+  },
+  {
+   "id": "l9_gaehwa",
+   "name": "개화",
+   "name_en": "Gaehwa",
+   "line": "9",
+   "map": [
+    -12.0,
+    3.0
+   ]
+  },
+  {
+   "id": "l9_gimpo_airport",
+   "name": "김포공항",
+   "name_en": "Gimpo Int'l Airport",
+   "line": "9",
+   "map": [
+    -11.1,
+    3.2
+   ],
+   "transfer": [
+    "5호선",
+    "공항철도",
+    "김포골드라인",
+    "서해선"
+   ]
+  },
+  {
+   "id": "l9_airport_market",
+   "name": "공항시장",
+   "name_en": "Airport Market",
+   "line": "9",
+   "map": [
+    -10.2,
+    3.4
+   ]
+  },
+  {
+   "id": "l9_sinbanghwa",
+   "name": "신방화",
+   "name_en": "Sinbanghwa",
+   "line": "9",
+   "map": [
+    -9.4,
+    3.6
+   ]
+  },
+  {
+   "id": "l9_magoknaru",
+   "name": "마곡나루",
+   "name_en": "Magongnaru",
+   "line": "9",
+   "map": [
+    -8.6,
+    3.8
+   ],
+   "transfer": [
+    "공항철도"
+   ]
+  },
+  {
+   "id": "l9_yangcheon_hyanggyo",
+   "name": "양천향교",
+   "name_en": "Yangcheon Hyanggyo",
+   "line": "9",
+   "map": [
+    -7.8,
+    3.95
+   ]
+  },
+  {
+   "id": "l9_gayang",
+   "name": "가양",
+   "name_en": "Gayang",
+   "line": "9",
+   "map": [
+    -7.0,
+    4.05
+   ]
+  },
+  {
+   "id": "l9_jeungmi",
+   "name": "증미",
+   "name_en": "Jeungmi",
+   "line": "9",
+   "map": [
+    -6.2,
+    4.15
+   ]
+  },
+  {
+   "id": "l9_deungchon",
+   "name": "등촌",
+   "name_en": "Deungchon",
+   "line": "9",
+   "map": [
+    -5.4,
+    4.25
+   ]
+  },
+  {
+   "id": "l9_yeomchang",
+   "name": "염창",
+   "name_en": "Yeomchang",
+   "line": "9",
+   "map": [
+    -4.6,
+    4.3
+   ]
+  },
+  {
+   "id": "l9_sinmokdong",
+   "name": "신목동",
+   "name_en": "Sinmok-dong",
+   "line": "9",
+   "map": [
+    -3.8,
+    4.35
+   ]
+  },
+  {
+   "id": "l9_seonyudo",
+   "name": "선유도",
+   "name_en": "Seonyudo",
+   "line": "9",
+   "map": [
+    -3.1,
+    4.4
+   ]
+  },
+  {
+   "id": "l9_dangsan",
+   "name": "당산",
+   "name_en": "Dangsan",
+   "line": "9",
+   "map": [
+    -2.45,
+    4.6
+   ],
+   "transfer": [
+    "2호선"
+   ]
+  },
+  {
+   "id": "l9_assembly",
+   "name": "국회의사당",
+   "name_en": "National Assembly",
+   "line": "9",
+   "map": [
+    -1.9,
+    4.65
+   ]
+  },
+  {
+   "id": "l9_yeouido",
+   "name": "여의도",
+   "name_en": "Yeouido",
+   "line": "9",
+   "map": [
+    -1.4,
+    4.75
+   ],
+   "transfer": [
+    "5호선"
+   ]
+  },
+  {
+   "id": "l9_saetgang",
+   "name": "샛강",
+   "name_en": "Saetgang",
+   "line": "9",
+   "map": [
+    -0.9,
+    4.5
+   ]
+  },
+  {
+   "id": "l9_noryangjin",
+   "name": "노량진",
+   "name_en": "Noryangjin",
+   "line": "9",
+   "map": [
+    -0.35,
+    4.2
+   ],
+   "transfer": [
+    "1호선"
+   ]
+  },
+  {
+   "id": "l9_nodeul",
+   "name": "노들",
+   "name_en": "Nodeul",
+   "line": "9",
+   "map": [
+    0.5,
+    4.5
+   ]
+  },
+  {
+   "id": "l9_heukseok",
+   "name": "흑석",
+   "name_en": "Heukseok",
+   "line": "9",
+   "map": [
+    1.3,
+    4.9
+   ]
+  },
+  {
+   "id": "l9_dongjak",
+   "name": "동작",
+   "name_en": "Dongjak",
+   "line": "9",
+   "map": [
+    2.0,
+    5.25
+   ],
+   "transfer": [
+    "4호선"
+   ]
+  },
+  {
+   "id": "l9_gubanpo",
+   "name": "구반포",
+   "name_en": "Gubanpo",
+   "line": "9",
+   "map": [
+    2.7,
+    5.55
+   ]
+  },
+  {
+   "id": "l9_sinbanpo",
+   "name": "신반포",
+   "name_en": "Sinbanpo",
+   "line": "9",
+   "map": [
+    3.3,
+    5.85
+   ]
+  },
+  {
+   "id": "l9_express_bus",
+   "name": "고속터미널",
+   "name_en": "Express Bus Terminal",
+   "line": "9",
+   "map": [
+    4.0,
+    6.1
+   ],
+   "transfer": [
+    "3호선",
+    "7호선"
+   ]
+  },
+  {
+   "id": "l9_sapyeong",
+   "name": "사평",
+   "name_en": "Sapyeong",
+   "line": "9",
+   "map": [
+    4.6,
+    6.3
+   ]
+  },
+  {
+   "id": "l9_sinnonhyeon",
+   "name": "신논현",
+   "name_en": "Sinnonhyeon",
+   "line": "9",
+   "map": [
+    5.3,
+    6.45
+   ],
+   "transfer": [
+    "신분당선"
+   ]
+  },
+  {
+   "id": "l9_eonju",
+   "name": "언주",
+   "name_en": "Eonju",
+   "line": "9",
+   "map": [
+    6.0,
+    6.35
+   ]
+  },
+  {
+   "id": "l9_seonjeongneung",
+   "name": "선정릉",
+   "name_en": "Seonjeongneung",
+   "line": "9",
+   "map": [
+    6.8,
+    6.2
+   ],
+   "transfer": [
+    "수인·분당선"
+   ]
+  },
+  {
+   "id": "l9_samseong_jungang",
+   "name": "삼성중앙",
+   "name_en": "Samseong Jungang",
+   "line": "9",
+   "map": [
+    7.6,
+    6.05
+   ]
+  },
+  {
+   "id": "l9_bongeunsa",
+   "name": "봉은사",
+   "name_en": "Bongeunsa",
+   "line": "9",
+   "map": [
+    8.4,
+    6.05
+   ]
+  },
+  {
+   "id": "l9_sports",
+   "name": "종합운동장",
+   "name_en": "Sports Complex",
+   "line": "9",
+   "map": [
+    9.35,
+    6.4
+   ],
+   "transfer": [
+    "2호선"
+   ]
+  },
+  {
+   "id": "l9_samjeon",
+   "name": "삼전",
+   "name_en": "Samjeon",
+   "line": "9",
+   "map": [
+    10.0,
+    6.7
+   ]
+  },
+  {
+   "id": "l9_seokchon_gobun",
+   "name": "석촌고분",
+   "name_en": "Seokchon Gobun",
+   "line": "9",
+   "map": [
+    10.6,
+    7.0
+   ]
+  },
+  {
+   "id": "l9_seokchon",
+   "name": "석촌",
+   "name_en": "Seokchon",
+   "line": "9",
+   "map": [
+    11.2,
+    7.25
+   ],
+   "transfer": [
+    "8호선"
+   ]
+  },
+  {
+   "id": "l9_songpanaru",
+   "name": "송파나루",
+   "name_en": "Songpanaru",
+   "line": "9",
+   "map": [
+    11.8,
+    7.5
+   ]
+  },
+  {
+   "id": "l9_hanseong_baekje",
+   "name": "한성백제",
+   "name_en": "Hanseong Baekje",
+   "line": "9",
+   "map": [
+    12.4,
+    7.75
+   ]
+  },
+  {
+   "id": "l9_olympic_park",
+   "name": "올림픽공원",
+   "name_en": "Olympic Park",
+   "line": "9",
+   "map": [
+    13.0,
+    7.6
+   ],
+   "transfer": [
+    "5호선"
+   ]
+  },
+  {
+   "id": "l9_dunchon_oryun",
+   "name": "둔촌오륜",
+   "name_en": "Dunchon Oryun",
+   "line": "9",
+   "map": [
+    13.6,
+    7.4
+   ]
+  },
+  {
+   "id": "l9_vhs",
+   "name": "중앙보훈병원",
+   "name_en": "VHS Medical Center",
+   "line": "9",
+   "map": [
+    14.2,
+    7.2
+   ]
+  }
+ ],
+ "chains": [
+  {
+   "id": "gyeongwon",
+   "map_row": 0,
+   "down_dir": "서울·인천·천안",
+   "up_dir": "의정부·소요산",
+   "stations": [
+    "yeoncheon",
+    "jeongok",
+    "cheongsan",
+    "soyosan",
+    "dongducheon",
+    "bosan",
+    "dongducheon_jungang",
+    "jihaeng",
+    "deokjeong",
+    "deokgye",
+    "yangju",
+    "nogyang",
+    "ganeung",
+    "uijeongbu",
+    "hoeryong",
+    "mangwolsa",
+    "dobongsan",
+    "dobong",
+    "banghak",
+    "changdong",
+    "nokcheon",
+    "wolgye",
+    "kwangwoon",
+    "seokgye",
+    "sinimun",
+    "hufs",
+    "hoegi",
+    "cheongnyangni",
+    "jegi",
+    "sinseol",
+    "dongmyo",
+    "dongdaemun",
+    "jongno5",
+    "jongno3",
+    "jonggak",
+    "cityhall"
+   ],
+   "run_sec": [
+    300,
+    240,
+    240,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90
+   ],
+   "_comment": "경원선(연천~청량리)과 서울 지하 구간(청량리~시청)"
+  },
+  {
+   "id": "trunk",
+   "map_row": 1,
+   "down_dir": "인천·천안",
+   "up_dir": "서울·청량리",
+   "stations": [
+    "cityhall",
+    "seoul",
+    "namyeong",
+    "yongsan",
+    "noryangjin",
+    "daebang",
+    "singil",
+    "yeongdeungpo",
+    "sindorim",
+    "guro"
+   ],
+   "run_sec": [
+    90,
+    120,
+    90,
+    180,
+    120,
+    90,
+    90,
+    90,
+    120
+   ],
+   "_comment": "시청~구로 (서울역에서 구로까지는 경인·경부선 공용)"
+  },
+  {
+   "id": "gyeongin",
+   "map_row": 2,
+   "down_dir": "인천",
+   "up_dir": "서울",
+   "stations": [
+    "guro",
+    "guil",
+    "gaebong",
+    "oryu_dong",
+    "onsu",
+    "yeokgok",
+    "sosa",
+    "bucheon",
+    "jung_dong",
+    "songnae",
+    "bugae",
+    "bupyeong",
+    "baegun",
+    "dongam",
+    "ganseok",
+    "juan",
+    "dohwa",
+    "jemulpo",
+    "dowon",
+    "dongincheon",
+    "incheon"
+   ],
+   "run_sec": [
+    120,
+    120,
+    120,
+    120,
+    150,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    90,
+    120,
+    90,
+    90,
+    90,
+    120,
+    90,
+    120
+   ]
+  },
+  {
+   "id": "gyeongbu",
+   "map_row": 3,
+   "down_dir": "천안·신창",
+   "up_dir": "서울",
+   "stations": [
+    "guro",
+    "gasan",
+    "doksan",
+    "geumcheon",
+    "seoksu",
+    "gwanak",
+    "anyang",
+    "myeonghak",
+    "geumjeong",
+    "gunpo",
+    "dangjeong",
+    "uiwang",
+    "skku",
+    "hwaseo",
+    "suwon",
+    "seryu",
+    "byeongjeom",
+    "sema",
+    "osan_univ",
+    "osan",
+    "jinwi",
+    "songtan",
+    "seojeongri",
+    "pyeongtaek_jije",
+    "pyeongtaek",
+    "seonghwan",
+    "jiksan",
+    "dujeong",
+    "cheonan",
+    "bongmyeong",
+    "ssangyong",
+    "asan",
+    "tangjeong",
+    "baebang",
+    "onyang",
+    "sinchang"
+   ],
+   "run_sec": [
+    150,
+    90,
+    120,
+    180,
+    120,
+    120,
+    120,
+    120,
+    120,
+    90,
+    150,
+    150,
+    180,
+    120,
+    120,
+    180,
+    120,
+    120,
+    120,
+    150,
+    150,
+    120,
+    120,
+    150,
+    180,
+    180,
+    150,
+    120,
+    150,
+    120,
+    150,
+    150,
+    120,
+    150,
+    150
+   ]
+  },
+  {
+   "id": "gwangmyeong_shuttle",
+   "map_row": 4,
+   "down_dir": "광명",
+   "up_dir": "영등포",
+   "stations": [
+    "geumcheon",
+    "gwangmyeong"
+   ],
+   "run_sec": [
+    300
+   ]
+  },
+  {
+   "id": "seodongtan_branch",
+   "map_row": 4,
+   "down_dir": "서동탄",
+   "up_dir": "서울",
+   "stations": [
+    "byeongjeom",
+    "seodongtan"
+   ],
+   "run_sec": [
+    210
+   ]
+  },
+  {
+   "id": "line2",
+   "map_row": 5,
+   "down_dir": "외선순환",
+   "up_dir": "내선순환",
+   "stations": [
+    "l2_cityhall",
+    "l2_euljiro1",
+    "l2_euljiro3",
+    "l2_euljiro4",
+    "l2_ddp",
+    "l2_sindang",
+    "l2_sangwangsimni",
+    "l2_wangsimni",
+    "l2_hanyang",
+    "l2_ttukseom",
+    "l2_seongsu",
+    "l2_konkuk",
+    "l2_guui",
+    "l2_gangbyeon",
+    "l2_jamsilnaru",
+    "l2_jamsil",
+    "l2_jamsilsaenae",
+    "l2_sports",
+    "l2_samseong",
+    "l2_seolleung",
+    "l2_yeoksam",
+    "l2_gangnam",
+    "l2_kyodae",
+    "l2_seocho",
+    "l2_bangbae",
+    "l2_sadang",
+    "l2_nakseongdae",
+    "l2_snu",
+    "l2_bongcheon",
+    "l2_sillim",
+    "l2_sindaebang",
+    "l2_guro_digital",
+    "l2_daerim",
+    "l2_sindorim",
+    "l2_mullae",
+    "l2_ydp_gucheong",
+    "l2_dangsan",
+    "l2_hapjeong",
+    "l2_hongdae",
+    "l2_sinchon",
+    "l2_ewha",
+    "l2_ahyeon",
+    "l2_chungjeongno"
+   ],
+   "run_sec": [
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    120,
+    90,
+    90,
+    120,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    120,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90
+   ],
+   "loop": true,
+   "_comment": "2호선 순환선: 하행=외선순환(시계 방향). loop=true면 마지막 역과 첫 역이 이어진다(run_sec 개수=역 개수)"
+  },
+  {
+   "id": "line2_seongsu",
+   "map_row": 6,
+   "down_dir": "신설동",
+   "up_dir": "성수",
+   "stations": [
+    "l2_seongsu",
+    "l2_yongdap",
+    "l2_sindap",
+    "l2_yongdu",
+    "l2_sinseol"
+   ],
+   "run_sec": [
+    120,
+    120,
+    120,
+    120
+   ]
+  },
+  {
+   "id": "line2_sinjeong",
+   "map_row": 6,
+   "down_dir": "까치산",
+   "up_dir": "신도림",
+   "stations": [
+    "l2_sindorim",
+    "l2_dorimcheon",
+    "l2_yangcheon_gu",
+    "l2_sinjeong_ne",
+    "l2_kkachisan"
+   ],
+   "run_sec": [
+    120,
+    120,
+    120,
+    120
+   ]
+  },
+  {
+   "id": "line9",
+   "map_row": 7,
+   "down_dir": "중앙보훈병원",
+   "up_dir": "개화·김포공항",
+   "stations": [
+    "l9_gaehwa",
+    "l9_gimpo_airport",
+    "l9_airport_market",
+    "l9_sinbanghwa",
+    "l9_magoknaru",
+    "l9_yangcheon_hyanggyo",
+    "l9_gayang",
+    "l9_jeungmi",
+    "l9_deungchon",
+    "l9_yeomchang",
+    "l9_sinmokdong",
+    "l9_seonyudo",
+    "l9_dangsan",
+    "l9_assembly",
+    "l9_yeouido",
+    "l9_saetgang",
+    "l9_noryangjin",
+    "l9_nodeul",
+    "l9_heukseok",
+    "l9_dongjak",
+    "l9_gubanpo",
+    "l9_sinbanpo",
+    "l9_express_bus",
+    "l9_sapyeong",
+    "l9_sinnonhyeon",
+    "l9_eonju",
+    "l9_seonjeongneung",
+    "l9_samseong_jungang",
+    "l9_bongeunsa",
+    "l9_sports",
+    "l9_samjeon",
+    "l9_seokchon_gobun",
+    "l9_seokchon",
+    "l9_songpanaru",
+    "l9_hanseong_baekje",
+    "l9_olympic_park",
+    "l9_dunchon_oryun",
+    "l9_vhs"
+   ],
+   "run_sec": [
+    120,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90,
+    90
+   ]
+  }
+ ]
 }

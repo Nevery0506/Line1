@@ -34,6 +34,8 @@ func _initialize() -> void:
 	_test_comfort()
 	_test_minigames()
 	_test_career()
+	_test_seat_annoy()
+	_test_lines()
 	_test_items()
 	_test_queues_and_villain_actors()
 	_test_scenes_load()
@@ -59,10 +61,10 @@ func _test_data_loads() -> void:
 		printerr("    ", e)
 	check(_net.errors.is_empty(), "노선 데이터 오류 없음")
 	check(_net.stations.size() >= 40, "역 %d개 로드" % _net.stations.size())
-	check(_net.services.size() == 6, "운행계통 6개 로드")
+	check(_net.services.size() >= 15, "운행계통 %d개 로드 (1·2·9호선)" % _net.services.size())
 	check(_net.next_stations("guro", Train.Dir.DOWN).size() == 2, "구로는 하행 분기역 (구일 / 가산디지털단지)")
-	check(_net.direction_label("guro", Train.Dir.DOWN) == "인천·천안 방면", "구로 하행 방면 표시")
-	check(_net.direction_label("geumcheon", Train.Dir.DOWN) == "천안·광명 방면", "금천구청 하행 방면 표시")
+	check(_net.direction_label("guro", Train.Dir.DOWN) == "인천·천안·신창 방면", "구로 하행 방면 표시: %s" % _net.direction_label("guro", Train.Dir.DOWN))
+	check(_net.direction_label("geumcheon", Train.Dir.DOWN) == "천안·신창·광명 방면", "금천구청 하행 방면 표시: %s" % _net.direction_label("geumcheon", Train.Dir.DOWN))
 	check(_net.station_call("seoul") == "서울역" and _net.station_call("guro") == "구로역", "역 호칭")
 
 
@@ -71,14 +73,14 @@ func _test_routes_and_stops() -> void:
 	var local := _net.find_service("L_INCHEON")
 	var express := _net.find_service("E_DONGINCHEON")
 	var cheonan := _net.find_service("E_CHEONAN")
-	check(local.route[0] == "seoul" and local.route[local.route.size() - 1] == "incheon", "인천 완행 경로: 서울역 → 인천")
+	check(local.route[0] == "kwangwoon" and local.route.has("seoul") and local.route[local.route.size() - 1] == "incheon", "인천 완행 경로: 광운대 → 서울역 → 인천")
 	check(local.route.has("guil") and not local.route.has("gasan"), "인천 완행은 경인선으로 간다")
 	check(local.stops_at("singil"), "완행은 신길 정차")
 	check(not express.stops_at("singil") and express.stops_at("bupyeong"), "동인천 급행: 신길 통과, 부평 정차")
 	check(not express.route.has("seoul"), "동인천 급행은 서울역에 오지 않는다")
 	check(cheonan.route.has("seoksu") and not cheonan.stops_at("seoksu"), "천안 급행: 석수 통과")
 	var up := local.route_for(Train.Dir.UP)
-	check(up[0] == "incheon" and up[up.size() - 1] == "seoul", "상행은 경로가 뒤집힌다")
+	check(up[0] == "incheon" and up[up.size() - 1] == "kwangwoon", "상행은 경로가 뒤집힌다")
 
 
 func _test_schedule() -> void:
@@ -128,15 +130,16 @@ func _test_delay() -> void:
 	var others_before := {}
 	for x in sch.trains:
 		others_before[x.id] = x.arr(0)
-	sch.delay_train(tr, mid, 120.0)
-	check(tr.arr(5) >= arr_before + 119.0, "이후 도착 시각이 지연된다 (+%d초)" % int(tr.arr(5) - arr_before))
+	sch.delay_train(tr, mid, 900.0)   # 뒤 열차와 10분 간격이라 그보다 길게
+	check(tr.arr(5) >= arr_before + 899.0, "이후 도착 시각이 지연된다 (+%d초)" % int(tr.arr(5) - arr_before))
 	check(is_equal_approx(tr.dep(1), dep_before), "이미 지난 출발 시각은 그대로")
 	check(is_equal_approx(tr.arr0(5), tr.stops[5]["arr0"]) and tr.arr0(5) < tr.arr(5), "시간표(예정 시각)는 바뀌지 않는다")
 	var follower_delayed := false
-	for x in sch.trains:
-		var i := x.index_of(tr.station_at(5))
-		if x != tr and x.direction == tr.direction and i >= 0 and x.arr0(i) > tr.arr0(5) and x.arr(i) > x.arr0(i) + 30.0:
-			follower_delayed = true
+	for j in range(5, tr.stops.size()):
+		for x in sch.trains:
+			var i := x.index_of(tr.station_at(j))
+			if x != tr and x.direction == tr.direction and i >= 0 and x.arr0(i) > tr.arr0(j) and x.arr(i) > x.arr0(i) + 30.0:
+				follower_delayed = true
 	check(follower_delayed, "뒤따르는 열차도 줄줄이 늦어진다 (추월하지 않는다)")
 	_check_rules(sch, "지연 후")
 
@@ -189,23 +192,46 @@ func _solve(m: Dictionary, no_villains: VillainDirector, difficulty: String, see
 		s.dispose()
 
 
+var _ap_cache: Dictionary = {}
+
+## 경로 계산은 비싸서, 같은 자리(역·방향·상태)에서는 20초마다만 다시 한다
+func _ap_plan(s: GameSession, planner: RoutePlanner, dir: int) -> Dictionary:
+	var key := "%s|%d|%d|%d" % [s.station_id, dir, s.player_state, s.train.id if s.train != null else -1]
+	var stale := false
+	if _ap_cache.has("plan"):
+		var legs: Array = _ap_cache["plan"]["legs"]
+		if not legs.is_empty() and legs[0].has("train"):
+			var tr0: Train = legs[0]["train"]
+			stale = tr0.dep(legs[0]["from_index"]) < s.clock.time_sec   # 타려던 열차가 이미 떠났다
+	if stale or _ap_cache.get("key", "") != key or s.clock.time_sec - float(_ap_cache.get("t", -INF)) >= 20.0 or s.clock.time_sec < float(_ap_cache.get("t", 0.0)):
+		_ap_cache = { "key": key, "t": s.clock.time_sec, "plan": planner.plan(s.station_id, dir, s.clock.time_sec, s.destination_id) }
+	return _ap_cache["plan"]
+
+
 func _autopilot(s: GameSession, planner: RoutePlanner) -> void:
 	if not s.squeeze.is_empty():
 		s.squeeze_press()   # 낑겨타기: 게임 1초에 한 번씩 밀기 (보통 속도에서 초당 6번)
 		return
 	if s.player_state == GameSession.PlayerState.ON_TRAIN:
 		if s.can_alight():
-			var plan := planner.plan(s.station_id, s.train.direction, s.clock.time_sec, s.destination_id)
+			var plan := _ap_plan(s, planner, s.train.direction)
 			var legs: Array = plan["legs"]
 			# 지금 타고 있는 열차로 계속 가는 게 최선이 아니면 내린다
-			if s.station_id == s.destination_id or legs.is_empty() or legs[0]["train"] != s.train:
+			if s.station_id == s.destination_id or legs.is_empty() or legs[0].get("train") != s.train:
 				s.alight()
 		return
 	if s.player_state != GameSession.PlayerState.ON_PLATFORM:
 		return
-	var plan := planner.plan(s.station_id, s.direction, s.clock.time_sec, s.destination_id)
+	var plan := _ap_plan(s, planner, s.direction)
 	var legs: Array = plan["legs"]
 	if legs.is_empty():
+		return
+	if legs[0].get("transfer", false):
+		# 다른 호선으로 환승: 다음에 탈 열차 방향 승강장으로
+		var dir := Train.Dir.DOWN
+		if legs.size() > 1 and legs[1].has("train"):
+			dir = (legs[1]["train"] as Train).direction
+		s.start_transfer(legs[0]["to_station"], dir)
 		return
 	var tr: Train = legs[0]["train"]
 	if tr.direction != s.direction:
@@ -334,9 +360,9 @@ func _test_new_events() -> void:
 
 func _test_map_and_crowd() -> void:
 	print("[노선도/혼잡도]")
-	check(_net.map_pos["guro"] == Vector2i(8, 1) and _net.map_pos["guil"] == Vector2i(9, 0), "구로 분기: 경인선은 위 줄")
-	check(_net.map_pos["gasan"] == Vector2i(9, 2) and _net.map_pos["gwangmyeong"] == Vector2i(12, 3), "경부선 아래 줄, 광명셔틀 맨 아래")
-	check(_net.map_cols == 29 and _net.map_rows == 4, "노선도 크기 %d×%d" % [_net.map_cols, _net.map_rows])
+	var gp: Vector2 = _net.map_pos["guro"]
+	check((_net.map_pos["guil"] as Vector2).x < gp.x and (_net.map_pos["gasan"] as Vector2).y > gp.y, "구로 분기: 경인선은 서쪽, 경부선은 남쪽")
+	check(_net.map_rect.size.x > 30.0 and _net.map_rect.size.y > 50.0, "노선도 범위 %s" % str(_net.map_rect.size))
 	var m: Dictionary = { "start": "yeongdeungpo", "destination": "bupyeong", "start_time": "07:40", "time_limit_min": 40 }
 	var s := GameSession.new()
 	s.setup(_net, VillainDirector.new(), m, 5)
@@ -509,7 +535,7 @@ func _test_terminus() -> void:
 		var guard := 0
 		while s.player_state == GameSession.PlayerState.ON_PLATFORM and guard < 7200:
 			for tr in s.boardable_trains():
-				if tr.dest_label == "구로":
+				if tr.dest_label == "광명":
 					s._board_now(tr)   # 낑겨타기 없이 (종착역 동작 확인용)
 			s.advance_game_time(1.0)
 			guard += 1
@@ -587,7 +613,7 @@ func _test_incidents() -> void:
 	phone.set_tab(Phone.Tab.DELAY)
 	check(phone._body.text.contains("장애인 이동권 시위") and phone._body.text.contains("구로"), "휴대전화 지연 탭에 표시")
 	phone.set_tab(Phone.Tab.TIMETABLE)
-	check(phone._nav_label.text.contains("영등포") and phone._body.text.contains("(서울역 > "), "휴대전화 시간표: 지금 역, 열차마다 (시발역 > 종착역): %s" % phone._body.text.split("\n")[1])
+	check(phone._nav_label.text.contains("영등포") and phone._body.text.contains(" > ") and phone._body.text.contains("("), "휴대전화 시간표: 지금 역, 열차마다 (시발역 > 종착역): %s" % phone._body.text.split("\n")[1])
 	phone.cycle(1)
 	check(not phone._nav_label.text.contains("영등포"), "←/→로 다른 역 시간표: %s" % phone._nav_label.text)
 	phone.set_tab(Phone.Tab.MAP)
@@ -624,8 +650,8 @@ func _test_held_alerts() -> void:
 	s.setup(_net, VillainDirector.new(), m, 3)
 	var alerts: Array[String] = []
 	s.phone_alert.connect(func(text: String) -> void: alerts.append(text))
-	var cause := { "id": "breakdown", "name": "열차 고장", "text": "", "delay_min": [5, 20] }
-	s.trigger_incident(cause, 12 * 60.0, "songnae")
+	var cause := { "id": "breakdown", "name": "열차 고장", "text": "", "delay_min": [5, 20], "both_directions": true }
+	s.trigger_incident(cause, 8 * 60.0, "songnae")
 	var held: Train = null
 	for k in 600:
 		s.advance_game_time(1.0)
@@ -814,6 +840,7 @@ func _test_comfort() -> void:
 	for k in 180:
 		s.advance_game_time(1.0)
 		s.drowsy_prompt = {}
+		s.seat_annoy = {}
 	check(s.mental > 52.0 and s.drowsiness > 30.0, "앉아서 3분: 멘탈 +%.1f, 졸음 %.0f" % [s.mental - 50.0, s.drowsiness])
 	s.dispose()
 
@@ -1058,3 +1085,67 @@ func _test_items() -> void:
 	s3.choose_option(0)
 	check(absf(s3.mental - 43.0) < 0.01, "무선 이어폰: 진상 멘탈 피해 -30%% (50 → %.0f)" % s3.mental)
 	s3.dispose()
+
+
+func _test_seat_annoy() -> void:
+	print("[앉아 있을 때 방해]")
+	var s := _new_rush_session(21)
+	_board_first(s, 2.5)
+	s.sit_down(false)
+	s.start_seat_annoy("grandma")
+	check(s.seat_annoy.get("id", "") == "grandma", "째려보는 할머니 등장")
+	s.mental = 60.0
+	s.drowsiness = 0.0
+	for k in 60:
+		s.advance_game_time(1.0)
+		s.drowsy_prompt = {}
+	check(s.mental < 60.0, "앉아 있어도 째려보면 멘탈이 준다 (60 → %.1f)" % s.mental)
+	var before := s.mental
+	s.stand_up()
+	check(not s.seated and s.seat_annoy.is_empty() and s.mental > before, "R로 양보하면 끝나고 멘탈 +")
+	s.sit_down(false)
+	s.start_seat_annoy("leaner")
+	check(s.seat_annoy.get("id", "") == "leaner", "옆 사람이 어깨에 기대 잔다")
+	s.dispose()
+
+
+func _test_lines() -> void:
+	print("[1·2·9호선과 환승]")
+	var net := RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json")
+	check(net.errors.is_empty(), "노선 데이터 오류 없음 %s" % str(net.errors))
+	check(net.has_station("yeoncheon") and net.has_station("sinchang") and net.has_station("seodongtan"), "1호선 전체 (연천~신창, 서동탄)")
+	check(net.next_stations("l2_chungjeongno", Train.Dir.DOWN).has("l2_cityhall"), "2호선은 순환선 (충정로 → 시청)")
+	var l2_express := false
+	var l9_express := false
+	for sp in net.services:
+		if sp.is_express() and net.line_of(sp.route[0]) == "2":
+			l2_express = true
+		if sp.is_express() and net.line_of(sp.route[0]) == "9":
+			l9_express = true
+	check(not l2_express and l9_express, "2호선 급행 없음, 9호선 급행 있음")
+	for pair: Array in [["sindorim", "l2_sindorim"], ["cityhall", "l2_cityhall"], ["noryangjin", "l9_noryangjin"], ["l2_dangsan", "l9_dangsan"]]:
+		check(net.transfer_targets(pair[0]).has(pair[1]), "환승: %s ↔ %s" % [net.station_name(pair[0]), net.line_of(pair[1]) + "호선"])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	net.randomize_transfers(rng)
+	var ok := true
+	for a: String in net.line_links:
+		for b: String in net.line_links[a]:
+			var sec := net.transfer_time(a, b)
+			ok = ok and sec >= 120.0 and sec <= 300.0 and sec == net.transfer_time(b, a)
+	check(ok, "환승 소요시간 2~5분 무작위")
+	check(CrowdModel.level(8.0 * 3600.0, net, "l2_gangnam") > CrowdModel.level(8.0 * 3600.0, net, "l9_gayang"), "2호선이 더 붐빈다")
+	# 세션에서 환승해 보기
+	var s := GameSession.new()
+	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null,
+			{ "start": "sindorim", "destination": "l2_gangnam", "start_time": "08:00", "start_direction": "down" }, 5, "normal")
+	check(s.best_plan["arrival"] < INF and s.best_plan["legs"].any(func(l: Dictionary) -> bool: return l.get("transfer", false)), "최단 경로에 환승이 들어간다 (제한 %d분)" % s.time_limit_min)
+	var opts := s.transfer_options()
+	check(opts.size() >= 2, "신도림 → 2호선 선택지 %d개" % opts.size())
+	var sec := s.network.transfer_time("sindorim", "l2_sindorim")
+	var t0 := s.clock.time_sec
+	check(s.start_transfer("l2_sindorim", Train.Dir.DOWN) and s.player_state == GameSession.PlayerState.TRANSFER, "환승 시작 (%d초)" % int(sec))
+	while s.player_state == GameSession.PlayerState.TRANSFER:
+		s.advance_game_time(1.0)
+	check(s.station_id == "l2_sindorim" and absf(s.clock.time_sec - t0 - sec) <= 1.5, "환승 통로를 지나 2호선 승강장 도착")
+	s.dispose()

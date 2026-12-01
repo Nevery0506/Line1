@@ -40,6 +40,46 @@
       "destination": "dongincheon",
       "start_time": "07:10",
       "time_limit_min": 64
+    },
+    {
+      "id": "m05",
+      "title": "강남 출근",
+      "description": "영등포에서 강남까지. 신도림에서 2호선으로 갈아타자(환승 2~5분). 외선이 빠를까, 내선이 빠를까?",
+      "start": "yeongdeungpo",
+      "start_direction": "down",
+      "destination": "l2_gangnam",
+      "start_time": "08:00",
+      "time_limit_min": 50
+    },
+    {
+      "id": "m06",
+      "title": "9호선 급행",
+      "description": "구로에서 신논현까지. 노량진에서 9호선 급행으로 갈아타면 빠르다. 오늘 급행은 신논현에 설까?",
+      "start": "guro",
+      "start_direction": "up",
+      "destination": "l9_sinnonhyeon",
+      "start_time": "07:50",
+      "time_limit_min": 50
+    },
+    {
+      "id": "m07",
+      "title": "순환선의 함정",
+      "description": "서울역에서 잠실까지. 시청에서 2호선으로 갈아타되 방향을 잘 골라야 한다.",
+      "start": "seoul",
+      "start_direction": "up",
+      "destination": "l2_jamsil",
+      "start_time": "08:10",
+      "time_limit_min": 60
+    },
+    {
+      "id": "m08",
+      "title": "지하철 대장정",
+      "description": "의정부에서 여의도까지. 1호선으로 내려와 노량진에서 9호선으로.",
+      "start": "uijeongbu",
+      "start_direction": "down",
+      "destination": "l9_yeouido",
+      "start_time": "07:00",
+      "time_limit_min": 90
     }
   ]
 }

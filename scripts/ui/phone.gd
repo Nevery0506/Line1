@@ -10,7 +10,7 @@ enum Tab { DELAY, TIMETABLE, MAP, LOG }
 
 const SMALL_FONT := preload("res://assets/fonts/Galmuri9.ttf")
 const MAX_LOG := 80
-const WIDTH := { Tab.DELAY: 182.0, Tab.TIMETABLE: 440.0, Tab.MAP: 440.0, Tab.LOG: 230.0 }
+const WIDTH := { Tab.DELAY: 440.0, Tab.TIMETABLE: 440.0, Tab.MAP: 440.0, Tab.LOG: 440.0 }   ## 탭마다 폭이 바뀌면 글자가 잘려서 같은 폭으로
 const INK := "#1b1f27"
 const DIM := "#6b7280"
 const RED := "#d7263d"
@@ -45,16 +45,16 @@ func _ready() -> void:
 	var status := HBoxContainer.new()
 	_clock_label = _small_label("00:00", Color(INK))
 	status.add_child(_clock_label)
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status.add_child(sp)
+	var title := Label.new()
+	title.text = "  지하철 알림이"
+	title.add_theme_font_override("font", SMALL_FONT)
+	title.add_theme_font_size_override("font_size", 10)
+	title.add_theme_color_override("font_color", Color(BLUE))
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status.add_child(title)
 	status.add_child(_small_label("LTE ▮▮▮ 82%", Color(INK)))
 	v.add_child(status)
 
-	var title := Label.new()
-	title.text = "① 지하철 알림이"
-	title.add_theme_color_override("font_color", Color(BLUE))
-	v.add_child(title)
 
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 2)
@@ -86,13 +86,14 @@ func _ready() -> void:
 
 	_map = PhoneMap.new()
 	_map.session = session
-	_map.custom_minimum_size = Vector2(0, 150)
+	_map.custom_minimum_size = Vector2(0, 118)
 	_map.station_clicked.connect(_on_station_clicked)
 	v.add_child(_map)
 
 	_body = RichTextLabel.new()
 	_body.bbcode_enabled = true
-	_body.scroll_active = false
+	_body.scroll_active = true      # 내용이 길면 화면 안에서 스크롤 (휴대전화가 아래로 늘어나 잘리지 않게)
+	_body.custom_minimum_size = Vector2(0, 30)
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_theme_font_override("normal_font", SMALL_FONT)
 	_body.add_theme_font_override("bold_font", SMALL_FONT)
@@ -101,7 +102,10 @@ func _ready() -> void:
 	_body.add_theme_color_override("default_color", Color(INK))
 	v.add_child(_body)
 
-	v.add_child(_small_label("[Tab] 닫기  [1~4] 탭  역을 누르면 시간표  [←/→] 역·노선", Color(DIM)))
+	var foot := _small_label("[Tab] 닫기  [1~4] 탭  역을 누르면 시간표  [←/→] 역·노선  휠: 확대", Color(DIM))
+	foot.clip_text = true
+	foot.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	v.add_child(foot)
 	set_tab(tab)
 
 
@@ -323,8 +327,8 @@ func _station_order() -> Array:
 	var net := session.network
 	var ids: Array = net.stations.keys()
 	ids.sort_custom(func(a: String, b: String) -> bool:
-		var pa: Vector2i = net.map_pos.get(a, Vector2i.ZERO)
-		var pb: Vector2i = net.map_pos.get(b, Vector2i.ZERO)
+		var pa: Vector2 = net.map_pos.get(a, Vector2.ZERO)
+		var pb: Vector2 = net.map_pos.get(b, Vector2.ZERO)
 		return pa.y < pb.y or (pa.y == pb.y and pa.x < pb.x))
 	return ids
 

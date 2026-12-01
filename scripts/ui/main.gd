@@ -55,6 +55,11 @@ var _alight_button: Button
 var _phone_button: Button
 var _fast_button: Button
 var _career_result := false
+var transfer_view: TransferView
+var _prev_state := -1
+var _board_hold := 0.0          ## 탑승 직후 승강장 화면에서 문으로 들어가는 모습을 보여 주는 시간(실제 초)
+const BOARD_HOLD_SEC := 0.9
+var _transfer_choices: Array[Dictionary] = []   ## 환승 고르는 중이면 선택지
 var _item_bar: HBoxContainer   ## 챙겨 온 아이템 (Z/X/C)
 var _sleep_cover: ColorRect     ## 잠든 동안 화면 전체를 가린다
 var _sleep_label: Label
@@ -86,6 +91,13 @@ func _ready() -> void:
 	add_child(phone)
 	move_child(phone, event_panel.get_index())   # 이벤트·결과 창보다 아래
 
+	transfer_view = TransferView.new()
+	transfer_view.session = session
+	transfer_view.visible = false
+	transfer_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	transfer_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	platform_view.get_parent().add_child(transfer_view)
+	platform_view.get_parent().move_child(transfer_view, platform_view.get_index() + 1)
 	_build_comfort_ui()
 	_build_item_bar()
 	session.item_used.connect(func(_id: String) -> void: _refresh_item_bar())
@@ -102,7 +114,8 @@ func _ready() -> void:
 	back_button.pressed.connect(_on_back)
 
 	var net := session.network
-	route_label.text = "① %s → %s" % [net.station_name(session.mission.get("start", "")), net.station_name(session.destination_id)]
+	var start_id: String = session.mission.get("start", "")
+	route_label.text = "%s %s → %s %s" % [net.line_badge(start_id), net.station_name(start_id), net.line_badge(session.destination_id), net.station_name(session.destination_id)]
 	ticker.show_text.call_deferred("[%s] %s" % [session.mission.get("title", ""), session.mission.get("description", "")], LedStyle.GREEN)
 	_add_log("[%s] %s까지 %d분 안에 도착하라." % [GameSession.DIFFICULTY_NAMES[session.difficulty], net.station_call(session.destination_id), session.time_limit_min])
 	_rebuild_actions()
@@ -115,8 +128,22 @@ func _process(delta: float) -> void:
 	time_left_label.modulate = Color(1, 1, 1, 0.4 + 0.6 * float(int(left) % 2)) if left < 300.0 else Color.WHITE
 	mental_bar.value = session.mental
 
-	var on_train := session.player_state == GameSession.PlayerState.ON_TRAIN
-	platform_view.visible = not on_train
+	var st := session.player_state
+	if _prev_state == GameSession.PlayerState.ON_PLATFORM and st == GameSession.PlayerState.ON_TRAIN:
+		_board_hold = BOARD_HOLD_SEC
+		platform_view.play_board()
+	elif _prev_state == GameSession.PlayerState.ON_TRAIN and st == GameSession.PlayerState.ON_PLATFORM:
+		platform_view.emerge_player = true
+		platform_view.end_board()
+	_prev_state = st
+	if _board_hold > 0.0:
+		_board_hold -= delta
+		if _board_hold <= 0.0:
+			platform_view.end_board()
+	var on_train := st == GameSession.PlayerState.ON_TRAIN and _board_hold <= 0.0
+	var transferring := st == GameSession.PlayerState.TRANSFER
+	platform_view.visible = not on_train and not transferring
+	transfer_view.visible = transferring
 	train_view.visible = on_train
 	line_map.visible = on_train   # 열차 위치 안내는 탑승한 뒤에만 보인다
 	board.visible = not on_train
@@ -156,6 +183,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif session.has_active_event():
 		if key >= KEY_1 and key <= KEY_9:
 			session.choose_option(key - KEY_1)
+	elif not _transfer_choices.is_empty():
+		if key >= KEY_1 and key < KEY_1 + _transfer_choices.size():
+			_do_transfer(_transfer_choices[key - KEY_1])
+		elif key == KEY_T or key == KEY_ESCAPE:
+			_close_transfer_choices()
 	elif not session.squeeze.is_empty() and key == KEY_E:
 		session.squeeze_press()
 	elif not session.drowsy_prompt.is_empty() and key in [KEY_W, KEY_A, KEY_S, KEY_D]:
@@ -199,6 +231,14 @@ func _rebuild_actions() -> void:
 				_add_action(KEY_E, "탑승", Callable()).disabled = true
 			var other := Train.Dir.UP if session.direction == Train.Dir.DOWN else Train.Dir.DOWN
 			_add_action(KEY_Q, "건너편: " + net.direction_label(session.station_id, other).trim_suffix(" 방면"), session.switch_platform)
+			var opts := session.transfer_options()
+			if not opts.is_empty():
+				var lines := PackedStringArray()
+				for o in opts:
+					var ln := "%s호선" % net.line_of(o["to"])
+					if not lines.has(ln):
+						lines.append(ln)
+				_add_action(KEY_T, "환승: " + "·".join(lines), _open_transfer_choices)
 		GameSession.PlayerState.ON_TRAIN:
 			_alight_button = _add_action(KEY_E, "하차", session.alight)
 			if session.seated:
@@ -421,6 +461,12 @@ func _update_comfort_ui() -> void:
 		_mini_title.text = "졸음이 쏟아진다…  [ %s ] 를 눌러라!" % session.drowsy_prompt["key"]
 		_mini_bar.value = 100.0 * clampf(left / float(session.drowsy_prompt["window"]), 0.0, 1.0)
 		_mini_hint.text = "틀리거나 놓치면 더 졸린다"
+	elif not session.seat_annoy.is_empty():
+		var an := session.seat_annoy
+		_mini_title.text = "%s — 멘탈이 줄어든다" % an["name"]
+		_mini_bar.value = 100.0 * clampf((float(an["until"]) - session.clock.time_sec) / 240.0, 0.0, 1.0)
+		var y := float(an.get("yield", 0.0))
+		_mini_hint.text = ("R: 자리 양보 (멘탈 +%d)  /  버티기" % int(y)) if y > 0.0 else "R: 일어나서 피하기  /  버티기"
 	else:
 		_mini.visible = false
 
@@ -469,7 +515,42 @@ func _show_toast(text: String) -> void:
 	_toast_left = TOAST_SEC
 
 
+# ── 다른 호선 환승 고르기 (이벤트 창을 빌려 쓴다) ───────────
+
+func _open_transfer_choices() -> void:
+	if session.has_active_event() or not session.squeeze.is_empty():
+		return
+	_transfer_choices = session.transfer_options()
+	if _transfer_choices.is_empty():
+		return
+	event_title.text = "환승 — %s" % session.network.station_name(session.station_id)
+	event_body.text = "어느 승강장으로 갈까? 통로가 붐벼 2~5분 걸린다. (T: 취소)"
+	for c in event_choices.get_children():
+		event_choices.remove_child(c)
+		c.queue_free()
+	for i in _transfer_choices.size():
+		var o: Dictionary = _transfer_choices[i]
+		var b := Button.new()
+		b.text = "%d. %s %s  (약 %d분)" % [i + 1, session.network.line_badge(o["to"]), o["label"], int(round(float(o["sec"]) / 60.0))]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(_do_transfer.bind(o))
+		event_choices.add_child(b)
+	event_panel.show()
+
+
+func _close_transfer_choices() -> void:
+	_transfer_choices = []
+	event_panel.hide()
+
+
+func _do_transfer(o: Dictionary) -> void:
+	_close_transfer_choices()
+	session.start_transfer(o["to"], o["dir"])
+
+
 func _on_event_started(ev: Dictionary) -> void:
+	_transfer_choices = []
 	event_title.text = ev.get("name", "")
 	event_body.text = ev.get("text", "")
 	for c in event_choices.get_children():

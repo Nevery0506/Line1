@@ -282,6 +282,19 @@ func _buy(id: String) -> void:
 
 
 func _go() -> void:
+	# 시간표를 만드는 데 1~3초 걸린다: 먼저 안내를 띄우고 다음 프레임에 시작
+	var cover := ColorRect.new()
+	cover.color = Color(0, 0, 0, 0.85)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var l := Label.new()
+	l.text = "출근 준비 중… (오늘 시간표를 확인하는 중)"
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cover.add_child(l)
+	add_child(cover)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	Game.start_today()
 	get_tree().change_scene_to_file(MAIN_SCENE)
 

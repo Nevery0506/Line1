@@ -38,6 +38,29 @@ var _crowd_key := ""
 var _last_t := -1.0
 var _spawn_timer := 0.0
 var _handled_doors: Dictionary = {}  ## 이미 승하차 처리한 "열차id:역" 키
+var _player_boarding := false        ## 플레이어가 문으로 들어가는 중 (탑승 직후 잠깐 승강장 화면을 보여 준다)
+var emerge_player := false           ## 다음에 승강장을 만들 때 플레이어가 열차 문에서 내려오며 나타난다
+
+
+## 탑승 연출: 플레이어가 가장 가까운 문으로 걸어가 문턱을 넘어 사라진다
+func play_board() -> void:
+	if not crowd.people.has(player):
+		return
+	_player_boarding = true
+	player.spot = -1
+	player.lane = 0
+	player.delay = 0.0
+	player.target_x = Crowd._nearest(_door_centers(), player.x)
+	player.state = Person.State.BOARD
+
+
+func end_board() -> void:
+	_player_boarding = false
+	crowd.people.erase(player)
+	player.alpha = 1.0
+	player.lift = 0.0
+	player.door_t = -1.0
+	_crowd_key = ""   # 다음에 승강장에 서면 새로 만든다
 
 
 func _ready() -> void:
@@ -149,9 +172,25 @@ func _update_crowd(dt: float) -> void:
 		var mid := clampi(crowd.spots.size() / 2 - 1, 0, crowd.spots.size() - 1)
 		player.spot = mid
 		player.lane = crowd.queue_counts()[mid] if not crowd.spots.is_empty() else 0
+		player.lane_vis = -1.0
 		player.x = crowd.spots[mid] if not crowd.spots.is_empty() else size.x * 0.5
 		player.target_x = player.x
 		player.state = Person.State.WAIT
+		player.alpha = 1.0
+		player.lift = 0.0
+		player.door_t = -1.0
+		player.delay = 0.0
+		if emerge_player:
+			# 방금 내렸다: 문에서 내려와 승강장 앞쪽에 선다
+			emerge_player = false
+			var doors := _door_centers()
+			player.spot = -1
+			player.x = Crowd._nearest(doors, size.x * 0.5)
+			player.target_x = player.x + 10.0
+			player.lane = crowd.max_depth
+			player.lane_vis = 0.0
+			player.state = Person.State.WALK
+			player.start_door(true)
 		crowd.people.append(player)
 
 	var info := _platform_train()
@@ -164,15 +203,20 @@ func _update_crowd(dt: float) -> void:
 			_handled_doors[hkey] = true
 			var transfer := session.is_transfer_station(session.station_id)
 			var off := int(lerpf(10.0, 30.0, level)) if transfer else int(lerpf(4.0, 14.0, level))
-			crowd.spawn_alight(_door_centers(), off)
+			var unload := crowd.spawn_alight(_door_centers(), off)
 			if info["index"] < tr.last_index():
-				crowd.board_all(_door_centers(), 0.3 if session.is_train_blocked(tr) else 0.9)
+				# 내릴 사람이 다 내린 뒤, 줄 맨 앞부터 차례로 탄다
+				crowd.board_all(_door_centers(), 0.3 if session.is_train_blocked(tr) else 0.9, unload * 0.6)
 
 	_spawn_timer -= dt
 	if _spawn_timer <= 0.0 and crowd.waiting_count() < target:
 		crowd.spawn_walk_in(1 if level < 0.7 else 2)
 		_spawn_timer = randf_range(0.8, 2.5) / maxf(level, 0.2)
 	crowd.update(dt, doors_open)
+	# 내려서 문 앞에 선 플레이어는 곧 줄 하나에 가서 선다
+	if not _player_boarding and player.state == Person.State.WAIT and player.spot < 0 and crowd.people.has(player):
+		if crowd.join_queue(player):
+			player.state = Person.State.WALK
 	villain.update(session, player)
 
 
@@ -214,9 +258,9 @@ func _draw() -> void:
 	# 승객 (뒷줄부터)
 	# 줄 맨 앞(스크린도어 쪽)부터 그려야 뒷사람이 앞에 보인다
 	for p in crowd.sorted_for_draw(false):
-		if p.is_player and session.player_state != GameSession.PlayerState.ON_PLATFORM:
+		if p.is_player and session.player_state != GameSession.PlayerState.ON_PLATFORM and not _player_boarding:
 			continue
-		var feet_y := minf(size.y - 16.0, floor_y + 12.0 + p.lane * 8.0)
+		var feet_y := minf(size.y - 16.0, floor_y + 12.0 + p.vis_lane() * 8.0)
 		p.draw(self, Vector2(p.x, feet_y), false, PEOPLE_SCALE)
 
 	var sign_w := _sign_width(font)
@@ -245,7 +289,7 @@ func _draw_screen_doors(top: float, bottom: float, open: float) -> void:
 func _draw_train(tr: Train, r: Rect2, ox: float, open: float, font: Font) -> void:
 	var top := r.position.y + 4.0
 	var hgt := r.size.y - 6.0
-	var stripe := EXPRESS_RED if tr.is_express() else LedStyle.LINE1_BLUE
+	var stripe := EXPRESS_RED if tr.is_express() else session.network.line_color(tr.station_at(0))
 	for k in CARS:
 		var cx := ox + k * CAR_W
 		if cx > size.x or cx + CAR_W < 0.0:
@@ -298,10 +342,11 @@ func _draw_station_sign(r: Rect2, font: Font) -> void:
 	var sid := session.station_id
 	draw_rect(r, Color.WHITE)
 	var band := Rect2(r.position.x, r.end.y - 13, r.size.x, 13)
-	draw_rect(band, LedStyle.LINE1_BLUE)
+	var lc := net.line_color(sid)
+	draw_rect(band, lc)
 	var badge := Vector2(r.position.x + 13, r.position.y + 12)
-	draw_circle(badge, 7, LedStyle.LINE1_BLUE)
-	draw_string(font, Vector2(badge.x - 3, badge.y + 4), "1", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	draw_circle(badge, 7, lc)
+	draw_string(font, Vector2(badge.x - 3, badge.y + 4), net.line_of(sid), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	draw_string(font, Vector2(r.position.x, r.position.y + 20), net.station_name(sid),
 			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 24, Color("111111"))
 	draw_string(font, Vector2(r.position.x, r.position.y + 31), net.station_name_en(sid),

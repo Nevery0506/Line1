@@ -113,21 +113,33 @@ func compact_queues() -> void:
 			(list[k] as Person).lane = k
 
 
-## 문 위치에서 나와 화면 밖으로 걸어간다 (하차). 줄 선 사람들 앞쪽(카메라 쪽)으로 지나간다.
-func spawn_alight(door_xs: PackedFloat32Array, count: int) -> void:
+## 문에서 한 명씩 내려(서서히 나타나며 문턱을 내려온다) 줄 선 사람들 앞쪽(카메라 쪽)으로 흩어진다.
+## 돌려주는 값: 하차가 다 끝나는 데 걸리는 시간(게임 초) → 기다리던 사람들은 그 뒤에 탄다
+func spawn_alight(door_xs: PackedFloat32Array, count: int) -> float:
 	if door_xs.is_empty():
-		return
+		return 0.0
+	var per_door: Dictionary = {}
+	var longest := 0.0
 	for k in count:
-		var dx := door_xs[rng.randi_range(0, door_xs.size() - 1)] + rng.randf_range(-4, 4)
+		var di := rng.randi_range(0, door_xs.size() - 1)
+		var order: int = per_door.get(di, 0)
+		per_door[di] = order + 1
+		var dx := door_xs[di] + rng.randf_range(-3, 3)
 		var p := _new_person(dx, max_depth + rng.randi_range(0, 1) if queue_mode else 0)
+		p.lane_vis = 0.0                      # 스크린도어 바로 앞에서 나와 앞쪽으로 걸어 나온다
 		p.target_x = -20.0 if rng.randf() < 0.5 else width + 20.0
 		p.state = Person.State.LEAVE
 		p.speed *= 1.4
+		p.delay = order * 0.7 + rng.randf_range(0.0, 0.3)   # 한 문에서 차례차례
+		p.start_door(true)
+		longest = maxf(longest, p.delay + Person.DOOR_ANIM_SEC)
 		people.append(p)
+	return longest
 
 
 ## 기다리던 사람들이 가장 가까운 문으로 걸어가 탄다. ratio: 탈 사람 비율.
-func board_all(door_xs: PackedFloat32Array, ratio: float = 1.0) -> void:
+## after: 내리는 사람이 다 내릴 때까지 기다리는 시간. 줄 맨 앞사람부터 차례로 들어간다.
+func board_all(door_xs: PackedFloat32Array, ratio: float = 1.0, after: float = 0.0) -> void:
 	if door_xs.is_empty():
 		return
 	for p in people:
@@ -137,6 +149,8 @@ func board_all(door_xs: PackedFloat32Array, ratio: float = 1.0) -> void:
 			continue
 		p.target_x = _nearest(door_xs, p.x)
 		p.state = Person.State.BOARD
+		p.delay = after + p.lane * 0.8 + rng.randf_range(0.0, 0.4)
+		p.lane = 0
 		p.spot = -1
 
 
@@ -151,8 +165,11 @@ func leave_some(door_xs: PackedFloat32Array, ratio: float) -> void:
 			if p.state == Person.State.SIT:
 				# 앉아 있던 사람이 일어나면 서 있는 줄로 옮긴다 (안 그러면 좌석 높이에 떠 보인다)
 				p.lane = rng.randi_range(0, lanes - 1)
+				p.lane_vis = -1.0
 			p.target_x = _nearest(door_xs, p.x)
-			p.state = Person.State.BOARD   # 문에 닿으면 사라진다
+			p.state = Person.State.BOARD   # 문에 닿으면 문턱을 넘어 사라진다
+			p.lane = lanes - 1               # 문(뒤쪽 벽)으로 걸어간다
+			p.delay = rng.randf_range(0.0, 1.5)
 
 
 ## 문에서 나타나 빈 자리로 걸어간다 (차내 화면 탑승객). seat_xs가 있으면 그 자리로 가서 앉는다.
@@ -161,8 +178,15 @@ func enter_from_doors(door_xs: PackedFloat32Array, count: int, seat_xs: PackedFl
 		return
 	var seats := Array(seat_xs)
 	seats.shuffle()
+	var per_door: Dictionary = {}
 	for k in count:
-		var p := _new_person(door_xs[rng.randi_range(0, door_xs.size() - 1)], rng.randi_range(0, lanes - 1))
+		var di := rng.randi_range(0, door_xs.size() - 1)
+		var order: int = per_door.get(di, 0)
+		per_door[di] = order + 1
+		var p := _new_person(door_xs[di] + rng.randf_range(-3, 3), rng.randi_range(0, lanes - 1))
+		p.lane_vis = float(lanes)          # 문(뒤쪽)에서 나타나 자기 자리로 걸어 나온다
+		p.delay = order * 0.6 + rng.randf_range(0.0, 0.3)
+		p.start_door(true)
 		if not seats.is_empty():
 			p.target_x = seats.pop_back()
 			p.sit_on_arrive = true
@@ -177,6 +201,16 @@ func update(game_dt: float, doors_open: bool) -> void:
 	var remove: Array[Person] = []
 	for p in people:
 		p.anim_t += game_dt
+		if p.delay > 0.0:
+			p.delay -= game_dt
+			continue
+		if p.door_t >= 0.0:
+			# 문 드나들기: 나오는 사람은 다 나온 뒤에 걷기 시작, 들어가는 사람은 다 들어가면 사라진다
+			if p.tick_door(game_dt) and not p.emerge:
+				remove.append(p)
+			continue
+		if p.state != Person.State.SIT:
+			p.update_lane_vis(game_dt)
 		if p.state == Person.State.SIT or p.state == Person.State.WAIT:
 			continue
 		var arrived := p.step(game_dt)
@@ -188,11 +222,12 @@ func update(game_dt: float, doors_open: bool) -> void:
 					p.sit_on_arrive = false
 					p.state = Person.State.SIT
 					p.lane = 9
+					p.lane_vis = -1.0
 				else:
 					p.state = Person.State.WAIT
 			Person.State.BOARD:
 				if doors_open:
-					remove.append(p)
+					p.start_door(false)
 			Person.State.LEAVE:
 				remove.append(p)
 	for p in remove:
