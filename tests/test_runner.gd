@@ -486,6 +486,35 @@ func _test_express_overtake() -> void:
 				if l.arr(j) <= e.arr(k) and e.arr(k) < l.dep(j):
 					entered_while_local += 1
 	check(entered_while_local == 0, "급행 정차역에 완행이 서 있으면 급행은 완행이 떠난 뒤 들어온다 (%d)" % entered_while_local)
+	# 급행 통과역: 완행은 바로 뒤로 다가오는 급행을 먼저 보내되, 한 역에서 최대 1대만
+	var yields := 0
+	var multi := 0
+	var missed := 0
+	for l in sch.trains:
+		if l.is_express():
+			continue
+		for i in range(1, l.last_index()):
+			if not l.stops_at_index(i):
+				continue
+			var passed_here := 0
+			for e in sch.trains:
+				var k := e.index_of(l.station_at(i))
+				if not e.is_express() or e.direction != l.direction or k <= 0 or e.stops_at_index(k):
+					continue
+				if e.arr(k) >= l.arr(i) and e.arr(k) <= l.dep(i):
+					passed_here += 1
+				# 완행이 떠난 직후(앞 역에 이미 와 있던) 급행이 바로 따라붙었다면 대피를 놓친 것
+				elif e.arr(k) > l.dep(i) and e.arr(k) - l.dep(i) < TrainScheduler.FOLLOW_GAP_SEC + 30.0 \
+						and e.station_at(k - 1) == l.station_at(i - 1) and e.dep(k - 1) < l.dep(i) - 60.0 \
+						and l.hold_reason(i) != "express":
+					missed += 1
+			if passed_here > 0:
+				yields += 1
+			if passed_here > 1:
+				multi += 1
+	check(yields > 0, "급행 통과역에서 완행이 급행을 먼저 보낸다 (%d회)" % yields)
+	check(multi == 0, "한 역에서 먼저 보내는 급행은 최대 1대 (%d)" % multi)
+	check(missed == 0, "바로 뒤에 급행이 붙었는데 그냥 출발한 완행 없음 (%d)" % missed)
 	# 크게 늦어진 완행 뒤에 급행이 있으면 급행이 먼저 간다
 	var sch2 := TrainScheduler.new(_net)
 	sch2.build(GameClock.parse_hhmm("07:00"), GameClock.parse_hhmm("09:00"))
@@ -869,10 +898,13 @@ func _test_minigames() -> void:
 	var first: Train = null
 	var guard := 0
 	while first == null and guard < 3000:
-		if not s2.boardable_trains().is_empty():
-			first = s2.boardable_trains()[0]
-			s2.board(first)
-		s2.advance_game_time(1.0)
+		for tr in s2.boardable_trains():
+			if tr.dep(tr.index_of(s2.station_id)) - s2.clock.time_sec > 10.0:   # 문 닫히기 직전 열차는 건너뛴다
+				first = tr
+				s2.board(first)
+				break
+		if first == null:
+			s2.advance_game_time(1.0)
 		guard += 1
 	check(not s2.squeeze.is_empty(), "탑승 시도 → 낑겨타기 시작")
 	while not s2.squeeze.is_empty():

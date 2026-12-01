@@ -28,7 +28,8 @@ const TURNAROUND_MIN_SEC := 180.0  ## 종착 후 반대 방향으로 다시 출�
 const TURNAROUND_MAX_SEC := 2700.0
 const TURNAROUND_CHANCE := 0.6     ## 종착 후 회차할 확률 (나머지는 차고지로)
 const SHORT_TURN_DELAY_SEC := 1800.0
-const YIELD_DELAY_SEC := 600.0     ## 이만큼 늦은 완행은 뒤따르는 급행에게 먼저 양보한다
+const YIELD_WINDOW_SEC := 240.0    ## 급행 통과역에 선 완행: 바로 뒤 급행이 이 시간 안에 닿으면 먼저 보낸다
+const YIELD_MAX_WAIT_SEC := 300.0  ## 대피하며 급행을 기다리는 최대 시간 (급행이 다른 일로 묶이면 그냥 출발)
 
 const EV_READY := 0    ## 역에서 출발 준비 끝 (출발 시도)
 const EV_ARRIVE := 1   ## 다음 역 도착 시도
@@ -147,14 +148,14 @@ func simulate() -> void:
 	_stations.clear()
 	_segments.clear()
 	for tr in trains:
-		tr.sim = { "applied": {}, "wait_for": null, "arr_at": {}, "dep_at": {} }
+		tr.sim = { "applied": {}, "wait_for": null, "wait_since": 0.0, "yielded": {}, "arr_at": {}, "dep_at": {} }
 		for st in tr.stops:
 			st["hold"] = ""
 			st["hold_cause"] = ""
 			st["wait_from"] = -1.0
 	for tr in trains:
-		if tr.is_return_trip:
-			continue  # 들어오는 열차가 종착할 때 출발 준비를 시작한다
+		if tr.is_return_trip and tr.linked_from != null:
+			continue  # 들어오는 열차가 종착할 때 출발 준비를 시작한다 (짝이 없어진 회차 열차는 시간표대로 출발)
 		tr.stops[0]["arr"] = tr.base_dep - tr.dwell_sec
 		_push(tr.base_dep, EV_READY, tr, 0)
 	var guard := 0
@@ -197,21 +198,25 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 	var wf: Train = tr.sim["wait_for"]
 	if wf != null:
 		var their_dep: float = (wf.sim["dep_at"] as Dictionary).get(sid, INF)
-		if their_dep == INF:
+		if their_dep == INF and t - float(tr.sim["wait_since"]) < YIELD_MAX_WAIT_SEC:
 			_mark_hold(tr, i, "express")
 			_push(t + POLL_SEC, EV_READY, tr, i)
 			return
+		if their_dep == INF:
+			their_dep = -INF   # 급행이 너무 늦다: 더 기다리지 않고 출발
 		tr.sim["wait_for"] = null
 		if their_dep + OVERTAKE_GAP_SEC > t:
 			_mark_hold(tr, i, "express")
 			_push(their_dep + OVERTAKE_GAP_SEC, EV_READY, tr, i)
 			return
-	# 많이 늦은 완행: 바로 뒤의 급행이 이 역을 통과한다면 기다렸다가 먼저 보낸다
+	# 급행 통과역에 선 완행: 바로 뒤로 급행이 다가오면 기다렸다가 먼저 보낸다 (역마다 최대 1대)
 	if not tr.is_express() and i > 0 and i < tr.last_index() and tr.stops_at_index(i) \
-			and t - float(tr.stops[i]["dep0"]) >= YIELD_DELAY_SEC:
+			and not (tr.sim["yielded"] as Dictionary).has(i):
 		var e := _express_right_behind(tr, i)
-		if e != null:
+		if e != null and _eta(e, tr.station_at(i - 1), t) - t <= YIELD_WINDOW_SEC:
+			(tr.sim["yielded"] as Dictionary)[i] = true
 			tr.sim["wait_for"] = e
+			tr.sim["wait_since"] = t
 			_mark_hold(tr, i, "express")
 			_push(t + POLL_SEC, EV_READY, tr, i)
 			return
@@ -271,6 +276,8 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 				var pi := p.index_of(sid)
 				if pi < 0 or pi == p.last_index():
 					can = false
+				elif (p.sim["yielded"] as Dictionary).has(pi) and p.sim["wait_for"] != tr:
+					can = false   # 이 역에서는 이미 급행 1대를 먼저 보냈다 (역마다 최대 1대)
 				else:
 					settled = maxf(settled, p.arr(pi) + SETTLE_SEC)
 			if can and t < settled:
@@ -278,7 +285,10 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 				return
 			if can:
 				for p: Train in present:
+					if p.sim["wait_for"] != tr:
+						p.sim["wait_since"] = t
 					p.sim["wait_for"] = tr
+					(p.sim["yielded"] as Dictionary)[p.index_of(sid)] = true
 			else:
 				_push(t + POLL_SEC, EV_ARRIVE, tr, b)
 				return
@@ -325,6 +335,19 @@ func _express_right_behind(tr: Train, i: int) -> Train:
 	if k <= 0 or e.station_at(k - 1) != prev or e.stops_at_index(k):
 		return null
 	return e
+
+
+## 급행 e가 prev(바로 앞 역) 다음 역에 닿을 예상 시각 (시뮬레이션 진행 중 추정)
+func _eta(e: Train, prev: String, t: float) -> float:
+	var k := e.index_of(prev)
+	if k < 0 or k >= e.last_index():
+		return INF
+	var dep_prev: float = (e.sim["dep_at"] as Dictionary).get(prev, INF)
+	if dep_prev == INF:
+		# 아직 앞 역에 있거나 오는 중: 그 역을 떠날 시각을 시간표 기준으로 어림
+		var arr_prev: float = (e.sim["arr_at"] as Dictionary).get(prev, maxf(t, e.arr(k)))
+		dep_prev = maxf(t, arr_prev + (e.dwell_sec if e.stops_at_index(k) else 0.0))
+	return dep_prev + e.run_sec[k]
 
 
 func _all_local(present: Array) -> bool:
@@ -576,8 +599,11 @@ func _apply_closure(c: Dictionary, t: float) -> void:
 func _cancel(tr: Train) -> void:
 	if tr.linked_from != null:
 		tr.linked_from.turnaround = null
-	if tr.turnaround != null:
-		tr.turnaround.linked_from = null
+	var ret := tr.turnaround
+	if ret != null:
+		ret.linked_from = null
+		if ret.is_return_trip and trains.has(ret):
+			_cancel(ret)   # 같은 차량이 되돌아오는 열차도 운행하지 않는다
 	tr.cancelled = true
 	trains.erase(tr)
 
@@ -606,12 +632,7 @@ func cancel_trains(direction: int, t: float, ratio: float) -> int:
 			continue
 		if tr.arr(0) <= t or tr.is_return_trip or rng.randf() >= ratio:
 			continue
-		if tr.linked_from != null:
-			tr.linked_from.turnaround = null
-		if tr.turnaround != null:
-			tr.turnaround.linked_from = null
-		tr.cancelled = true
-		trains.erase(tr)
+		_cancel(tr)
 		removed += 1
 	if removed > 0:
 		simulate()
