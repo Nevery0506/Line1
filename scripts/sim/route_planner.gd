@@ -68,6 +68,8 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 	var arrive_plat: Dictionary = { from_id: platform }
 	var via: Dictionary = {}
 	var done: Dictionary = {}
+	var to_name := scheduler.network.station_name(to_id)
+	var goal := ""
 	while true:
 		var u := ""
 		var u_time := INF
@@ -75,7 +77,10 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 			if not done.has(sid) and best[sid] < u_time:
 				u = sid
 				u_time = best[sid]
-		if u.is_empty() or u == to_id:
+		if u.is_empty():
+			break
+		if u == to_id or scheduler.network.station_name(u) == to_name:
+			goal = u   # 같은 이름 역(다른 호선 승강장)에 닿아도 도착
 			break
 		done[u] = true
 		var net := scheduler.network
@@ -93,7 +98,11 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 			var gdir: int = first_tr.direction
 			var gplat := first_tr.platform_at(int(list[0][1]))
 			var buffer := 0.0
-			if arrive_dir[u] != -1:
+			if arrive_dir[u] == -1:
+				# 환승해 오면 1번 승강장에 선다
+				if scheduler.network.platform_count(u) > 1 and gplat != 1:
+					buffer = SAME_DIR_SEC
+			else:
 				if gdir != arrive_dir[u]:
 					buffer = SWITCH_PLATFORM_SEC
 				elif scheduler.network.platform_count(u) > 1 and gplat != int(arrive_plat.get(u, 1)):
@@ -114,12 +123,12 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 					arrive_plat[sj] = tr.platform_at(j)
 					via[sj] = { "train": tr, "from_index": i, "to_index": j, "from_station": u }
 
-	if not best.has(to_id):
+	if goal.is_empty():
 		return { "arrival": INF, "legs": [] }
 	var legs: Array[Dictionary] = []
-	var node := to_id
+	var node := goal
 	while via.has(node):
 		var leg: Dictionary = via[node]
 		legs.push_front(leg)
 		node = leg["from_station"]
-	return { "arrival": best[to_id], "legs": legs }
+	return { "arrival": best[goal], "legs": legs }

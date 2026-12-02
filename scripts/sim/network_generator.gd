@@ -12,6 +12,8 @@ extends RefCounted
 ##
 ## 더 헷갈리게: 본선은 복복선(급행선·완행선), 주요역은 승강장이 나뉘고(완행 1번·급행 2번, 분기역은 A행 1번·B행 2번,
 ## 셔틀이 갈라지는 역은 3번 승강장), 행선지마다 서는 역이 다르다(A행은 이 역을 건너뛰고 B행은 저 역을 건너뛰는 식).
+## 다른 호선 2개: X(2호선 색)는 A·B 갈래를 세로로 가로지르고, Y(9호선 색)는 본선을 세로로 가로지른 뒤 꺾어서
+## A 갈래·X를 가로지른다. 모든 역에 노선도 좌표(map)를 매겨, 선이 만나는 곳은 반드시 환승역이다.
 
 const SYLLABLES := ["가", "나", "다", "라", "마", "바", "사", "아", "자", "하", "새", "한", "누", "도", "미", "소",
 		"은", "청", "솔", "별", "달", "빛", "온", "단", "해", "들", "숲", "결", "람", "담", "울", "실", "골", "뫼",
@@ -158,20 +160,72 @@ static func generate(rng: RandomNumberGenerator) -> Dictionary:
 		var se := _service("S_E", "shuttle", [trunk[ke], e_end], "all", [e_end], [trunk[ke]], 20, 10, 5)
 		se["platforms"] = { trunk[ke]: 3 }
 		services.append(se)
-	# ── 다른 호선 2개: 2호선 색(본선·A 갈래와 환승), 9호선 색(B 갈래·2호선과 환승, 급행 있음) ──
+	# ── 다른 호선 2개 (실제 노선도처럼 서로 교차하게 배치) ──
+	# 2호선 색 X: 세로로 곧게 뻗어 A 갈래·B 갈래를 가로지른다.
+	# 9호선 색 Y: 아래에서 올라와 본선을 가로지르고, 꺾어서 A 갈래(분기 직후 역)·X를 차례로 가로지른다.
 	# 환승역은 같은 이름 역끼리 자동으로 이어진다 (역 id는 "x:이름", "y:이름")
-	var cross_t: String = majors[2] if majors.size() > 2 else trunk[3]
-	var cross_a: String = line_a[mini(line_a.size() - 2, ka + 2)]
+	var n_t := trunk.size()
+	var jx := float(n_t - 1)
+	var kx_cands: Array = []
+	for k in range(3, mini(line_a.size(), line_b.size()) - 1):
+		if k != ka and k != kb:
+			kx_cands.append(k)
+	var kx: int = kx_cands[rng.randi_range(0, kx_cands.size() - 1)] if not kx_cands.is_empty() else 2
+	var m_cands: Array = []
+	for i in range(ke + 2, n_t - 2):
+		if majors.has(trunk[i]):
+			m_cands.append(i)
+	if m_cands.is_empty():
+		for i in range(ke + 2, n_t - 2):
+			m_cands.append(i)
+	var mt: int = m_cands[rng.randi_range(0, m_cands.size() - 1)] if not m_cands.is_empty() else n_t - 3
+	var cross_a: String = line_a[kx]
+	var cross_b: String = line_b[kx]
+	var cross_t: String = trunk[mt]
+	var cross_ay: String = line_a[1]
 	var xa := _names(rng, used, rng.randi_range(2, 3))
-	var xb := _names(rng, used, rng.randi_range(3, 4))
+	var xb := _names(rng, used, 3)
 	var xc := _names(rng, used, rng.randi_range(2, 3))
-	var line_x: Array = xa + [cross_t] + xb + [cross_a] + xc
-	var cross_b: String = line_b[mini(line_b.size() - 2, kb + 1)]
-	var cross_x: String = xb[xb.size() / 2]
+	var line_x: Array = xa + [cross_a] + xb + [cross_b] + xc
+	var cross_x: String = xb[0]
 	var ya := _names(rng, used, rng.randi_range(2, 3))
-	var yb := _names(rng, used, rng.randi_range(3, 4))
+	var y_corner := _names(rng, used, 1)
+	var yh1 := _names(rng, used, clampi(n_t - 2 - mt, 0, 3))
+	var yh2 := _names(rng, used, clampi(kx - 2, 0, 2))
 	var yc := _names(rng, used, rng.randi_range(2, 3))
-	var line_y: Array = ya + [cross_b] + yb + [cross_x] + yc
+	var line_y: Array = ya + [cross_t] + y_corner + yh1 + [cross_ay] + yh2 + [cross_x] + yc
+
+	# 노선도 좌표 (1 = 한 정거장). 본선은 가로, A는 위로·B는 아래로 비스듬히 갈라졌다가 가로로.
+	var pos := {}
+	for i in n_t:
+		pos[trunk[i]] = Vector2(i, 0)
+	for k in range(1, line_a.size()):
+		pos[line_a[k]] = Vector2(jx + k, -mini(k, 2))
+	for k in range(1, line_b.size()):
+		pos[line_b[k]] = Vector2(jx + k, mini(k, 2))
+	for j in range(1, line_c.size()):
+		pos[line_c[j]] = Vector2(jx + ka, -2 - j)
+	for j in range(1, line_d.size()):
+		pos[line_d[j]] = Vector2(jx + kb, 2 + j)
+	for j in range(1, line_e.size()):
+		pos[line_e[j]] = Vector2(ke, -j)
+	var xcol := jx + kx
+	for i in xa.size():
+		pos[xa[i]] = Vector2(xcol, -2 - (xa.size() - i))
+	for i in xb.size():
+		pos[xb[i]] = Vector2(xcol, -1 + i)
+	for i in xc.size():
+		pos[xc[i]] = Vector2(xcol, 3 + i)
+	for i in ya.size():
+		pos[ya[i]] = Vector2(mt, ya.size() - i)
+	pos[y_corner[0]] = Vector2(mt, -1)
+	for i in yh1.size():
+		pos[yh1[i]] = Vector2(lerpf(mt, jx + 1, float(i + 1) / (yh1.size() + 1)), -1)
+	for i in yh2.size():
+		pos[yh2[i]] = Vector2(lerpf(jx + 1, xcol, float(i + 1) / (yh2.size() + 1)), -1)
+	for i in yc.size():
+		pos[yc[i]] = Vector2(xcol + 1 + i, -1)
+
 	var x_ids: Array = []
 	for n: String in line_x:
 		x_ids.append("x:" + n)
@@ -180,15 +234,16 @@ static func generate(rng: RandomNumberGenerator) -> Dictionary:
 	for n: String in line_y:
 		y_ids.append("y:" + n)
 		stations.append({ "id": "y:" + n, "name": n, "name_en": "", "line": "9", "transfer": [] })
-	var chx := _chain("line_x", x_ids, 5, line_x[line_x.size() - 1], line_x[0], rng)
-	chx["col0"] = trunk.find(cross_t) - line_x.find(cross_t)
-	chains.append(chx)
-	var chy := _chain("line_y", y_ids, 6, line_y[line_y.size() - 1], line_y[0], rng)
-	chy["col0"] = trunk.size() - 1 + line_b.find(cross_b) - line_y.find(cross_b)
-	chains.append(chy)
+	for st: Dictionary in stations:
+		var nm: String = st["name"]
+		if pos.has(nm):
+			var v: Vector2 = pos[nm]
+			st["map"] = [v.x, v.y]
+	chains.append(_chain("line_x", x_ids, 5, line_x[line_x.size() - 1], line_x[0], rng))
+	chains.append(_chain("line_y", y_ids, 6, line_y[line_y.size() - 1], line_y[0], rng))
 	services.append(_service("L_X", "local", [x_ids[0], x_ids[x_ids.size() - 1]], "all", [line_x[line_x.size() - 1]], [line_x[0]], 6, 0, 3))
 	services.append(_service("L_Y", "local", [y_ids[0], y_ids[y_ids.size() - 1]], "all", [line_y[line_y.size() - 1]], [line_y[0]], 8, 1, 5))
-	var ey_stops: Array = [y_ids[0], y_ids[y_ids.size() - 1], "y:" + cross_b, "y:" + cross_x]
+	var ey_stops: Array = [y_ids[0], y_ids[y_ids.size() - 1], "y:" + cross_t, "y:" + cross_ay, "y:" + cross_x]
 	for id: String in y_ids:
 		if not ey_stops.has(id) and rng.randf() < 0.35:
 			ey_stops.append(id)

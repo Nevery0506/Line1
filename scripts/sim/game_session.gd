@@ -412,10 +412,15 @@ func _alight() -> void:
 	_end_minigames()
 	player_state = PlayerState.ON_PLATFORM
 	notice.emit("%s에서 내렸다." % network.station_call(station_id))
-	if station_id == destination_id:
+	if is_destination(station_id):
 		_finish(true, "%s 도착! 남은 시간 %s" % [network.station_call(station_id), GameClock.format_duration(time_left())])
 		return
 	state_changed.emit()
+
+
+## 목적지 역인가 (다른 호선의 같은 이름 역도 같은 역)
+func is_destination(sid: String) -> bool:
+	return sid == destination_id or network.station_name(sid) == network.station_name(destination_id)
 
 
 func _finish(is_success: bool, reason: String) -> void:
@@ -503,7 +508,7 @@ func _left_on_terminus(tr: Train, i: int) -> void:
 		direction = tr.direction
 		platform = tr.platform_at(i)
 		notice.emit("열차가 %s에서 운행을 마쳤다. 다음 %s 열차를 기다리자." % [network.station_call(end_station), tr.dest_label])
-		if station_id == destination_id:
+		if is_destination(station_id):
 			_finish(true, "%s 도착! 남은 시간 %s" % [network.station_call(station_id), GameClock.format_duration(time_left())])
 			return
 		state_changed.emit()

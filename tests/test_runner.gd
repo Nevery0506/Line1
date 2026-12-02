@@ -234,7 +234,7 @@ func _autopilot(s: GameSession, planner: RoutePlanner) -> void:
 			var plan := _ap_plan(s, planner, s.train.direction)
 			var legs: Array = plan["legs"]
 			# 지금 타고 있는 열차로 계속 가는 게 최선이 아니면 내린다
-			if s.station_id == s.destination_id or legs.is_empty() or legs[0].get("train") != s.train:
+			if s.is_destination(s.station_id) or legs.is_empty() or legs[0].get("train") != s.train:
 				s.alight()
 		return
 	if s.player_state != GameSession.PlayerState.ON_PLATFORM:
@@ -1254,8 +1254,44 @@ func _test_phone_line_map() -> void:
 	check(ok, "2호선 순환선·지선 모든 역이 화면 안에")
 	lm.cycle_line(1)
 	check(lm.line == "9", "←/→로 호선 바꾸기 (2 → 9)")
+	lm.cycle_line(1)
+	check(lm.line == PhoneLineMap.ALL, "9호선 다음은 전체 노선도")
+	check(lm._strip_rect().has_point(lm.world_point(lm._here())), "전체 노선도: 내 역이 가운데쯤 보인다")
+	var sc := lm._wv_scale
+	lm.world_zoom(1.25, lm._strip_rect().get_center())
+	check(lm._wv_scale > sc, "전체 노선도 확대")
+	lm.click(lm.world_point("sindorim"))
+	check(s.network.station_name(lm.selected) == "신도림", "전체 노선도에서 역을 누르면 시간표")
+	lm.focus_current()
+	check(lm.line == PhoneLineMap.ALL, "다시 열어도 전체 노선도 유지")
 	lm.free()
 	s.dispose()
+	# 하드코어: 다른 호선들이 본선·갈래와 실제로 교차하게 배치 (같은 이름 환승역은 같은 자리, 역 없는 교차 없음)
+	var bad := 0
+	var shared := 0
+	for seed_value in range(1, 41):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var g := NetworkGenerator.generate(rng)
+		var net := RailNetwork.from_data(g["stations"], g["services"])
+		var L := net.map_links
+		for i in L.size():
+			for j in range(i + 1, L.size()):
+				var a1: Vector2 = net.map_pos[L[i][0]]
+				var b1: Vector2 = net.map_pos[L[i][1]]
+				var c1: Vector2 = net.map_pos[L[j][0]]
+				var d1: Vector2 = net.map_pos[L[j][1]]
+				var e1 := (b1 - a1).cross(c1 - a1) * (b1 - a1).cross(d1 - a1)
+				var e2 := (d1 - c1).cross(a1 - c1) * (d1 - c1).cross(b1 - c1)
+				if e1 < -1e-6 and e2 < -1e-6:
+					bad += 1
+		for sid: String in net.stations:
+			for o: String in net.transfer_targets(sid):
+				if (net.map_pos[sid] as Vector2).is_equal_approx(net.map_pos[o]):
+					shared += 1
+				else:
+					bad += 1
+	check(bad == 0 and shared > 0, "하드코어 노선도: 환승역에서만 교차 (어긋남 %d, 환승 %d)" % [bad, shared])
 
 
 func _test_section_closure() -> void:

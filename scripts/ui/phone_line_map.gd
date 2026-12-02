@@ -6,6 +6,7 @@ extends Control
 ## - 2호선: 순환선은 둥근 사각형, 지선은 안쪽으로 짧게.
 ## - 역을 누르면 왼쪽이 그 역 시간표로 바뀐다(방향 고르기, 다음 열차 7편, 환승 호선 눌러 이동). ✕를 누르면 다시 미니맵.
 ## - 열차: 완행 주황, 급행 보라, 묶인 열차 빨간 깜빡임, 내 열차 노랑. 급행 정차역은 역 아래 빨간 점.
+## - "전체" 탭: 모든 호선을 실제 위치대로 한 장에 (일반 지하철 노선도처럼 교차). 끌어서 이동, 휠로 확대·축소.
 
 const SMALL_FONT := preload("res://assets/fonts/Galmuri9.ttf")
 const FS := 10
@@ -22,6 +23,7 @@ const LEFT_W := 150.0
 const TOP_H := 15.0
 const STEP := 26.0          ## 노선 띠에서 역 간격
 const TT_ROWS := 7
+const ALL := "*"            ## 전체 노선도 탭
 
 var session: GameSession
 var line: String = "1"
@@ -33,6 +35,8 @@ var _dragging := false
 var _drag_moved := 0.0
 var _blink := 0.0
 var _hits: Array = []            ## [Rect2, kind, value] 클릭 영역 (그릴 때 다시 만든다)
+var _wv_center := Vector2.ZERO   ## 전체 노선도: 화면 가운데의 지도 좌표
+var _wv_scale := 0.0             ## 전체 노선도: 지도 1칸 = 몇 픽셀 (0이면 아직 안 정함)
 
 
 func _ready() -> void:
@@ -51,19 +55,26 @@ func focus_current() -> void:
 	if session == null:
 		return
 	var sid := _here()
-	line = session.network.line_of(sid)
 	selected = ""
+	if line == ALL:   # 전체 노선도를 보고 있었으면 그대로, 지금 위치를 가운데로
+		_world_focus(sid)
+		return
+	line = session.network.line_of(sid)
 	_center_on(sid)
 
 
 func cycle_line(delta: int) -> void:
-	var ls := session.network.lines()
+	var ls: Array = [ALL]
+	ls.append_array(session.network.lines())
 	var k := ls.find(line)
 	_set_line(ls[posmod(k + delta, ls.size())])
 
 
 func _set_line(l: String, center_sid: String = "") -> void:
 	line = l
+	if l == ALL:
+		_world_focus(center_sid if not center_sid.is_empty() else _here())
+		return
 	if center_sid.is_empty():
 		var here := _here()
 		center_sid = here if session.network.line_of(here) == l else ""
@@ -242,14 +253,22 @@ func _clamp_scroll() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if session == null:
 		return
-	if event is InputEventMouseMotion and _dragging:
+	if event is InputEventMouseMotion and _dragging and line == ALL:
+		var mw := event as InputEventMouseMotion
+		_wv_center -= mw.relative / maxf(1.0, _wv_scale)
+		_drag_moved += mw.relative.length()
+	elif event is InputEventMouseMotion and _dragging:
 		var mm := event as InputEventMouseMotion
 		_scroll -= mm.relative.x
 		_drag_moved += absf(mm.relative.x)
 		_clamp_scroll()
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		if (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN) and line == ALL:
+			if mb.pressed:
+				world_zoom(1.25 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8, mb.position)
+				accept_event()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			if mb.pressed:
 				_scroll += STEP * 2.0 * (1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0)
 				_clamp_scroll()
@@ -271,11 +290,11 @@ func click(p: Vector2) -> void:
 		if (h[0] as Rect2).has_point(p):
 			_on_hit(h[1], h[2])
 			return
-	# 노선 띠의 역
+	# 노선 띠(또는 전체 노선도)의 역
 	var best := ""
 	var best_d := 9.0
-	for sid in _line_stations():
-		var q := strip_point(sid)
+	for sid in (session.network.stations.keys() if line == ALL else _line_stations()):
+		var q := world_point(sid) if line == ALL else strip_point(sid)
 		if q != Vector2.INF and q.distance_to(p) < best_d:
 			best_d = q.distance_to(p)
 			best = sid
@@ -306,6 +325,8 @@ func _on_hit(kind: String, value: Variant) -> void:
 		"mini":
 			var sid := str(value)
 			_set_line(session.network.line_of(sid), sid)
+		"zoom":
+			world_zoom(float(value), _strip_rect().get_center())
 
 
 func _line_stations() -> Array:
@@ -324,10 +345,15 @@ func _draw() -> void:
 	if session == null:
 		return
 	# 노선 띠를 먼저 그리고, 왼쪽 패널과 위 탭으로 넘친 부분을 덮는다
-	_draw_strip()
+	if line == ALL:
+		_draw_world(_strip_rect())
+	else:
+		_draw_strip()
 	draw_rect(Rect2(0, TOP_H + 1, LEFT_W + 3, size.y - TOP_H - 1), BG)
 	draw_rect(Rect2(0, TOP_H + 1, LEFT_W, size.y - TOP_H - 1), PANEL)
-	if selected.is_empty() or not session.network.has_station(selected):
+	if (selected.is_empty() or not session.network.has_station(selected)) and line == ALL:
+		_draw_legend(Rect2(0, TOP_H + 1, LEFT_W, size.y - TOP_H - 1))
+	elif selected.is_empty() or not session.network.has_station(selected):
 		_draw_minimap(Rect2(0, TOP_H + 1, LEFT_W, size.y - TOP_H - 1))
 	else:
 		_draw_timetable(Rect2(0, TOP_H + 1, LEFT_W, size.y - TOP_H - 1))
@@ -355,9 +381,10 @@ func _chip(x: float, y: float, label: String, color: Color, on: bool, kind: Stri
 func _draw_tabs() -> void:
 	var net := session.network
 	var x := 2.0
+	x = _chip(x, 1, "전체", INK, line == ALL, "line", ALL)
 	for l in net.lines():
 		x = _chip(x, 1, "%s %s호선" % [RailNetwork.LINE_BADGE.get(l, l), l], RailNetwork.LINE_COLORS.get(l, INK), l == line, "line", l)
-	var hint := "역 누르기: 시간표 · 끌기/휠: 이동 · ←/→ 호선"
+	var hint := "역 누르기: 시간표 · 끌기: 이동 · 휠: 확대" if line == ALL else "역 누르기: 시간표 · 끌기/휠: 이동 · ←/→ 호선"
 	draw_rect(Rect2(size.x - _tw(hint) - 4, 1, _tw(hint) + 4, 12), BG)
 	_text(Vector2(size.x - _tw(hint) - 2, 2), hint, DIM)
 
@@ -671,3 +698,182 @@ func _label_rect(sid: String, p: Vector2, w: float, lay: Dictionary) -> Rect2:
 	var pos: Dictionary = lay["pos"]
 	var q: Vector2 = pos.get(sid, Vector2.ZERO)
 	return Rect2(p.x - w * 0.5, p.y - 15 if int(q.x) % 2 == 0 else p.y + 7, w, 9)
+
+
+# ── 전체 노선도 ─────────────────────────────────────────────
+
+## 지도 1칸이 몇 픽셀일 때 역 사이가 보기 좋은지 (역 간격의 중앙값 기준)
+func _world_base_scale() -> float:
+	var net := session.network
+	var ds: Array = []
+	for link in net.map_links:
+		var d := (net.map_pos[link[0]] as Vector2).distance_to(net.map_pos[link[1]])
+		if d > 0.0001:
+			ds.append(d)
+	if ds.is_empty():
+		return 24.0
+	ds.sort()
+	return 24.0 / float(ds[ds.size() / 2])
+
+
+func _world_focus(sid: String) -> void:
+	var net := session.network
+	if _wv_scale <= 0.0:
+		_wv_scale = _world_base_scale()
+	_wv_center = net.map_pos.get(sid, net.map_rect.get_center())
+
+
+func world_zoom(f: float, at: Vector2) -> void:
+	if _wv_scale <= 0.0:
+		_wv_scale = _world_base_scale()
+	var base := _world_base_scale()
+	var c := _strip_rect().get_center()
+	var before := _wv_center + (at - c) / _wv_scale
+	_wv_scale = clampf(_wv_scale * f, base * 0.3, base * 2.5)
+	_wv_center = before - (at - c) / _wv_scale
+
+
+## 전체 노선도 위의 화면 좌표
+func world_point(sid: String) -> Vector2:
+	var net := session.network
+	if not net.map_pos.has(sid):
+		return Vector2.INF
+	if _wv_scale <= 0.0:
+		_world_focus(_here())
+	return (_strip_rect().get_center() + ((net.map_pos[sid] as Vector2) - _wv_center) * _wv_scale).round()
+
+
+func _draw_world(r: Rect2) -> void:
+	var net := session.network
+	if _wv_scale <= 0.0:
+		_world_focus(_here())
+	# 지도가 화면 밖으로 다 나가지 않게
+	var mr := net.map_rect.grow(1.0)
+	_wv_center = _wv_center.clamp(mr.position, mr.end)
+	draw_rect(r, BG)
+	var clip := r.grow(-1)
+	var on := fmod(_blink, 0.6) < 0.35
+	# 노선
+	for link in net.map_links:
+		var a := world_point(link[0])
+		var b := world_point(link[1])
+		if not Rect2(a, Vector2.ZERO).expand(b).grow(4).intersects(clip):
+			continue
+		draw_line(a, b, net.line_color(link[0]), 3.0)
+	# 열차 사고 통제 구간
+	if on:
+		for c: Dictionary in session.scheduler.active_closures(session.clock.time_sec):
+			var cs: PackedStringArray = c["stations"]
+			for k in cs.size() - 1:
+				draw_line(world_point(cs[k]), world_point(cs[k + 1]), RED, 4.0)
+	# 역: 같은 자리(환승역)는 한 번만, 환승역은 흰 동그라미에 검은 테
+	var groups := {}
+	for sid: String in net.map_pos:
+		var q := world_point(sid)
+		var key := "%d,%d" % [int(q.x), int(q.y)]
+		if not groups.has(key):
+			groups[key] = []
+		(groups[key] as Array).append(sid)
+	var here := _here()
+	var labels: Array = []   # [rank, sid, pos]
+	for key: String in groups:
+		var g: Array = groups[key]
+		var sid: String = g[0]
+		var q := world_point(sid)
+		if not clip.grow(-2).has_point(q):
+			continue
+		var xfer := g.size() > 1 or not net.transfer_targets(sid).is_empty()
+		if xfer:
+			draw_circle(q, 4.5, INK)
+			draw_circle(q, 3.0, Color.WHITE)
+		else:
+			draw_circle(q, 2.5, net.line_color(sid))
+			draw_circle(q, 1.4, Color.WHITE)
+		var rank := 1 if xfer else 2
+		for s2: String in g:
+			if s2 == here or s2 == session.destination_id or s2 == selected:
+				rank = 0
+		labels.append([rank, sid, q])
+	# 이름: 중요한 역부터, 겹치면 건너뛴다 (작게 보면 환승역만)
+	labels.sort_custom(func(x: Array, y: Array) -> bool: return int(x[0]) < int(y[0]))
+	var placed: Array = []
+	var named: Dictionary = {}   # 이름 -> 이미 이름을 붙인 자리 (환승역은 호선마다 역이 따로 있어도 이름은 한 번만)
+	var small := _wv_scale < _world_base_scale() * 0.75
+	for lb: Array in labels:
+		if small and int(lb[0]) == 2:
+			continue
+		var nm := net.station_name(lb[1])
+		var w := _tw(nm)
+		var q: Vector2 = lb[2]
+		if named.has(nm) and (named[nm] as Vector2).distance_to(q) < 40.0:
+			continue
+		named[nm] = q
+		var rect := Rect2()
+		var ok := false
+		for off: Vector2 in [Vector2(5, -11), Vector2(5, 2), Vector2(-5 - w, -11), Vector2(-5 - w, 2)]:
+			rect = Rect2(q + off, Vector2(w, 10))
+			if not clip.encloses(rect):
+				continue
+			ok = true
+			for pr: Rect2 in placed:
+				if pr.intersects(rect):
+					ok = false
+					break
+			if ok:
+				break
+		if not ok:
+			continue
+		placed.append(rect)
+		var col := INK if int(lb[0]) <= 1 else DIM
+		if lb[1] == selected:
+			col = RED
+		draw_rect(rect.grow(1), Color(BG, 0.85))
+		_text(rect.position, nm, col)
+	# 나 · 목적지
+	var me := world_point(here)
+	if on and clip.has_point(me):
+		draw_rect(Rect2(me.x - 3, me.y - 3, 7, 7), ME)
+		draw_rect(Rect2(me.x - 3, me.y - 3, 7, 7), INK, false, 1.0)
+	var gp := world_point(session.destination_id)
+	if clip.has_point(gp):
+		draw_rect(Rect2(gp.x, gp.y - 9, 1, 9), GREEN)
+		draw_rect(Rect2(gp.x + 1, gp.y - 9, 5, 3), GREEN)
+	# 확대·축소 단추
+	var bx := r.end.x - 16
+	var by := r.end.y - 30
+	for k in 2:
+		var br := Rect2(bx, by + k * 14, 13, 13)
+		draw_rect(br, PANEL)
+		draw_rect(br, DIM, false, 1.0)
+		_text(br.position + Vector2(3, 1), "+" if k == 0 else "-", INK)
+		_hits.append([br, "zoom", 1.25 if k == 0 else 0.8])
+
+
+## 전체 노선도일 때 왼쪽: 범례
+func _draw_legend(r: Rect2) -> void:
+	var net := session.network
+	var x0 := r.position.x
+	var y := r.position.y + 6
+	_text(Vector2(x0 + 6, y), "전체 노선도", INK)
+	y += 16
+	for l in net.lines():
+		var c: Color = RailNetwork.LINE_COLORS.get(l, INK)
+		draw_rect(Rect2(x0 + 6, y + 4, 16, 3), c)
+		_hits.append([Rect2(x0 + 4, y, r.size.x - 8, 12), "line", l])
+		_text(Vector2(x0 + 26, y), "%s호선 (누르면 노선 띠)" % l, DIM)
+		y += 14
+	y += 4
+	draw_circle(Vector2(x0 + 14, y + 5), 4.5, INK)
+	draw_circle(Vector2(x0 + 14, y + 5), 3.0, Color.WHITE)
+	_text(Vector2(x0 + 26, y), "환승역", DIM)
+	y += 14
+	draw_rect(Rect2(x0 + 11, y + 2, 7, 7), ME)
+	_text(Vector2(x0 + 26, y), "지금 위치", DIM)
+	y += 14
+	draw_rect(Rect2(x0 + 14, y, 1, 9), GREEN)
+	draw_rect(Rect2(x0 + 15, y, 5, 3), GREEN)
+	_text(Vector2(x0 + 26, y), "목적지 " + net.station_name(session.destination_id), DIM)
+	y += 14
+	if not session.scheduler.active_closures(session.clock.time_sec).is_empty():
+		draw_rect(Rect2(x0 + 6, y + 4, 16, 3), RED)
+		_text(Vector2(x0 + 26, y), "운행 통제 구간", RED)
