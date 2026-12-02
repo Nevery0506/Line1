@@ -190,7 +190,22 @@ var coins_spent: int = 0
 
 
 func _on_limited() -> bool:
-	return train != null and player_state == PlayerState.ON_TRAIN and train.is_limited()
+	if train != null and player_state == PlayerState.ON_TRAIN and train.is_limited():
+		return true
+	return _ticket_train_near()
+
+
+## 승강장에서 예매한 특급이 곧(5분 안) 오거나 서 있다: 진상·보스가 탑승을 막지 않게
+func _ticket_train_near() -> bool:
+	if player_state != PlayerState.ON_PLATFORM or tickets.is_empty():
+		return false
+	var t := clock.time_sec
+	for tk in tickets:
+		if bool(tk.get("used", false)) or str(tk["from"]) != station_id:
+			continue
+		if float(tk["dep"]) - t < 300.0 and float(tk["dep"]) + 1200.0 > t:
+			return true
+	return false
 
 
 ## 특급 계통을 만든다: 실제 노선은 1호선 끝에서 끝까지(소요산↔신창 또는 소요산↔인천), 가상 노선은 본선 끝에서 갈래 끝까지.
@@ -231,20 +246,32 @@ func _setup_limited() -> void:
 			if path.has(sid) and sp.stops_at(sid):
 				ex[sid] = true
 				ex_plat[sid] = sp.platform_at(sid)
-	var cand: Array = []
-	for sid in path:
-		if ex.has(sid) and sid != path[0] and sid != path[path.size() - 1]:
-			cand.append(sid)
-	var target := maxi(2, int(round((ex.size()) / 3.0)) - 2)
-	cand.sort_custom(func(a: String, b: String) -> bool:
-		var pa := 0 if (network.transfer_targets(a).is_empty() and not network.is_branch(a)) else 1
-		var pb := 0 if (network.transfer_targets(b).is_empty() and not network.is_branch(b)) else 1
-		if pa != pb:
-			return pa > pb
-		return path.find(a) < path.find(b))
+	# 정차역: 급행 정차역의 약 1/3을 경로 위에 대체로 고르게 (구간 주행시간 기준 목표 지점마다 가까운 급행 정차역,
+	# 목표 지점은 조금씩 흔들고, 비슷한 거리면 환승역을 고른다)
+	var cum := { path[0]: 0.0 }
+	var acc := 0.0
+	for k in range(1, path.size()):
+		acc += network.run_time(path[k - 1], path[k])
+		cum[path[k]] = acc
+	var total := acc
+	var n_mid := maxi(1, int(round(ex.size() / 3.0)) - 2)
 	var picked := { path[0]: true, path[path.size() - 1]: true }
-	for k in mini(target, cand.size()):
-		picked[cand[k]] = true
+	var gap := total / float(n_mid + 1)
+	for k in range(1, n_mid + 1):
+		var aim := gap * k + rng.randf_range(-0.22, 0.22) * gap
+		var best_sid := ""
+		var best_cost := INF
+		for sid: String in ex:
+			if picked.has(sid):
+				continue
+			var cost := absf(float(cum[sid]) - aim)
+			if not network.transfer_targets(sid).is_empty() or network.is_branch(sid):
+				cost -= gap * 0.25   # 환승역이면 조금 더 끌린다
+			if cost < best_cost:
+				best_cost = cost
+				best_sid = sid
+		if not best_sid.is_empty():
+			picked[best_sid] = true
 	var stops: Array = []
 	for sid in path:
 		if picked.has(sid):
@@ -322,18 +349,39 @@ func buy_ticket(tr: Train, from_id: String, to_id: String) -> String:
 	var seat := "%d호차 %d%s" % [rng.randi_range(1, 6), rng.randi_range(1, 16), "ABCD"[rng.randi_range(0, 3)]]
 	tickets.append({ "train_id": tr.id, "from": from_id, "to": to_id, "seat": seat, "price": price,
 			"dep": tr.dep(i), "arr": tr.arr(j), "name": tr.display_name() })
-	notice.emit("특급 승차권을 샀다: %s %s → %s, %s (%s)" % [GameClock.format_hhmm(tr.dep(i)), network.station_name(from_id),
+	notice.emit("특급 승차권을 샀다 (놓치면 다음 특급으로 자동 변경): %s %s → %s, %s (%s)" % [GameClock.format_hhmm(tr.dep(i)), network.station_name(from_id),
 			network.station_name(to_id), seat, "무료" if wallet < 0 else "%d코인" % price])
 	state_changed.emit()
 	return ""
 
 
 ## 이 열차를 from_id에서 타는 승차권 (없으면 빈 Dictionary)
+## 예매한 열차를 놓쳤으면(이미 떠났으면) 같은 구간을 가는 다음 특급으로 자동 변경된다 → 표가 있으면 반드시 탈 수 있다
 func ticket_for(tr: Train, from_id: String) -> Dictionary:
+	if not tr.is_limited():
+		return {}
 	for tk in tickets:
-		if int(tk["train_id"]) == tr.id and str(tk["from"]) == from_id:
+		if str(tk["from"]) != from_id or bool(tk.get("used", false)):
+			continue
+		if int(tk["train_id"]) == tr.id:
+			return tk
+		var i := tr.index_of(from_id)
+		var j := tr.index_of(str(tk["to"]))
+		if i < 0 or j <= i or not tr.stops_at_index(i) or not tr.stops_at_index(j):
+			continue
+		var booked := _train_by_id(int(tk["train_id"]))
+		var missed := booked == null or booked.cancelled or booked.index_of(from_id) < 0 \
+				or booked.dep(booked.index_of(from_id)) < clock.time_sec
+		if missed and tr.dep(i) >= float(tk["dep"]):
 			return tk
 	return {}
+
+
+func _train_by_id(id: int) -> Train:
+	for t in scheduler.trains:
+		if t.id == id:
+			return t
+	return null
 
 
 ## 세션이 끝날 때 메모리 정리
@@ -420,9 +468,14 @@ func boardable_trains() -> Array[Train]:
 	if player_state != PlayerState.ON_PLATFORM:
 		return []
 	var out: Array[Train] = []
+	# 예매한 특급은 어느 승강장에 있든 반드시 탈 수 있다 (맨 앞에)
+	for d: int in [Train.Dir.DOWN, Train.Dir.UP]:
+		for tr in scheduler.trains_dwelling_at(station_id, d, clock.time_sec):
+			if tr.is_limited() and not ticket_for(tr, station_id).is_empty() and not out.has(tr):
+				out.append(tr)
 	for tr in scheduler.trains_dwelling_at(station_id, direction, clock.time_sec, platform_filter()):
-		if tr.is_limited() and ticket_for(tr, station_id).is_empty():
-			continue   # 특급은 이 역에서 타는 표가 있어야 탈 수 있다
+		if tr.is_limited():
+			continue   # 특급은 이 역에서 타는 표가 있어야 탈 수 있다 (위에서 넣었다)
 		if not _blocked_trains.has(tr.id):
 			out.append(tr)
 	return out
@@ -445,9 +498,10 @@ func is_train_blocked(tr: Train) -> bool:
 
 ## 혼잡하면 바로 타지 못하고 낑겨타기가 시작된다 (squeeze_press()로 밀고 들어가기)
 func board(tr: Train) -> void:
-	if not boardable_trains().has(tr) or not squeeze.is_empty():
+	if not boardable_trains().has(tr) or (not squeeze.is_empty() and not tr.is_limited()):
 		return
 	if tr.is_limited():
+		squeeze = {}
 		_board_now(tr)   # 지정석이라 밀고 탈 필요가 없다
 		return
 	var crowd := crowd_level()
@@ -477,6 +531,10 @@ func _board_now(tr: Train) -> void:
 	_boarded_at = "%d:%d" % [tr.id, tr.index_of(station_id)]
 	if tr.is_limited():
 		var tk := ticket_for(tr, station_id)
+		tk["train_id"] = tr.id    # 놓친 표로 다음 특급을 탔으면 그 열차로 바뀐다
+		tk["used"] = true
+		direction = tr.direction
+		platform = tr.platform_at(tr.index_of(station_id))
 		seated = true
 		notice.emit("%s 열차 %s 지정석에 앉았다. 아무도 눈치 주지 않는다~" % [tr.display_name(), str(tk.get("seat", ""))])
 		state_changed.emit()
@@ -655,9 +713,21 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 		if block_next_alight:
 			notice.emit("문 앞이 꽉 막혀 내릴 수가 없다!")
 		state_changed.emit()
+	elif player_state == PlayerState.ON_PLATFORM and sid == station_id and tr.is_limited() and not ticket_for(tr, sid).is_empty():
+		clock.fast = false   # 예매한 특급이 왔다: 배속을 풀고 알려 준다
+		if tr.direction != direction or (network.platform_count(sid) > 1 and tr.platform_at(i) != platform):
+			direction = tr.direction   # 특급 타는 곳으로 안내받아 옮겨 간다
+			platform = tr.platform_at(i)
+		announcement.emit("예매하신 %s 열차가 들어왔습니다. 지정석으로 탑승해 주시기 바랍니다." % tr.display_name())
+		notice.emit("예매한 %s 열차가 도착했다! E로 탑승" % tr.display_name())
+		state_changed.emit()
 	elif player_state == PlayerState.ON_PLATFORM and sid == station_id and tr.direction == direction \
 			and (platform_filter() < 1 or tr.platform_at(i) == platform):
 		if i < tr.last_index():
+			if tr.is_limited():
+				state_changed.emit()
+				return
+
 			clock.fast = false
 			if block_next_board:
 				block_next_board = false

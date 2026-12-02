@@ -1497,6 +1497,78 @@ func _test_limited_express() -> void:
 		if unticketed != null:
 			check(s.ticket_for(unticketed, from).is_empty(), "표 없는 특급에는 승차권이 없다")
 	s.dispose()
+	# 표가 있으면 반드시 탄다: 놓치면 다음 특급으로, 다른 승강장·방향에 있어도
+	var s2 := GameSession.new()
+	s2.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), VillainDirector.new(), m, 7, "hard")
+	s2._closure_at = -1.0
+	var stops2 := s2.limited_stops()
+	var a2: String = stops2[1]
+	var b2: String = stops2[stops2.size() - 1]
+	var o2 := s2.ticket_options(a2, b2, 3)
+	check(o2.size() >= 2 and s2.buy_ticket(o2[0]["train"], a2, b2) == "", "승차권 구매 (%s → %s)" % [s2.network.station_name(a2), s2.network.station_name(b2)])
+	if o2.size() >= 2:
+		var first: Train = o2[0]["train"]
+		var nxt: Train = o2[1]["train"]
+		s2.station_id = a2
+		s2.direction = Train.Dir.UP if nxt.direction == Train.Dir.DOWN else Train.Dir.DOWN   # 일부러 반대 방향 승강장
+		s2.advance_game_time(first.dep(first.index_of(a2)) - s2.clock.time_sec + 30.0)          # 예매한 열차를 놓친다
+		check(s2.player_state == GameSession.PlayerState.ON_PLATFORM and not s2.boardable_trains().has(first), "예매한 열차를 놓쳤다")
+		var ia := nxt.index_of(a2)
+		var events := 0
+		while s2.clock.time_sec < nxt.arr(ia) + 2.0:
+			s2.advance_game_time(2.0)
+			if s2.has_active_event():
+				events += 1
+				s2.active_event = {}
+		check(s2.boardable_trains().has(nxt) and s2.boardable_trains()[0] == nxt, "놓친 표는 다음 특급으로 바뀌고, 반대 승강장에 있어도 탈 수 있다")
+		check(events == 0, "예매한 특급이 올 때는 진상이 탑승을 막지 않는다")
+		s2.board(nxt)
+		check(s2.train == nxt and s2.seated and s2.direction == nxt.direction, "다음 특급 지정석에 앉았다")
+	s2.dispose()
+	# 열차 사고 구간 통제에도 특급은 멈추지 않는다
+	var s3 := GameSession.new()
+	s3.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, 8, "hard")
+	var lroute := s3.limited.route
+	var k0 := lroute.find("guro")
+	var seg := PackedStringArray([lroute[k0 + 1], lroute[k0 + 2], lroute[k0 + 3]])
+	var before := {}
+	for tr in s3.scheduler.trains:
+		if tr.is_limited():
+			before[tr.id] = [tr.stops.size(), tr.arr(tr.last_index())]
+	s3.scheduler.close_section(seg, s3.clock.time_sec + 60.0, s3.clock.time_sec + 5400.0)
+	var changed := 0
+	for tr in s3.scheduler.trains:
+		if tr.is_limited():
+			if not before.has(tr.id) or int(before[tr.id][0]) != tr.stops.size() or absf(float(before[tr.id][1]) - tr.arr(tr.last_index())) > 0.5:
+				changed += 1
+	check(changed == 0 and before.size() > 0, "구간 통제 (%s~%s)에도 특급은 그대로 달린다 (%d편 중 바뀐 열차 %d)" % [
+			s3.network.station_name(seg[0]), s3.network.station_name(seg[2]), before.size(), changed])
+	s3.dispose()
+	# 정차역 간격: 대체로 고르게 (가장 긴 구간이 평균의 2.2배를 넘지 않음), 그렇다고 똑같지는 않게
+	var worst := 0.0
+	var spread := 0.0
+	for seed_value in range(20, 30):
+		var s4 := GameSession.new()
+		s4.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, seed_value, "hard")
+		var st4 := s4.limited_stops()
+		var times: Array[float] = []
+		var acc := 0.0
+		var lr4 := s4.limited.route
+		for k in lr4.size():
+			if k > 0:
+				acc += s4.network.run_time(lr4[k - 1], lr4[k])
+			if st4.has(lr4[k]):
+				times.append(acc)
+		var gaps: Array[float] = []
+		for k in range(1, times.size()):
+			gaps.append(times[k] - times[k - 1])
+		var avg := acc / float(gaps.size())
+		var mx: float = gaps.max()
+		var mn: float = gaps.min()
+		worst = maxf(worst, mx / avg)
+		spread = maxf(spread, (mx - mn) / avg)
+		s4.dispose()
+	check(worst <= 2.2 and spread > 0.2, "특급 정차역이 고르게 (가장 긴 구간 평균의 %.1f배, 들쭉날쭉 %.1f)" % [worst, spread])
 
 
 func _test_section_closure() -> void:
