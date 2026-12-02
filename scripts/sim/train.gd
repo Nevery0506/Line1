@@ -134,6 +134,10 @@ func is_express() -> bool:
 	return service.is_express()
 
 
+func is_limited() -> bool:
+	return service.is_limited()
+
+
 ## "급행 동인천행", "인천행"
 func display_name() -> String:
 	var k := service.kind_label()

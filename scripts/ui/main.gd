@@ -232,10 +232,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif key in ITEM_KEYS and session.item_slots.size() > 0:
 		session.use_item(ITEM_KEYS.find(key))
 		_refresh_item_bar()
-	elif phone.visible and key >= KEY_1 and key <= KEY_4:
+	elif phone.visible and key >= KEY_1 and key <= KEY_5:
 		phone.set_tab(key - KEY_1)
 	elif phone.visible and (key == KEY_LEFT or key == KEY_RIGHT):
 		phone.cycle(-1 if key == KEY_LEFT else 1)
+	elif phone.visible and phone.tab == Phone.Tab.TICKET and (key == KEY_UP or key == KEY_DOWN):
+		phone.move(-1 if key == KEY_UP else 1)
+	elif phone.visible and phone.tab == Phone.Tab.TICKET and (key == KEY_ENTER or key == KEY_KP_ENTER):
+		phone.confirm()
 	elif _keys.has(key) and not session.is_finished():
 		(_keys[key] as Callable).call()
 	else:
@@ -265,7 +269,11 @@ func _rebuild_actions() -> void:
 				var tr := trains[k]
 				_add_action(board_keys[k], "탑승 " + tr.display_name(), session.board.bind(tr))
 			if trains.is_empty():
-				_add_action(KEY_E, "탑승", Callable()).disabled = true
+				var lt := session.limited_without_ticket()
+				if lt != null:
+					_add_action(KEY_E, "특급: 승차권 필요 (휴대전화 5)", _open_ticket_tab)
+				else:
+					_add_action(KEY_E, "탑승", Callable()).disabled = true
 			var popts := session.platform_options()
 			if popts.size() == 1:
 				var o: Dictionary = popts[0]
@@ -717,6 +725,13 @@ func _on_announcement(text: String) -> void:
 	if session.asleep:
 		return   # 자는 동안 들린 안내방송은 모른다
 	ticker.show_text(text)
+
+
+## 특급 승차권 예매 화면 바로 열기
+func _open_ticket_tab() -> void:
+	if not phone.visible:
+		_toggle_phone()
+	phone.set_tab(Phone.Tab.TICKET)
 
 
 func _toggle_phone() -> void:

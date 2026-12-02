@@ -242,6 +242,15 @@ func lines() -> Array[String]:
 	return out
 
 
+## 게임 중에 운행계통을 하나 더한다 (특급). 실패하면 null
+func add_service(d: Dictionary) -> ServicePattern:
+	var sp := _parse_service(d)
+	if sp != null:
+		sp.fixed_stops = true
+		services.append(sp)
+	return sp
+
+
 ## 역 번호 ("201", "P142" …). 없으면 "" (역명판에는 호선 번호를 대신 쓴다)
 func station_code(station_id: String) -> String:
 	return str(stations.get(station_id, {}).get("code", ""))
@@ -266,6 +275,8 @@ func branch_destinations(station_id: String, direction: int, next_id: String) ->
 			continue
 		var labels: Array = []
 		for sp: ServicePattern in services:
+			if sp.is_limited():
+				continue   # 특급(표 필요)은 갈아타기 안내에서 뺀다
 			var r := sp.route_for(direction)
 			for k in r.size() - 1:
 				if r[k] == station_id and r[k + 1] == o:

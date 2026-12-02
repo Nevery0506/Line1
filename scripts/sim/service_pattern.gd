@@ -52,7 +52,12 @@ func kind_label() -> String:
 
 
 func is_express() -> bool:
-	return kind == Kind.EXPRESS or kind == Kind.SPECIAL
+	return kind == Kind.EXPRESS
+
+
+## 특급(어려움·하드코어 전용): 표가 있어야 타고, 시간표대로만 달리며 다른 열차가 비켜 준다
+func is_limited() -> bool:
+	return kind == Kind.SPECIAL
 
 
 func stops_at(station_id: String) -> bool:

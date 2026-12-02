@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_test_branch_announcement()
 	_test_loop_continuation()
 	_test_feedback()
+	_test_limited_express()
 	_test_section_closure()
 	_test_hardcore_platforms()
 	_test_boss_battle()
@@ -1397,6 +1398,103 @@ func _test_feedback() -> void:
 	fp.close_panel()
 	check(not fp.visible, "닫기")
 	fp.queue_free()
+
+
+func _test_limited_express() -> void:
+	print("[특급 (어려움·하드코어)]")
+	var m := { "start": "guro", "destination": "cheonan", "start_time": "08:00", "start_direction": "down" }
+	var normal := GameSession.new()
+	normal.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, 6, "normal")
+	check(normal.limited == null, "보통 난이도에는 특급이 없다")
+	normal.dispose()
+	var s := GameSession.new()
+	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, 6, "hard")
+	s._closure_at = -1.0
+	check(s.limited != null, "어려움에는 특급이 있다")
+	if s.limited == null:
+		s.dispose()
+		return
+	var lr := s.limited.route
+	check(s.network.line_of(lr[0]) == "1" and lr[0] == "soyosan" and (lr[lr.size() - 1] == "sinchang" or lr[lr.size() - 1] == "incheon"),
+			"1호선 끝에서 끝까지: %s → %s" % [s.network.station_name(lr[0]), s.network.station_name(lr[lr.size() - 1])])
+	var ex := {}
+	for sp in s.network.services:
+		if sp.is_express():
+			for sid in sp.route:
+				if lr.has(sid) and sp.stops_at(sid):
+					ex[sid] = true
+	var n_stop := s.limited_stops().size()
+	check(n_stop >= 3 and n_stop <= int(ceil(ex.size() / 3.0)) + 1, "정차역 %d곳 (급행 정차역 %d곳의 약 1/3)" % [n_stop, ex.size()])
+	check(s.limited.run_factor <= 0.45 and absf(s.limited.headway_sec - 1200.0) < 1.0, "급행의 약 2배 빠르기, 20분 간격")
+	var lts: Array[Train] = []
+	for tr in s.scheduler.trains:
+		if tr.is_limited():
+			lts.append(tr)
+	check(lts.size() > 4, "특급 열차 %d편" % lts.size())
+	# 지연 없음: 장애·지연이 생겨도 시간표 그대로
+	s.scheduler.block_station("guro", [Train.Dir.DOWN, Train.Dir.UP], s.clock.time_sec + 60, s.clock.time_sec + 1800)
+	s.scheduler.delay_train(lts[0], s.clock.time_sec, 900)
+	var late := 0
+	for tr in lts:
+		for i in tr.stops.size():
+			if absf(tr.arr(i) - tr.arr0(i)) > 0.5:
+				late += 1
+	check(late == 0, "특급은 장애·지연이 있어도 늦지 않는다 (%d)" % late)
+	var yielded := 0
+	for tr in s.scheduler.trains:
+		if tr.is_limited():
+			continue
+		for i in tr.stops.size():
+			if tr.hold_reason(i) == "limited":
+				yielded += 1
+	check(yielded > 0, "다른 열차가 특급을 먼저 보낸다 (%d회)" % yielded)
+	var tot := 0.0
+	var cnt := 0
+	for tr in s.scheduler.trains:
+		if not tr.is_limited() and s.network.line_of(tr.station_at(0)) == "1" and tr.arr(0) > s.start_sec and tr.arr(0) < s.start_sec + 3600:
+			tot += tr.arr(tr.last_index()) - tr.arr0(tr.last_index())
+			cnt += 1
+	check(cnt > 0 and tot / cnt < 600.0, "1호선 다른 열차 평균 지연 %d초 (특급 비켜 주기 포함)" % int(tot / maxi(1, cnt)))
+	# 승차권: 없으면 못 타고, 사면 지정석
+	s.wallet = 500
+	var from := "guro"
+	var to: String = s.limited_stops()[s.limited_stops().size() - 1] if s.limited_stops().has("guro") else ""
+	if to.is_empty() or not s.limited_stops().has(from):
+		from = s.limited_stops()[1]
+		to = s.limited_stops()[s.limited_stops().size() - 1]
+	var opts := s.ticket_options(from, to, 4)
+	check(not opts.is_empty(), "예매할 수 있는 특급 %d편 (%s → %s)" % [opts.size(), s.network.station_name(from), s.network.station_name(to)])
+	if not opts.is_empty():
+		var tr: Train = opts[0]["train"]
+		var price: int = opts[0]["price"]
+		check(s.buy_ticket(tr, from, to) == "" and s.wallet == 500 - price and s.coins_spent == price, "승차권 구매: %d코인" % price)
+		check(s.buy_ticket(tr, from, to) != "", "같은 열차 승차권은 두 번 살 수 없다")
+		s.wallet = 0
+		var other: Train = opts[1]["train"] if opts.size() > 1 else null
+		if other != null:
+			check(s.buy_ticket(other, from, to) != "", "코인이 부족하면 살 수 없다")
+		# 표 없는 특급은 경로 계산에서도 빠진다
+		check(not RoutePlanner.new(s.scheduler)._by_station.get(from, {}).has("LTD|%d" % tr.direction), "표 없는 특급은 경로 계산에서 뺀다")
+		# 승강장에서: 표가 있는 열차만 탈 수 있고, 타면 지정석
+		var i0 := tr.index_of(from)
+		s.station_id = from
+		s.direction = tr.direction
+		s.platform = tr.platform_at(i0)
+		var unticketed: Train = null
+		for o in opts:
+			if o["train"] != tr:
+				unticketed = o["train"]
+		s.advance_game_time(maxf(0.0, tr.arr(i0) - s.clock.time_sec + 2.0))
+		check(s.boardable_trains().has(tr), "표를 산 특급은 탈 수 있다")
+		s.board(tr)
+		check(s.player_state == GameSession.PlayerState.ON_TRAIN and s.train == tr and s.seated and s.squeeze.is_empty() and s.crowd_level() < 0.3,
+				"특급에 타면 낑겨타기 없이 지정석에 앉는다")
+		s._maybe_start_event()
+		s.start_seat_annoy()
+		check(not s.has_active_event() and s.seat_annoy.is_empty(), "특급에서는 진상·자리 방해가 없다")
+		if unticketed != null:
+			check(s.ticket_for(unticketed, from).is_empty(), "표 없는 특급에는 승차권이 없다")
+	s.dispose()
 
 
 func _test_section_closure() -> void:

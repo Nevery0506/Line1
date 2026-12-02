@@ -53,7 +53,7 @@ func play_board() -> void:
 	player.spot = -1
 	player.lane = 0
 	player.delay = 0.0
-	player.target_x = Crowd._nearest(_door_centers(), player.x)
+	player.target_x = Crowd._nearest(_open_door_centers(), player.x)
 	player.state = Person.State.BOARD
 
 
@@ -90,6 +90,19 @@ func _track_top() -> float:
 
 func _floor_y() -> float:
 	return roundf(size.y * 0.74)
+
+
+## 지금 서 있는 열차가 실제로 여는 문 (특급은 칸마다 문이 하나라서 스크린도어도 하나 걸러 하나만 열린다)
+func _open_door_centers() -> PackedFloat32Array:
+	var info := _platform_train()
+	var all := _door_centers()
+	if info.is_empty() or not (info["train"] as Train).is_limited():
+		return all
+	var out := PackedFloat32Array()
+	for k in all.size():
+		if k % 2 == 0:
+			out.append(all[k])
+	return out
 
 
 func _door_centers() -> PackedFloat32Array:
@@ -206,10 +219,14 @@ func _update_crowd(dt: float) -> void:
 			_handled_doors[hkey] = true
 			var transfer := session.is_transfer_station(session.station_id)
 			var off := int(lerpf(10.0, 30.0, level)) if transfer else int(lerpf(4.0, 14.0, level))
-			var unload := crowd.spawn_alight(_door_centers(), off)
+			var odoors := _open_door_centers()
+			var unload := crowd.spawn_alight(odoors, off)
 			if info["index"] < tr.last_index():
-				# 내릴 사람이 다 내린 뒤, 줄 맨 앞부터 차례로 탄다
-				crowd.board_all(_door_centers(), 0.3 if session.is_train_blocked(tr) else 0.9, unload * 0.6)
+				# 내릴 사람이 다 내린 뒤, 줄 맨 앞부터 차례로 탄다 (특급은 표 있는 몇 사람만)
+				var ratio := 0.3 if session.is_train_blocked(tr) else 0.9
+				if tr.is_limited():
+					ratio = 0.08
+				crowd.board_all(odoors, ratio, unload * 0.6)
 
 	_spawn_timer -= dt
 	if _spawn_timer <= 0.0 and crowd.waiting_count() < target:
@@ -278,7 +295,7 @@ func _draw() -> void:
 				var lx := fmod(session.clock.time_sec * 900.0 + k * 97.0, w + 200.0) - 100.0
 				draw_rect(Rect2(lx, ly, 40, 1), Color(1, 1, 1, 0.35))
 
-	_draw_screen_doors(track_top, floor_y, door)
+	_draw_screen_doors(track_top, floor_y, door, not info.is_empty() and (info["train"] as Train).is_limited())
 
 	# 승강장 바닥 + 안전선
 	draw_rect(Rect2(0, floor_y, w, h - floor_y), FLOOR)
@@ -310,19 +327,20 @@ func _draw() -> void:
 		draw_string(font, Vector2(sr.position.x + 5, sr.position.y + 12), summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f2c230"))
 
 
-func _draw_screen_doors(top: float, bottom: float, open: float) -> void:
+func _draw_screen_doors(top: float, bottom: float, open: float, every_other: bool = false) -> void:
 	var w := size.x
 	draw_rect(Rect2(0, top - 4, w, 4), PSD_FRAME)
 	var centers := _door_centers()
 	var prev_right := 0.0
-	for c in centers:
+	for ci in centers.size():
+		var c := centers[ci]
 		var left := c - DOOR_W * 0.5
 		# 고정 유리벽
 		draw_rect(Rect2(prev_right, top, left - prev_right, bottom - top), PSD_GLASS)
 		draw_rect(Rect2(left - 3, top, 3, bottom - top), PSD_FRAME)
 		draw_rect(Rect2(c + DOOR_W * 0.5, top, 3, bottom - top), PSD_FRAME)
-		# 미닫이 문 두 짝
-		var slide := roundf(open * (DOOR_W * 0.5 - 2.0))
+		# 미닫이 문 두 짝 (특급: 열차 문이 없는 자리는 닫힌 채)
+		var slide := roundf(open * (DOOR_W * 0.5 - 2.0)) if not (every_other and ci % 2 == 1) else 0.0
 		draw_rect(Rect2(left - slide, top, DOOR_W * 0.5, bottom - top), PSD_DOOR)
 		draw_rect(Rect2(c + slide, top, DOOR_W * 0.5, bottom - top), PSD_DOOR)
 		prev_right = c + DOOR_W * 0.5 + 3.0
@@ -330,15 +348,24 @@ func _draw_screen_doors(top: float, bottom: float, open: float) -> void:
 
 
 func _draw_train(tr: Train, r: Rect2, ox: float, open: float, font: Font) -> void:
+	if tr.is_limited():
+		_draw_limited_train(tr, r, ox, open, font)
+		return
 	var top := r.position.y + 4.0
 	var hgt := r.size.y - 6.0
 	var stripe := EXPRESS_RED if tr.is_express() else session.network.line_color(tr.station_at(0))
+	var limited := tr.is_limited()   # 특급: 흰 차체에 남색·빨강 띠
+	var body := Color("eef1f5") if limited else CAR_BODY
+	if limited:
+		stripe = Color("c8102e")
 	for k in CARS:
 		var cx := ox + k * CAR_W
 		if cx > size.x or cx + CAR_W < 0.0:
 			continue
-		draw_rect(Rect2(cx, top, CAR_W - 4.0, hgt), CAR_BODY)
+		draw_rect(Rect2(cx, top, CAR_W - 4.0, hgt), body)
 		draw_rect(Rect2(cx + CAR_W - 4.0, top + 6, 4, hgt - 10), CAR_GAP)
+		if limited:
+			draw_rect(Rect2(cx, top + hgt * 0.56, CAR_W - 4.0, 6), Color("1f2a44"))
 		draw_rect(Rect2(cx, top + hgt * 0.64, CAR_W - 4.0, 5), stripe)
 		# 창문
 		for win: Vector2 in [Vector2(4, 18), Vector2(60, 40), Vector2(138, 14)]:  # (x, 폭) 문 사이 창
@@ -355,7 +382,7 @@ func _draw_train(tr: Train, r: Rect2, ox: float, open: float, font: Font) -> voi
 		# 측면 행선 표시기
 		var led := Rect2(cx + 62, top + hgt * 0.42, 36, 9)
 		draw_rect(led, LedStyle.BG)
-		draw_rect(Rect2(led.position.x + 2, led.position.y + 3, 32, 3), EXPRESS_RED if tr.is_express() else LedStyle.AMBER)
+		draw_rect(Rect2(led.position.x + 2, led.position.y + 3, 32, 3), EXPRESS_RED if (tr.is_express() or limited) else LedStyle.AMBER)
 	# 측면 큰 행선 표시: 진행 방향(오른쪽)이 앞. 화면에 보이는 칸 중 가장 앞쪽 칸에 표시
 	var front_car := CARS - 1
 	while front_car > 0 and ox + front_car * CAR_W > size.x - 120.0:
@@ -363,7 +390,7 @@ func _draw_train(tr: Train, r: Rect2, ox: float, open: float, font: Font) -> voi
 	var front := Rect2(ox + front_car * CAR_W + 46, top - 1, 104, 13)
 	if front.end.x > 0.0 and front.position.x < size.x:
 		draw_rect(front, LedStyle.BG)
-		var c := EXPRESS_RED if tr.is_express() else LedStyle.AMBER
+		var c := EXPRESS_RED if (tr.is_express() or limited) else LedStyle.AMBER
 		draw_string(font, Vector2(front.position.x, LedStyle.baseline_y(font, 12, front.position.y, front.size.y)),
 				tr.display_name(), HORIZONTAL_ALIGNMENT_CENTER, front.size.x, 12, c)
 		LedStyle.draw_dot_mask(self, front)
@@ -428,3 +455,89 @@ func _sky_color() -> Color:
 	if hour < 19.0:
 		return day.lerp(dusk, (hour - 17.5) / 1.5)
 	return dusk.lerp(night, (hour - 19.0) / 1.0)
+
+
+# ── 특급 열차 (도시간 특급 느낌의 독자 디자인) ──────────────────
+
+const LTD_BODY := Color("f3f5f8")
+const LTD_NAVY := Color("1f2a44")
+const LTD_RED := Color("c8102e")
+const LTD_GLASS := Color("16202f")
+
+## 흰 유선형 차체, 이어진 검은 창 띠, 남색 아랫단과 빨간 사선 띠, 플러그 도어, 앞뒤 칸은 비스듬한 코
+func _draw_limited_train(tr: Train, r: Rect2, ox: float, open: float, font: Font) -> void:
+	var top := r.position.y + 4.0
+	var hgt := r.size.y - 6.0
+	var bottom := top + hgt
+	for k in CARS:
+		var cx := ox + k * CAR_W
+		if cx > size.x + 40.0 or cx + CAR_W < -40.0:
+			continue
+		var cw := CAR_W - 4.0
+		draw_rect(Rect2(cx, top, cw, hgt), LTD_BODY)
+		draw_rect(Rect2(cx, top, cw, 3), Color("c9ced6"))                                  # 지붕
+		draw_rect(Rect2(cx + cw, top + 6, 4, hgt - 10), CAR_GAP)
+		# 이어진 창 띠 + 은색 창 기둥
+		var wy := top + 8.0
+		var wh := roundf(hgt * 0.30)
+		draw_rect(Rect2(cx + 4, wy, cw - 8, wh), LTD_GLASS)
+		var px := cx + 4.0 + 20.0
+		while px < cx + cw - 8.0:
+			draw_rect(Rect2(px, wy, 2, wh), Color("8d96a3"))
+			px += 22.0
+		draw_rect(Rect2(cx + 4, wy + wh, cw - 8, 1), Color("8d96a3"))
+		# 남색 아랫단 + 빨간 띠 (칸 가운데에서 위로 꺾여 올라가는 사선)
+		var sy := top + hgt * 0.66
+		draw_rect(Rect2(cx, sy + 6, cw, bottom - sy - 6), LTD_NAVY)
+		draw_rect(Rect2(cx, sy + 1, cw * 0.55, 4), LTD_RED)
+		draw_colored_polygon(PackedVector2Array([Vector2(cx + cw * 0.55, sy + 1), Vector2(cx + cw * 0.55, sy + 5),
+				Vector2(cx + cw * 0.78, sy - 6), Vector2(cx + cw * 0.78, sy - 10)]), LTD_RED)
+		draw_rect(Rect2(cx + cw * 0.78, sy - 10, cw * 0.22, 4), LTD_RED)
+		# 엠블럼
+		draw_string(font, Vector2(cx + 64, sy + 4), "특급", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, LTD_NAVY)
+		draw_colored_polygon(PackedVector2Array([Vector2(cx + 56, sy - 4), Vector2(cx + 62, sy - 1), Vector2(cx + 56, sy + 2)]), LTD_RED)
+		# 플러그 도어 (스크린도어와 같은 자리)
+		for dcx: float in [40.0]:   # 기차처럼 칸마다 문 하나 (나머지는 창)
+			var dl := cx + dcx - DOOR_W * 0.5
+			var slide := roundf(open * (DOOR_W * 0.5 - 2.0))
+			draw_rect(Rect2(dl - 1, top + 2, DOOR_W + 2, hgt - 2), Color("15171c"))
+			for half in 2:
+				var dx := dl - slide if half == 0 else dl + DOOR_W * 0.5 + slide
+				draw_rect(Rect2(dx, top + 2, DOOR_W * 0.5, hgt - 2), LTD_BODY)
+				draw_rect(Rect2(dx, top + 2, DOOR_W * 0.5, 1), Color("aeb4bd"))
+				draw_rect(Rect2(dx + 4, top + 9, DOOR_W * 0.5 - 8, hgt * 0.22), LTD_GLASS)
+				draw_rect(Rect2(dx, bottom - (bottom - sy - 6), DOOR_W * 0.5, bottom - sy - 6), LTD_NAVY)
+			draw_rect(Rect2(dl + DOOR_W * 0.5 - 1, top + 2, 2, hgt - 2), Color("7b8390"))
+		# 맨 앞(오른쪽)·맨 뒤(왼쪽) 칸: 비스듬한 유선형 코
+		if k == CARS - 1:
+			_draw_nose(Vector2(cx + cw, top), hgt, 1.0, sy)
+		elif k == 0:
+			_draw_nose(Vector2(cx, top), hgt, -1.0, sy)
+	# 앞쪽 행선 표시
+	var front_car := CARS - 1
+	while front_car > 0 and ox + front_car * CAR_W > size.x - 120.0:
+		front_car -= 1
+	var front := Rect2(ox + front_car * CAR_W + 46, top - 1, 104, 13)
+	if front.end.x > 0.0 and front.position.x < size.x:
+		draw_rect(front, LedStyle.BG)
+		draw_string(font, Vector2(front.position.x, LedStyle.baseline_y(font, 12, front.position.y, front.size.y)),
+				tr.display_name(), HORIZONTAL_ALIGNMENT_CENTER, front.size.x, 12, EXPRESS_RED)
+		LedStyle.draw_dot_mask(self, front)
+
+
+## 유선형 코: base는 차체 끝 위쪽 모서리, dir 1이면 오른쪽(앞), -1이면 왼쪽(뒤)
+func _draw_nose(base: Vector2, hgt: float, dir: float, stripe_y: float) -> void:
+	var len := 30.0
+	var bottom := base.y + hgt
+	var body := PackedVector2Array([base, base + Vector2(dir * len * 0.55, hgt * 0.18), base + Vector2(dir * len, hgt * 0.55),
+			Vector2(base.x + dir * len, bottom), Vector2(base.x, bottom)])
+	draw_colored_polygon(body, LTD_BODY)
+	draw_colored_polygon(PackedVector2Array([Vector2(base.x, stripe_y + 6), Vector2(base.x + dir * len, stripe_y + 6),
+			Vector2(base.x + dir * len, bottom), Vector2(base.x, bottom)]), LTD_NAVY)
+	draw_colored_polygon(PackedVector2Array([Vector2(base.x, stripe_y + 1), Vector2(base.x + dir * len * 0.9, stripe_y + 1),
+			Vector2(base.x + dir * len, stripe_y + 5), Vector2(base.x, stripe_y + 5)]), LTD_RED)
+	# 앞유리
+	draw_colored_polygon(PackedVector2Array([base + Vector2(dir * 3, 6), base + Vector2(dir * len * 0.5, hgt * 0.2),
+			base + Vector2(dir * len * 0.8, hgt * 0.45), base + Vector2(dir * 3, hgt * 0.45)]), LTD_GLASS)
+	# 전조등
+	draw_rect(Rect2(base.x + dir * (len - 7) - (4 if dir < 0 else 0), stripe_y - 6, 4, 3), Color("ffe9a8") if dir > 0 else LTD_RED)

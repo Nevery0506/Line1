@@ -217,6 +217,7 @@ func _prepare_career_session(s: GameSession) -> void:
 	s.boss_chance = profile.boss_chance()   # 직급이 오를수록 진상 대전이 자주
 	s.boss_rank = profile.rank
 	s.boss_allies = profile.allies.duplicate()
+	s.wallet = profile.coins   # 특급 승차권은 코인으로 산다
 
 
 ## 출근 결과를 경력에 반영하고 저장한다. 돌려주는 값은 Profile.apply_result 참고
@@ -225,6 +226,9 @@ func finish_career(s: GameSession) -> Dictionary:
 		return {}
 	career = false
 	var r := profile.apply_result(s.success, s.time_left(), s.mental, s.items_used)
+	if s.coins_spent > 0:
+		profile.coins = maxi(0, profile.coins - s.coins_spent)   # 특급 승차권 값
+		r["ticket_spent"] = s.coins_spent
 	profile.save()
 	return r
 

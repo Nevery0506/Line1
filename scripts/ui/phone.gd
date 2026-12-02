@@ -5,12 +5,13 @@ extends PanelContainer
 ##  2. 시간표: 작은 노선도에서 역을 누르면 바로 그 역의 다음 열차 (예정/예상), 열차마다 (시발역 > 종착역)
 ##  3. 노선도: 전체 노선과 열차 위치, 고른 급행·완행의 정차역
 ##  4. 알림: 받은 알림 (묶인 열차 푸시 알림 포함)
+##  5. 특급: 특급 승차권 예매 (어려움·하드코어)
 
-enum Tab { DELAY, TIMETABLE, MAP, LOG }
+enum Tab { DELAY, TIMETABLE, MAP, LOG, TICKET }
 
 const SMALL_FONT := preload("res://assets/fonts/Galmuri9.ttf")
 const MAX_LOG := 80
-const WIDTH := { Tab.DELAY: 440.0, Tab.TIMETABLE: 440.0, Tab.MAP: 440.0, Tab.LOG: 440.0 }   ## 탭마다 폭이 바뀌면 글자가 잘려서 같은 폭으로
+const WIDTH := { Tab.DELAY: 440.0, Tab.TIMETABLE: 440.0, Tab.MAP: 440.0, Tab.LOG: 440.0, Tab.TICKET: 440.0 }   ## 탭마다 폭이 바뀌면 글자가 잘려서 같은 폭으로
 const INK := "#1b1f27"
 const DIM := "#6b7280"
 const RED := "#d7263d"
@@ -29,6 +30,7 @@ var _nav_label: Label
 var _body: RichTextLabel
 var _map: PhoneMap               ## 시간표 탭: 역 고르기용 작은 지도
 var _line_map: PhoneLineMap      ## 노선도 탭 (시안 C-2)
+var _ticket: PhoneTicket         ## 특급 예매 탭
 var _refresh_left := 0.0
 var _tt_station: String = ""   ## 시간표로 보고 있는 역
 
@@ -59,9 +61,9 @@ func _ready() -> void:
 
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 2)
-	for k in 4:
+	for k in 5:
 		var b := Button.new()
-		b.text = ["1 지연", "2 시간표", "3 노선도", "4 알림"][k]
+		b.text = ["1 지연", "2 시간표", "3 노선도", "4 알림", "5 특급"][k]
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -97,6 +99,12 @@ func _ready() -> void:
 	_line_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(_line_map)
 
+	_ticket = PhoneTicket.new()
+	_ticket.session = session
+	_ticket.custom_minimum_size = Vector2(0, 150)
+	_ticket.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(_ticket)
+
 	_body = RichTextLabel.new()
 	_body.bbcode_enabled = true
 	_body.scroll_active = true      # 내용이 길면 화면 안에서 스크롤 (휴대전화가 아래로 늘어나 잘리지 않게)
@@ -109,7 +117,7 @@ func _ready() -> void:
 	_body.add_theme_color_override("default_color", Color(INK))
 	v.add_child(_body)
 
-	var foot := _small_label("[Tab] 닫기  [1~4] 탭  역을 누르면 시간표  [←/→] 역·노선  휠: 확대", Color(DIM))
+	var foot := _small_label("[Tab] 닫기  [1~5] 탭  역을 누르면 시간표  [←/→] 역·노선  휠: 확대", Color(DIM))
 	foot.clip_text = true
 	foot.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(foot)
@@ -144,7 +152,11 @@ func add_log(line: String, is_alert: bool = false) -> void:
 
 
 func set_tab(k: int) -> void:
-	tab = clampi(k, 0, 3)
+	var prev := tab
+	tab = clampi(k, 0, 4)
+	if tab == Tab.TICKET and prev != Tab.TICKET and _ticket != null and session != null:
+		_ticket.session = session
+		_ticket.reset_defaults()
 	for i in _tab_buttons.size():
 		_tab_buttons[i].set_pressed_no_signal(i == tab)
 	offset_left = -float(WIDTH[tab]) - 6.0
@@ -163,7 +175,21 @@ func cycle(delta: int) -> void:
 		_tt_station = order[posmod(k + delta, order.size())]
 	elif tab == Tab.MAP:
 		_line_map.cycle_line(delta)
+	elif tab == Tab.TICKET:
+		_ticket.change(delta)
 	refresh()
+
+
+## ↑/↓ (특급 예매 탭)
+func move(delta: int) -> void:
+	if tab == Tab.TICKET:
+		_ticket.move(delta)
+
+
+## Enter (특급 예매 탭)
+func confirm() -> void:
+	if tab == Tab.TICKET:
+		_ticket.confirm()
 
 
 ## 노선도에서 역을 누르면 그 역 시간표로
@@ -183,7 +209,10 @@ func refresh() -> void:
 	_tab_buttons[Tab.LOG].text = "4 알림" if unread == 0 else "4 알림(%d)" % unread
 	_line_map.session = session
 	_line_map.visible = tab == Tab.MAP
-	_body.visible = tab != Tab.MAP
+	_ticket.session = session
+	_ticket.visible = tab == Tab.TICKET
+	_tab_buttons[Tab.TICKET].disabled = session.limited == null
+	_body.visible = tab != Tab.MAP and tab != Tab.TICKET
 	_map.visible = tab == Tab.TIMETABLE
 	_map.pick_mode = tab == Tab.TIMETABLE
 	_map.selected_station = _tt_station if tab == Tab.TIMETABLE else ""
@@ -197,8 +226,8 @@ func refresh() -> void:
 		Tab.TIMETABLE:
 			_nav_label.text = "%s역 시간표" % session.network.station_name(_tt_station).trim_suffix("역")
 			_body.text = _timetable_text(_tt_station)
-		Tab.MAP:
-			pass   # PhoneLineMap이 직접 그린다
+		Tab.MAP, Tab.TICKET:
+			pass   # 직접 그린다
 		_:
 			_body.text = _log_text()
 
@@ -261,7 +290,7 @@ func _timetable_text(sid: String) -> String:
 			var tr: Train = info["train"]
 			var i := tr.index_of(sid)
 			var kind := tr.service.kind_label()
-			var kind_tag := "" if kind.is_empty() else "[color=%s]%s[/color] " % [PURPLE, kind]
+			var kind_tag := "" if kind.is_empty() else "[color=%s]%s[/color] " % [RED if kind == "특급" else PURPLE, kind]
 			var mine := " [color=%s]◀ 탑승 중[/color]" % RED if tr == session.train else ""
 			if net.platform_count(sid) > 1:
 				kind_tag = "[color=%s][%d번][/color] " % [BLUE, tr.platform_at(i)] + kind_tag

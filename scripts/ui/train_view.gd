@@ -61,6 +61,8 @@ func _ready() -> void:
 ## 이 열차의 혼잡도: 시간대·역 혼잡도에 열차마다 차이(급행은 더 붐빈다)를 더한다
 func _train_level() -> float:
 	var tr := session.train
+	if tr.is_limited():
+		return 0.08   # 특급: 지정석 손님만, 서 있는 사람 없음
 	var bias := (float(absi(tr.id * 7919) % 100) / 100.0 - 0.5) * 0.3
 	if tr.is_express():
 		bias += 0.1
@@ -107,7 +109,7 @@ func _sections() -> Array[Dictionary]:
 	var x := -40.0
 	var k := 0
 	while x < size.x:
-		out.append({ "seat_x": x, "door_x": x + SEAT_W, "priority": k == 0 })
+		out.append({ "seat_x": x, "door_x": x + SEAT_W, "priority": k == 0, "index": k })
 		x += SEAT_W + DOOR_W
 		k += 1
 	return out
@@ -115,7 +117,10 @@ func _sections() -> Array[Dictionary]:
 
 func _door_centers() -> PackedFloat32Array:
 	var out := PackedFloat32Array()
+	var limited := session != null and session.train != null and session.train.is_limited()
 	for s in _sections():
+		if limited and int(s["index"]) % 2 == 1:
+			continue   # 특급: 문이 없는 자리
 		out.append(s["door_x"] + DOOR_W * 0.5)
 	return out
 
@@ -419,7 +424,8 @@ func _draw() -> void:
 	# 달리는 동안 차체가 1px씩 흔들린다
 	var bob := 1.0 if speed > 0.3 and int(_scroll / 11.0) % 2 == 0 else 0.0
 
-	draw_rect(Rect2(0, 0, w, h), WALL)
+	var wall_c := WALL if not tr.is_limited() else Color("e8e1d3")   # 특급: 따뜻한 베이지 실내
+	draw_rect(Rect2(0, 0, w, h), wall_c)
 	draw_rect(Rect2(0, 0, w, 27), CEILING)
 	# 천장 조명
 	for lx in range(20, int(w), 96):
@@ -448,12 +454,12 @@ func _draw() -> void:
 	for s in _sections():
 		var wx0: float = float(s["seat_x"]) + 10.0
 		if wx0 > prev_x:
-			draw_rect(Rect2(prev_x, win_top - 1, wx0 - prev_x, win_h + 2), WALL)
+			draw_rect(Rect2(prev_x, win_top - 1, wx0 - prev_x, win_h + 2), wall_c)
 		draw_rect(Rect2(wx0, win_top - 1, SEAT_W - 20, 1), Color("9aa3ad"))          # 창틀
 		draw_rect(Rect2(wx0, win_top + win_h, SEAT_W - 20, 1), Color("9aa3ad"))
 		prev_x = wx0 + SEAT_W - 20.0
 	if prev_x < w:
-		draw_rect(Rect2(prev_x, win_top - 1, w - prev_x, win_h + 2), WALL)
+		draw_rect(Rect2(prev_x, win_top - 1, w - prev_x, win_h + 2), wall_c)
 
 	for s in _sections():
 		var sx: float = s["seat_x"]
@@ -465,8 +471,24 @@ func _draw() -> void:
 			draw_rect(Rect2(hx - 3, 33, 7, 3), POLE)
 		# 롱시트
 		var seat_color: Color = PRIORITY_SEAT if s["priority"] else SEAT
-		draw_rect(Rect2(sx + 4, floor_y - 26, SEAT_W - 8, 10), seat_color)
-		draw_rect(Rect2(sx + 4, floor_y - 16, SEAT_W - 8, 16), seat_color.darkened(0.35))
+		if tr.is_limited():
+			# 특급: 앞을 보는 높은 등받이 좌석 (흰 머리 덮개), 위에는 짐받이
+			draw_rect(Rect2(sx + 6, win_top - 7, SEAT_W - 12, 2), Color("9aa3ad"))
+			for kx in range(0, int(SEAT_W - 16), 22):
+				var bx := sx + 8 + kx
+				draw_rect(Rect2(bx, win_top - 5, 1, 4), Color("9aa3ad"))
+				draw_rect(Rect2(bx + 12, floor_y - 34, 7, 30), Color("24305a"))       # 등받이
+				draw_rect(Rect2(bx + 12, floor_y - 34, 7, 5), Color("f1f3f6"))        # 머리 덮개
+				draw_rect(Rect2(bx + 4, floor_y - 12, 15, 5), Color("2d3a6b"))        # 방석
+				draw_rect(Rect2(bx + 6, floor_y - 7, 2, 7), Color("4b5563"))          # 다리
+		else:
+			draw_rect(Rect2(sx + 4, floor_y - 26, SEAT_W - 8, 10), seat_color)
+			draw_rect(Rect2(sx + 4, floor_y - 16, SEAT_W - 8, 16), seat_color.darkened(0.35))
+		# 특급: 기차처럼 문이 적다 — 하나 걸러 문 자리는 벽과 창
+		if tr.is_limited() and int(s.get("index", 0)) % 2 == 1:
+			draw_rect(Rect2(dx, win_top - 6, DOOR_W, floor_y - win_top + 6), wall_c)
+			draw_rect(Rect2(dx + 4, win_top, DOOR_W - 8, win_h), Color("9aa3ad"))
+			continue
 		# 출입문 (열리면 바깥 승강장이 보인다)
 		var door_rect := Rect2(dx, win_top - 6, DOOR_W, floor_y - win_top + 6)
 		if door > 0.0:

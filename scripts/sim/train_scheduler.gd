@@ -43,6 +43,9 @@ var _next_id: int = 1
 
 var _heap: Array = []
 var last_event_count := 0   ## 마지막 시뮬레이션의 사건 수 (성능 점검용)
+var _limited: Dictionary = {}   ## "역|방향" -> 특급이 그 역에 닿는 시각들
+const LIMITED_YIELD_SEC := 60.0   ## 다음 역에 특급이 이 안에 닿으면 출발하지 않고 기다린다
+const LIMITED_AFTER_SEC := 20.0   ## 특급이 지나간 뒤 출발까지
 var _counter := 0
 var _stations: Dictionary = {}   ## "역|방향|들어온역" -> { "present": Array[Train], "last_dep": float }
 var _segments: Dictionary = {}   ## "a|b|방향" -> { "queue": Array[Train], "last_entry": float }
@@ -87,7 +90,7 @@ func build(from_sec: float, to_sec: float, random: RandomNumberGenerator = null,
 		_freeze_plan(tr)
 	if random != null:
 		for tr in trains:
-			if random.randf() < random_delay_chance:
+			if random.randf() < random_delay_chance and not tr.is_limited():   # 특급은 늦지 않는다
 				tr.base_dep += random.randf_range(30.0, random_delay_max)
 		simulate()
 
@@ -207,8 +210,20 @@ var _children: Dictionary = {}   ## 호선 -> 그 호선만 시뮬레이션하�
 ## 게임 중에는 그 호선만 다시 계산해 화면이 멈추지 않게 한다.
 func simulate(lines: Dictionary = {}) -> void:
 	_idx_ok = false   # 행선지 변경 등으로 역 목록이 바뀌었을 수 있다
+	# 특급: 시뮬레이션하지 않고 시간표 그대로 달린다. 다른 열차는 특급이 지나갈 때 역에서 비켜 준다
+	_limited.clear()
+	for tr in trains:
+		if not tr.is_limited():
+			continue
+		for i in range(1, tr.stops.size()):
+			var lk := "%s|%d" % [tr.station_at(i), tr.direction]
+			if not _limited.has(lk):
+				_limited[lk] = []
+			(_limited[lk] as Array).append(tr.arr(i))
 	var groups: Dictionary = {}
 	for tr in trains:
+		if tr.is_limited():
+			continue
 		var l := network.line_of(tr.station_at(0))
 		if not lines.is_empty() and not lines.has(l):
 			continue
@@ -228,6 +243,7 @@ func simulate(lines: Dictionary = {}) -> void:
 		c.trains.assign(groups[l])
 		c.blocks = blocks
 		c.sim_until = sim_until
+		c._limited = _limited
 		subs.append(c)
 	# 큰 호선부터 맡겨 스레드가 고르게 일하도록
 	subs.sort_custom(func(x: TrainScheduler, y: TrainScheduler) -> bool: return x.trains.size() > y.trains.size())
@@ -249,12 +265,16 @@ func _simulate_local() -> void:
 	_stations.clear()
 	_segments.clear()
 	for tr in trains:
+		if tr.is_limited():
+			continue
 		tr.sim = { "applied": {}, "wait_for": null, "wait_since": 0.0, "yielded": {}, "arr_at": {}, "dep_at": {} }
 		for st in tr.stops:
 			st["hold"] = ""
 			st["hold_cause"] = ""
 			st["wait_from"] = -1.0
 	for tr in trains:
+		if tr.is_limited():
+			continue
 		if tr.is_return_trip and tr.linked_from != null:
 			continue  # 들어오는 열차가 종착할 때 출발 준비를 시작한다 (짝이 없어진 회차 열차는 시간표대로 출발)
 		tr.stops[0]["arr"] = tr.base_dep - tr.dwell_sec
@@ -305,6 +325,14 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 			tr.stops[0]["arr"] = inc_end
 			if t < inc_end + tr.dwell_sec:
 				_push(inc_end + tr.dwell_sec, EV_READY, tr, i)
+				return
+	# 특급이 곧 이 역을 지나가면(또는 선다면) 먼저 보낸다 (특급은 절대 늦지 않는다)
+	if i < tr.last_index() and not _limited.is_empty():
+		var lt: Array = _limited.get("%s|%d" % [tr.station_at(i + 1), tr.direction], [])
+		for p: float in lt:
+			if p >= t and p <= t + LIMITED_YIELD_SEC + tr.run_sec[i]:
+				_mark_hold(tr, i, "limited")
+				_push(p + LIMITED_AFTER_SEC, EV_READY, tr, i)
 				return
 	# 운행 장애로 막힌 역
 	var blocked_until := _blocked_until(sid, tr.direction, t)
@@ -644,6 +672,8 @@ func block_station(station_id: String, directions: Array, t: float, until: float
 
 ## 열차 tr이 시각 t 이후 sec만큼 늦어진다 (급정거, 문 끼임 등).
 func delay_train(tr: Train, t: float, sec: float) -> void:
+	if tr.is_limited():
+		return   # 특급은 늦지 않는다
 	tr.extra_delays.append([t, sec])
 	var ls := { network.line_of(tr.station_at(0)): true }
 	simulate(ls)
@@ -667,7 +697,7 @@ func _settle_short_turns(t: float, lines: Dictionary = {}) -> void:
 func apply_short_turns(t: float, lines: Dictionary = {}) -> int:
 	var count := 0
 	for tr: Train in trains.duplicate():
-		if tr.short_turned or tr.dep(tr.last_index()) <= t:
+		if tr.short_turned or tr.dep(tr.last_index()) <= t or tr.is_limited():
 			continue
 		if not lines.is_empty() and not lines.has(network.line_of(tr.station_at(0))):
 			continue   # 다시 계산하지 않은 호선은 건드리지 않는다
@@ -750,8 +780,8 @@ func _apply_closure(c: Dictionary, t: float) -> void:
 	var stations: PackedStringArray = c["stations"]
 	var ends := { stations[0]: true, stations[stations.size() - 1]: true }
 	for tr: Train in trains.duplicate():
-		if tr.dep(tr.last_index()) <= t:
-			continue
+		if tr.dep(tr.last_index()) <= t or tr.is_limited():
+			continue   # 특급은 통제 구간도 시간표대로 (절대 늦지 않는다)
 		var i := -1
 		for k in range(tr.stops.size() - 1):
 			if edges.has(tr.station_at(k) + "|" + tr.station_at(k + 1)) and tr.arr(k + 1) > t:
@@ -828,7 +858,7 @@ func cancel_trains(direction: int, t: float, ratio: float) -> int:
 	for tr: Train in trains.duplicate():
 		if direction >= 0 and tr.direction != direction:
 			continue
-		if tr.arr(0) <= t or tr.is_return_trip or rng.randf() >= ratio:
+		if tr.arr(0) <= t or tr.is_return_trip or tr.is_limited() or rng.randf() >= ratio:
 			continue
 		_cancel(tr)
 		removed += 1

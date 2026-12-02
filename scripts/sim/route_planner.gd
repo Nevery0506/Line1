@@ -13,9 +13,12 @@ var scheduler: TrainScheduler
 var _by_station: Dictionary = {}
 
 
-func _init(sch: TrainScheduler) -> void:
+## allow_limited: 탈 수 있는 특급 열차 id들 (표를 산 열차). 표 없는 특급은 경로 계산에서 뺀다
+func _init(sch: TrainScheduler, allow_limited: Dictionary = {}) -> void:
 	scheduler = sch
 	for tr in sch.trains:
+		if tr.is_limited() and not allow_limited.has(tr.id):
+			continue
 		for i in tr.stops.size():
 			if not tr.stops_at_index(i) or i == tr.last_index():
 				continue

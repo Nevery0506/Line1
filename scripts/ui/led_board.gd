@@ -51,7 +51,10 @@ func _draw() -> void:
 			continue
 		var info: Dictionary = list[r]
 		var tr: Train = info["train"]
-		var c := LedStyle.RED if tr.is_express() else LedStyle.AMBER
+		if tr.is_limited():
+			_draw_limited_row(font, r, line_h, y, prefix, info)
+			continue
+		var c := LedStyle.RED if (tr.is_express() or tr.is_limited()) else LedStyle.AMBER
 		var row_text := "%s  %s" % [prefix, tr.display_name()]
 		var rf: Font = font
 		var rs := font_size
@@ -61,6 +64,61 @@ func _draw() -> void:
 		draw_string(rf, Vector2(4, y), row_text, HORIZONTAL_ALIGNMENT_LEFT, size.x * 0.7, rs, c)
 		draw_string(font, Vector2(0, y), _eta_text(info, session.station_id, session.clock.time_sec), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4, font_size, c)
 	LedStyle.draw_dot_mask(self, rect)
+
+
+## 특급 줄: 빨간 바탕 [특급] 표시, 왼쪽 끝 깜빡이는 표시, 행선지 옆에 앞으로 설 정차역 목록 (길면 쪽마다 넘긴다)
+func _draw_limited_row(font: Font, r: int, line_h: float, y: float, prefix: String, info: Dictionary) -> void:
+	var tr: Train = info["train"]
+	var net := session.network
+	var blink := (Time.get_ticks_msec() / 400) % 2 == 0
+	var top := line_h * (r + 1)
+	draw_rect(Rect2(0, top + 1, 2, line_h - 2), LedStyle.RED if blink else Color.WHITE)
+	var x := 4.0
+	var sf := UiFit.SMALL_FONT
+	var ss := UiFit.SMALL_SIZE
+	draw_string(font, Vector2(x, y), prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LedStyle.RED)
+	x += font.get_string_size(prefix + "  ", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var badge_w := font.get_string_size("특급", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 6.0
+	draw_rect(Rect2(x, top + 2, badge_w, line_h - 4), LedStyle.RED, false, 2.0)   # 빨간 테두리 상자
+	draw_string(font, Vector2(x + 3, y), "특급", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color.WHITE)
+	x += badge_w + 4.0
+	var dest := tr.dest_label + "행"
+	draw_string(font, Vector2(x, y), dest, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LedStyle.RED)
+	x += font.get_string_size(dest, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 6.0
+	var eta := _eta_text(info, session.station_id, session.clock.time_sec)
+	var eta_w := font.get_string_size(eta, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	draw_string(font, Vector2(0, y), eta, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4, font_size, LedStyle.RED)
+	# 앞으로 설 정차역들
+	var avail := size.x - 8.0 - eta_w - x
+	if avail < 40.0:
+		return
+	var names := PackedStringArray()
+	var i := tr.index_of(session.station_id)
+	for j in range(i + 1, tr.stops.size()):
+		if tr.stops_at_index(j):
+			names.append(net.station_name(tr.station_at(j)))
+	if names.is_empty():
+		return
+	var pages := LedBoard.stop_pages(names, avail, sf, ss)
+	var page: String = pages[(Time.get_ticks_msec() / 1800) % pages.size()]
+	draw_string(sf, Vector2(x, y - 1), page, HORIZONTAL_ALIGNMENT_LEFT, avail, ss, Color("e8f0ff"))
+
+
+## 정차역 목록을 폭에 맞춰 쪽으로 나눈다: "정차역: 노량진-신길-구로", "가산디지털단지-금정-…"
+static func stop_pages(names: PackedStringArray, width: float, f: Font, fs: int) -> PackedStringArray:
+	var pages := PackedStringArray()
+	var cur := "정차역: "
+	var first := true
+	for k in names.size():
+		var piece := names[k] if first else "-" + names[k]
+		if not first and f.get_string_size(cur + piece, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+			pages.append(cur + "-")
+			cur = names[k]
+		else:
+			cur += piece
+		first = false
+	pages.append(cur)
+	return pages
 
 
 ## 역에서 가까운 열차부터 (몇 정거장 떨어져 있는지 → 같으면 먼저 도착하는 순)
