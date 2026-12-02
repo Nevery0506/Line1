@@ -23,6 +23,13 @@ var total_delay: float = 0.0
 var seq: int = 0                 ## 같은 계통·방향에서 몇 번째 열차인지
 var turnaround: Train = null     ## 종착 후 이 열차가 그대로 반대 방향으로 운행할 다음 열차
 var short_turned: bool = false   ## 지연으로 운행 구간이 단축되었는지
+var continuation: Train = null   ## 순환선: 종착역에서 같은 방향으로 이어 달리는 다음 구간 열차 (같은 차량)
+var continued_from: Train = null ## 순환선: 이 열차로 이어 달려 들어오는 앞 구간 열차
+var vehicle: int = -1            ## 차량 번호 (이어 달리면 앞 구간 열차와 같다). -1이면 id
+
+
+func vehicle_id() -> int:
+	return id if vehicle < 0 else vehicle
 
 # ── 운행 시뮬레이션 입력 (TrainScheduler가 사용) ──
 var base_dep: float = 0.0                 ## 시발역 출발 예정 시각 (무작위 지연 포함)
@@ -265,6 +272,9 @@ func truncate_at(j: int, new_dest_label: String) -> void:
 	dest_label = new_dest_label
 	short_turned = true
 	turnaround = null
+	if continuation != null:   # 중간에 끝나면 다음 구간으로 이어 달리지 못한다
+		continuation.continued_from = null
+		continuation = null
 
 
 ## from_i 이후(포함) 첫 정차역 인덱스. 없으면 -1.

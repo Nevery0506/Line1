@@ -609,33 +609,43 @@ services = [
      "down_offset_min": 4, "up_offset_min": 7, "dwell_sec": 30, "run_factor": 0.74},
 ]
 
-# ── 2호선 순환 4계통 ─────────────────────────────────
-# 출발역이 다른 4계통(시청·성수·강남·신도림)이 섞여 달린다. 한 계통은 한 바퀴 돌면 출발역 바로 앞에서 끝나므로
-# 어느 역·어느 방향이든 대부분의 열차를 탈 수 있다. 출발 시각(offset)은 어느 역에서든 도착 간격이 고르게 되도록 계산한다.
+# ── 2호선 순환: 4구간 이어달리기 ─────────────────────────
+# 순환선을 4구간(을지로입구·구의·서초·문래에서 나눔)으로 나누고, 한 구간을 다 달린 열차는 그 역에서 다음 구간 열차로
+# 그대로 이어서 달린다(게임에서는 같은 차량, 승객은 내리지 않아도 된다). 그래서 "내선순환" 열차가 중간에 끝나지 않는다.
+# 다음 구간 열차는 앞 구간 열차가 닿은 뒤 정차 시간만큼 서 있다가 떠나도록 출발 시각(offset)을 맞춘다.
 loop_ids = ["l2_" + x[0] for x in L2]
 DWELL = 30
-HEAD = 16 * 60
-cum = [0]
-for k in range(len(loop_ids)):
-    cum.append(cum[-1] + runs2[k] + DWELL)
-LAP = cum[-1]
-def loop_route(start_idx):
-    n = len(loop_ids)
-    idx = [(start_idx + j) % n for j in (0, 10, 21, 32)] + [(start_idx - 1) % n]
-    return [loop_ids[i] for i in idx]
+HEAD = 4 * 60
+N2 = len(loop_ids)
+BOUND = [1, 12, 23, 34]   # 을지로입구, 구의, 서초, 문래 (환승역·갈림역이 아닌 역)
+def seg_stations(k):
+    a, b = BOUND[k], BOUND[(k + 1) % 4]
+    out = [a]
+    i = a
+    while i != b:
+        i = (i + 1) % N2
+        out.append(i)
+    return out
+def seg_travel(k):
+    idx = seg_stations(k)
+    run = sum(runs2[idx[j]] for j in range(len(idx) - 1))   # runs2[i] = i → i+1
+    return run + DWELL * (len(idx) - 2)
+down_off = [0.0] * 4
+for k in range(3):
+    down_off[k + 1] = (down_off[k] + seg_travel(k) + DWELL) % HEAD
+up_off = [0.0] * 4
+up_off[3] = 120.0
+for k in range(3, 0, -1):
+    up_off[k - 1] = (up_off[k] + seg_travel(k) + DWELL) % HEAD
 LOOP_SERVICES = []
-for k, start in enumerate([0, 10, 21, 33]):
-    # 하행(외선): start에서 출발해 시계 방향. 시청(0번)에 닿는 위상을 k×4분으로 맞춘다
-    to_city_down = (LAP - cum[start]) % LAP
-    down_off = (k * 240 - to_city_down) % HEAD
-    # 상행(내선): (start-1)에서 출발해 반시계 방향. 시청까지 거리 = cum[start-1] (start-1 → 0 반시계)
-    end_idx = (start - 1) % len(loop_ids)
-    to_city_up = cum[end_idx] % LAP
-    up_off = (k * 240 + 120 - to_city_up) % HEAD
+for k in range(4):
+    idx = seg_stations(k)
+    mid = idx[len(idx) // 2]
     LOOP_SERVICES.append({"id": "L2_LOOP_" + "ABCD"[k], "kind": "local", "line": "2", "loop": True,
-        "route": loop_route(start), "stops": "all", "down_labels": ["외선순환"], "up_labels": ["내선순환"],
-        "first": "05:30", "last": "23:50", "headway_min": 16,
-        "down_offset_min": round(down_off / 60.0, 2), "up_offset_min": round(up_off / 60.0, 2), "dwell_sec": DWELL})
+        "route": [loop_ids[idx[0]], loop_ids[mid], loop_ids[idx[-1]]], "stops": "all",
+        "down_labels": ["외선순환"], "up_labels": ["내선순환"],
+        "first": "05:30", "last": "23:50", "headway_min": HEAD / 60.0,
+        "down_offset_min": round(down_off[k] / 60.0, 3), "up_offset_min": round(up_off[k] / 60.0, 3), "dwell_sec": DWELL})
 services[10:10] = LOOP_SERVICES
 services += NEW_SERVICES
 

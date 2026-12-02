@@ -26,7 +26,8 @@ const APPROACH_NOTICE_SEC := 60.0   ## 열차 접근 안내 시점
 const PLATFORM_EVENT_INTERVAL := 60.0  ## 승강장 이벤트를 굴리는 간격(게임 초)
 const DEPOT_PENALTY_SEC := 1500.0      ## 종착역에서 못 내리고 차고지로 끌려갔을 때 잃는 시간
 ## 난이도별 제한시간 여유: 그날 시간표의 가장 빠른 경로 + 여유
-const SLACK_SEC := { "easy": 600.0, "normal": 300.0, "hard": 120.0 }
+const SLACK_SEC := { "easy": 900.0, "normal": 480.0, "hard": 240.0 }   ## 제한시간 기본 여유
+const SLACK_RATIO := { "easy": 0.3, "normal": 0.2, "hard": 0.1 }        ## 오래 걸리는 길일수록 더 주는 여유 (가장 빠른 길 소요시간의 비율)
 const VILLAIN_MULT := { "easy": 0.7, "normal": 1.0, "hard": 1.3 }
 const DIFFICULTY_NAMES := { "easy": "쉬움", "normal": "보통", "hard": "어려움" }
 
@@ -167,7 +168,8 @@ func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Di
 	best_plan = RoutePlanner.new(scheduler).plan(station_id, direction, start_sec + START_MARGIN_SEC, destination_id, platform)
 	var limit_sec := float(mission.get("time_limit_min", 40)) * 60.0
 	if float(best_plan["arrival"]) < INF:
-		limit_sec = float(best_plan["arrival"]) - start_sec + float(SLACK_SEC[difficulty])
+		var travel := float(best_plan["arrival"]) - start_sec
+		limit_sec = travel + float(SLACK_SEC[difficulty]) + travel * float(SLACK_RATIO[difficulty])
 	time_limit_min = int(ceil(limit_sec / 60.0))
 	deadline_sec = start_sec + time_limit_min * 60.0
 	if difficulty == "hard" and rng.randf() < CLOSURE_CHANCE:
@@ -441,6 +443,10 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 	if player_state == PlayerState.ON_TRAIN and tr == train:
 		station_id = sid
 		clock.fast = false
+		if i == tr.last_index() and tr.service.loop and tr.continuation != null and not tr.continuation.cancelled:
+			train = tr.continuation   # 순환선: 같은 차량이 다음 구간으로 그대로 이어 달린다 (내리지 않아도 된다)
+			state_changed.emit()
+			return
 		if i == tr.last_index() and tr.service.loop:
 			announcement.emit("이 열차는 %s까지 운행합니다. 계속 가실 고객께서는 다음 %s 열차를 이용해 주시기 바랍니다." % [network.station_call(sid), tr.dest_label])
 			state_changed.emit()
@@ -550,7 +556,13 @@ func _next_stop_announcement(tr: Train, j: int) -> String:
 	var tf := network.transfers(sid)
 	if not tf.is_empty():
 		text += " %s으로 갈아타실 수 있습니다." % ", ".join(PackedStringArray(tf))
-	if j == tr.last_index():
+	if j == tr.last_index() and tr.service.loop and tr.continuation != null:
+		# 순환선 구간 끝: 같은 차량이 계속 달리므로 종착 안내를 하지 않는다
+		var nx := tr.continuation
+		text += " 이 열차는 %s 열차입니다." % nx.display_name()
+		if nx.stops.size() > 1:
+			text += _branch_notice(sid, nx.direction, nx.station_at(1))
+	elif j == tr.last_index():
 		text += " 이 역은 종착역입니다."
 	else:
 		text += " 이 열차는 %s 열차입니다." % tr.display_name()

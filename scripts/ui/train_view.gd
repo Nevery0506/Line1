@@ -131,8 +131,8 @@ func _update_crowd(dt: float) -> void:
 	var t := session.clock.time_sec
 	var level := _train_level()
 	crowd.width = size.x
-	if tr.id != _train_id:
-		_train_id = tr.id
+	if tr.vehicle_id() != _train_id:   # 순환선 이어 달리기는 같은 차량이라 승객을 새로 만들지 않는다
+		_train_id = tr.vehicle_id()
 		_handled_stop = ""
 		_seat_x = -1.0
 		_stood_x = -1.0

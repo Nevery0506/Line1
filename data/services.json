@@ -287,11 +287,9 @@
    "line": "2",
    "loop": true,
    "route": [
-    "l2_cityhall",
-    "l2_seongsu",
-    "l2_gangnam",
-    "l2_daerim",
-    "l2_chungjeongno"
+    "l2_euljiro1",
+    "l2_wangsimni",
+    "l2_guui"
    ],
    "stops": "all",
    "down_labels": [
@@ -302,9 +300,9 @@
    ],
    "first": "05:30",
    "last": "23:50",
-   "headway_min": 16,
+   "headway_min": 4.0,
    "down_offset_min": 0.0,
-   "up_offset_min": 12.5,
+   "up_offset_min": 3.0,
    "dwell_sec": 30
   },
   {
@@ -313,11 +311,9 @@
    "line": "2",
    "loop": true,
    "route": [
-    "l2_seongsu",
-    "l2_yeoksam",
-    "l2_guro_digital",
-    "l2_chungjeongno",
-    "l2_ttukseom"
+    "l2_guui",
+    "l2_samseong",
+    "l2_seocho"
    ],
    "stops": "all",
    "down_labels": [
@@ -328,9 +324,9 @@
    ],
    "first": "05:30",
    "last": "23:50",
-   "headway_min": 16,
-   "down_offset_min": 0.5,
-   "up_offset_min": 4.0,
+   "headway_min": 4.0,
+   "down_offset_min": 2.5,
+   "up_offset_min": 0.5,
    "dwell_sec": 30
   },
   {
@@ -339,11 +335,9 @@
    "line": "2",
    "loop": true,
    "route": [
-    "l2_gangnam",
-    "l2_guro_digital",
-    "l2_chungjeongno",
-    "l2_seongsu",
-    "l2_yeoksam"
+    "l2_seocho",
+    "l2_sillim",
+    "l2_mullae"
    ],
    "stops": "all",
    "down_labels": [
@@ -354,9 +348,9 @@
    ],
    "first": "05:30",
    "last": "23:50",
-   "headway_min": 16,
-   "down_offset_min": 11.5,
-   "up_offset_min": 1.0,
+   "headway_min": 4.0,
+   "down_offset_min": 1.0,
+   "up_offset_min": 2.5,
    "dwell_sec": 30
   },
   {
@@ -365,11 +359,9 @@
    "line": "2",
    "loop": true,
    "route": [
-    "l2_sindorim",
-    "l2_cityhall",
-    "l2_konkuk",
-    "l2_kyodae",
-    "l2_daerim"
+    "l2_mullae",
+    "l2_sinchon",
+    "l2_euljiro1"
    ],
    "stops": "all",
    "down_labels": [
@@ -380,9 +372,9 @@
    ],
    "first": "05:30",
    "last": "23:50",
-   "headway_min": 16,
-   "down_offset_min": 7.5,
-   "up_offset_min": 13.0,
+   "headway_min": 4.0,
+   "down_offset_min": 3.0,
+   "up_offset_min": 2.0,
    "dwell_sec": 30
   },
   {

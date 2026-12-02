@@ -125,6 +125,26 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 					arrive_dir[sj] = tr.direction
 					arrive_plat[sj] = tr.platform_at(j)
 					via[sj] = { "train": tr, "from_index": i, "to_index": j, "from_station": u }
+			# 순환선: 종착역에서 같은 차량이 다음 구간으로 이어 달리면 그대로 타고 간다
+			var prev := tr
+			var c := tr.continuation
+			var depth := 0
+			while c != null and not c.cancelled and depth < 6:
+				var cs := prev.station_at(prev.last_index())
+				for j in range(1, c.stops.size()):
+					if not c.stops_at_index(j):
+						continue
+					var sj := c.station_at(j)
+					var a := c.arr(j)
+					if a < best.get(sj, INF):
+						best[sj] = a
+						_heap_push(heap, [a, sj])
+						arrive_dir[sj] = c.direction
+						arrive_plat[sj] = c.platform_at(j)
+						via[sj] = { "train": c, "from_index": 0, "to_index": j, "from_station": cs }
+				prev = c
+				c = c.continuation
+				depth += 1
 
 	if goal.is_empty():
 		return { "arrival": INF, "legs": [] }

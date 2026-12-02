@@ -38,6 +38,7 @@ func _initialize() -> void:
 	_test_lines()
 	_test_phone_line_map()
 	_test_branch_announcement()
+	_test_loop_continuation()
 	_test_section_closure()
 	_test_hardcore_platforms()
 	_test_boss_battle()
@@ -450,6 +451,18 @@ func _test_operation_rules() -> void:
 	_check_rules(sch, "구로 20분 장애 후")
 
 
+## l이 i역을 떠난 뒤 t까지 그 역에 다른 완행이 들어왔는지 (그렇다면 급행은 l "바로 뒤"가 아니었다)
+func _local_between(sch: TrainScheduler, l: Train, i: int, t: float) -> bool:
+	var sid := l.station_at(i)
+	for m in sch.trains:
+		if m == l or m.is_express() or m.direction != l.direction:
+			continue
+		var j := m.index_of(sid)
+		if j > 0 and m.arr(j) > l.dep(i) and m.arr(j) <= t:
+			return true
+	return false
+
+
 func _test_express_overtake() -> void:
 	print("[급행 추월]")
 	var sch := TrainScheduler.new(_net)
@@ -515,7 +528,7 @@ func _test_express_overtake() -> void:
 				# 완행이 떠난 직후(앞 역에 이미 와 있던) 급행이 바로 따라붙었다면 대피를 놓친 것
 				elif e.arr(k) > l.dep(i) and e.arr(k) - l.dep(i) < TrainScheduler.FOLLOW_GAP_SEC + 30.0 \
 						and e.station_at(k - 1) == l.station_at(i - 1) and e.dep(k - 1) < l.dep(i) - 60.0 \
-						and l.hold_reason(i) != "express":
+						and l.hold_reason(i) != "express" and not _local_between(sch, l, i, e.arr(k)):
 					missed += 1
 			if passed_here > 0:
 				yields += 1
@@ -1306,7 +1319,7 @@ func _test_branch_announcement() -> void:
 	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null,
 			{ "start": "l5_yeouido", "destination": "l5_macheon", "start_time": "08:00", "start_direction": "down" }, 4, "normal")
 	var cases := [["L_INCHEON", Train.Dir.DOWN, "guro", "천안"], ["L5_HANAM", Train.Dir.DOWN, "l5_gangdong", "마천"],
-			["L5_MACHEON", Train.Dir.DOWN, "l5_gangdong", "하남검단산"], ["L2_LOOP_A", Train.Dir.DOWN, "l2_sindorim", "까치산"]]
+			["L5_MACHEON", Train.Dir.DOWN, "l5_gangdong", "하남검단산"], ["L2_LOOP_C", Train.Dir.DOWN, "l2_sindorim", "까치산"]]
 	for c: Array in cases:
 		var text := ""
 		for tr in s.scheduler.trains:
@@ -1321,6 +1334,47 @@ func _test_branch_announcement() -> void:
 			plain = s._next_stop_announcement(tr, tr.index_of("l3_anguk"))
 			break
 	check(not plain.contains("방면으로 가실"), "갈라지지 않는 역에서는 갈아타라는 안내가 없다")
+	s.dispose()
+
+
+func _test_loop_continuation() -> void:
+	print("[2호선 순환 이어 달리기]")
+	var s := GameSession.new()
+	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null,
+			{ "start": "l2_cityhall", "destination": "l2_jamsil", "start_time": "08:00", "start_direction": "down" }, 5, "normal")
+	var linked := 0
+	var loops := 0
+	var bad := 0
+	for tr in s.scheduler.trains:
+		if not tr.service.loop or tr.arr(0) < s.start_sec or tr.arr(0) > s.start_sec + 3600.0:
+			continue
+		loops += 1
+		var c := tr.continuation
+		if c != null:
+			linked += 1
+			if c.station_at(0) != tr.station_at(tr.last_index()) or c.dep(0) < tr.arr(tr.last_index()) + 20.0 or c.dest_label != tr.dest_label:
+				bad += 1
+	check(loops > 0 and linked == loops and bad == 0, "순환 열차는 모두 다음 구간으로 이어 달린다 (%d/%d, 어긋남 %d)" % [linked, loops, bad])
+	# 플레이어: 시청에서 외선순환을 타고 내리지 않으면 잠실까지 그대로 간다 (구간 경계 을지로입구·구의를 지나도)
+	var steps := 0
+	var got_off := false
+	var vehicles := {}
+	while not s.is_finished() and steps < 20000:
+		if not s.squeeze.is_empty():
+			s.squeeze_press()
+		elif s.player_state == GameSession.PlayerState.ON_TRAIN and s.is_destination(s.station_id) and s.can_alight():
+			s.alight()
+		elif s.player_state == GameSession.PlayerState.ON_PLATFORM:
+			if not vehicles.is_empty():
+				got_off = true
+			for tr in s.boardable_trains():
+				s.board(tr)
+				break
+		if s.train != null:
+			vehicles[s.train.vehicle_id()] = true
+		s.advance_game_time(1.0)
+		steps += 1
+	check(s.success and not got_off and vehicles.size() == 1, "시청→잠실 외선순환 한 차량으로 도착 (%s, 차량 %d대)" % [s.finish_reason, vehicles.size()])
 	s.dispose()
 
 
