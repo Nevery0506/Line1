@@ -572,8 +572,7 @@ func _draw_platform(r: Rect2, a: float, station_name: String, under: bool = true
 		# 지상역: 하늘 + 지붕(캐노피) + 가는 기둥 + 뒤쪽 난간
 		var sky := _sky_color()
 		draw_rect(r, sky)
-		var far := Rect2(r.position.x, r.end.y - 22, r.size.x, 10)
-		draw_rect(far, sky.darkened(0.3))
+		StationArt.draw_city(self, Rect2(r.position.x, r.position.y + 6, r.size.x, r.size.y - 19), -a * 0.2, -a * 0.45, sky)
 		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 5), Color("59606b"))
 		draw_rect(Rect2(r.position.x, r.position.y + 5, r.size.x, 1), Color("3a3f48"))
 		var x2 := a + k0 * 80.0
@@ -655,17 +654,9 @@ func _update_env(tr: Train, t: float) -> void:
 func _draw_scenery(r: Rect2) -> void:
 	var sky := _sky_color()
 	draw_rect(r, sky)
-	var far := _scroll * 0.25
-	var k := int(floor((r.position.x + far) / 24.0))
-	var bx := k * 24.0 - far
-	while bx < r.end.x:
-		var bh := 8.0 + float(absi(k * 7919) % 17)
-		var x0 := maxf(bx, r.position.x)
-		var x1 := minf(bx + 22.0, r.end.x)
-		if x1 > x0:
-			draw_rect(Rect2(x0, r.end.y - bh - 6, x1 - x0, bh), sky.darkened(0.35))
-		bx += 24.0
-		k += 1
+	# 빌딩 숲 두 겹 (먼 층은 천천히, 가까운 층은 조금 빠르게)
+	StationArt.draw_city(self, Rect2(r.position.x, _win_top() - 2.0, r.size.x, r.end.y - 6.0 - _win_top() + 2.0).intersection(r),
+			_scroll * 0.18, _scroll * 0.45, sky)
 	var near := _scroll * 1.6
 	var pk := int(floor((r.position.x + near) / 70.0))
 	var px := pk * 70.0 - near
@@ -723,8 +714,9 @@ func _draw_passing(r: Rect2) -> void:
 		StationArt.draw_bricks(self, r, -_scroll * 1.6)
 		draw_rect(Rect2(r.position.x, r.position.y + 10, r.size.x, 6), lc)
 	else:
-		var sky := _sky_color()   # 지상 통과역: 하늘과 지붕
+		var sky := _sky_color()   # 지상 통과역: 하늘·빌딩과 지붕
 		draw_rect(r, sky)
+		StationArt.draw_city(self, Rect2(r.position.x, r.position.y + 5, r.size.x, r.size.y - 11), _scroll * 0.18, _scroll * 0.45, sky)
 		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 5), Color("59606b"))
 	if not under:
 		var x := -fmod(_scroll * 1.6, 28.0)

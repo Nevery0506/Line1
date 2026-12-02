@@ -97,3 +97,94 @@ static func draw_band_label(ci: CanvasItem, band: Rect2, x: float, right_align: 
 	cx += tw
 	if arrow == "→":
 		ci.draw_string(font, Vector2(cx + 3, cy + 4), arrow, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+
+
+# ── 지상 풍경: 빌딩 숲 ───────────────────────────────────────
+
+## 도시 스카이라인 두 겹. far_off/mid_off: 먼 층·가까운 층의 가로 이동량(달리는 동안 서로 다른 속도로 흐른다).
+## 건물마다 높이·폭·종류(아파트·사무 빌딩·낮은 상가)·옥상(물탱크·안테나)·창문이 정해져 있고, 밤에는 창문 일부가 켜진다.
+static func draw_city(ci: CanvasItem, r: Rect2, far_off: float, mid_off: float, sky: Color, seed: int = 0) -> void:
+	if r.size.x <= 0.0 or r.size.y <= 0.0:
+		return
+	var night := clampf((0.55 - sky.v) / 0.3, 0.0, 1.0)
+	_city_layer(ci, r, far_off, 26.0, 0.42, 0.95, sky.lerp(Color("5d6b80"), 0.35).darkened(0.12), seed + 101, night * 0.6, false)
+	_city_layer(ci, r, mid_off, 34.0, 0.22, 0.78, sky.lerp(Color("3f4756"), 0.62), seed + 7, night, true)
+
+
+static func _h(k: int, salt: int) -> int:
+	return absi((k * 73856093) ^ (salt * 19349663) ^ 0x5bd1e995) % 1000
+
+
+static func _city_layer(ci: CanvasItem, r: Rect2, off: float, slot: float, hmin: float, hmax: float, base: Color, salt: int, night: float, detail: bool) -> void:
+	var k := int(floor((r.position.x + off) / slot)) - 1
+	var x := k * slot - off
+	while x < r.end.x:
+		var h1 := _h(k, salt)
+		var h2 := _h(k, salt + 1)
+		var kind := h2 % 4            # 0·1 사무 빌딩, 2 아파트, 3 낮은 상가
+		var bw := slot * (0.55 + float(h1 % 40) / 100.0)
+		var frac := hmin + (hmax - hmin) * float(h2 % 100) / 100.0
+		if kind == 3:
+			frac *= 0.55
+		var bh := roundf(r.size.y * frac)
+		var bx := roundf(x + (slot - bw) * 0.5)
+		var top := r.end.y - bh
+		var c := base.darkened(float(h1 % 3) * 0.05)
+		_rect(ci, Rect2(bx, top, bw, bh), r, c)
+		if detail:
+			_building_detail(ci, Rect2(bx, top, bw, bh), r, c, kind, h1, night)
+		elif h1 % 5 == 0:
+			_rect(ci, Rect2(bx + bw * 0.5, top - 5, 1, 5), r, c)   # 먼 빌딩 안테나
+		x += slot
+		k += 1
+
+
+static func _building_detail(ci: CanvasItem, b: Rect2, clip: Rect2, c: Color, kind: int, h: int, night: float) -> void:
+	var win := c.lightened(0.18)
+	var lit := Color("ffd77a")
+	# 옥상: 테두리, 물탱크 또는 안테나
+	_rect(ci, Rect2(b.position.x, b.position.y, b.size.x, 1), clip, c.lightened(0.12))
+	if h % 3 == 0:
+		_rect(ci, Rect2(b.position.x + 3, b.position.y - 4, 6, 4), clip, c.darkened(0.1))
+	elif h % 3 == 1:
+		_rect(ci, Rect2(b.end.x - 5, b.position.y - 7, 1, 7), clip, c.darkened(0.1))
+	match kind:
+		2:
+			# 아파트: 층마다 가로 줄(복도·베란다)과 동 번호 자리
+			var y := b.position.y + 4
+			var floor_i := 0
+			while y < b.end.y - 2:
+				_rect(ci, Rect2(b.position.x + 1, y, b.size.x - 2, 1), clip, c.lightened(0.1))
+				if night > 0.0:
+					var wx := b.position.x + 2
+					var col := 0
+					while wx < b.end.x - 3:
+						if (h + floor_i * 7 + col * 13) % 5 < 2:
+							_rect(ci, Rect2(wx, y - 2, 2, 2), clip, win.lerp(lit, night))
+						wx += 4
+						col += 1
+				y += 3
+				floor_i += 1
+		3:
+			# 낮은 상가: 간판 띠
+			_rect(ci, Rect2(b.position.x + 1, b.position.y + 2, b.size.x - 2, 2), clip, Color("c94f4f") if h % 2 == 0 else Color("3f7fbf"))
+		_:
+			# 사무 빌딩: 창문 격자
+			var wy := b.position.y + 3
+			var row := 0
+			while wy < b.end.y - 3:
+				var wx := b.position.x + 2
+				var col := 0
+				while wx < b.end.x - 2:
+					var on := night > 0.0 and (h + row * 31 + col * 17) % 9 < 3
+					_rect(ci, Rect2(wx, wy, 1, 2), clip, win.lerp(lit, night) if on else win)
+					wx += 3
+					col += 1
+				wy += 4
+				row += 1
+
+
+static func _rect(ci: CanvasItem, rr: Rect2, clip: Rect2, c: Color) -> void:
+	var x := rr.intersection(clip)
+	if x.size.x > 0.0 and x.size.y > 0.0:
+		ci.draw_rect(x, c)

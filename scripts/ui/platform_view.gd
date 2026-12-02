@@ -250,9 +250,8 @@ func _draw() -> void:
 		# 지상역: 하늘·먼 건물, 지붕(캐노피)과 기둥, 선로 건너편 난간
 		var sky := _sky_color()
 		draw_rect(Rect2(0, 0, w, floor_y), sky)
-		for k in int(w / 26.0) + 1:
-			var bh := 10.0 + float(absi(k * 7919 + hash(session.station_id)) % 22)
-			draw_rect(Rect2(k * 26.0, track_top - bh + 8.0, 24, bh), sky.darkened(0.3))
+		var seed := absi(hash(session.station_id)) % 997   # 역마다 다른 동네 풍경
+		StationArt.draw_city(self, Rect2(0, 12, w, track_top - 4), float(seed * 13 % 400), float(seed * 29 % 600), sky, seed)
 		draw_rect(Rect2(0, track_top + 6, w, 2), Color("8a9099"))      # 건너편 난간
 		draw_rect(Rect2(0, track_top + 12, w, 1), Color("8a9099"))
 		draw_rect(Rect2(0, floor_y - 10, w, 10), Color("4a4f57"))       # 자갈·선로
