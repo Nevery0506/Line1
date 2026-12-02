@@ -1,5 +1,5 @@
 {
   "_comment": "의견 보내기 중계 서버 주소. 비어 있으면 브라우저로 GitHub 글쓰기 창을 연다. 설정 방법: tools/feedback-relay/README.md",
-  "relay_url": "",
+  "relay_url": "https://line1-feedback.kmh5177.workers.dev/",
   "key": ""
 }
