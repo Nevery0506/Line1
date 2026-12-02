@@ -408,6 +408,8 @@ func _check_rules(sch: TrainScheduler, label: String) -> void:
 	var seg := {}
 	var st := {}
 	for tr in sch.trains:
+		if tr.is_limited():
+			continue   # 특급은 시간표 그대로 달리고 다른 열차가 비켜 준다 (이 규칙 밖)
 		if tr.dep(tr.last_index()) + 60.0 > sch.sim_until:
 			continue   # 시뮬레이션 끝(게임이 보지 않는 시간) 뒤까지 달리는 열차는 빼고 본다
 		for i in tr.last_index():

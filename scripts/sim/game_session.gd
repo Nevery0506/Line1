@@ -196,6 +196,10 @@ func _on_limited() -> bool:
 ## 특급 계통을 만든다: 실제 노선은 1호선 끝에서 끝까지(소요산↔신창 또는 소요산↔인천), 가상 노선은 본선 끝에서 갈래 끝까지.
 ## 미션 출발역·목적지를 지나는 쪽을 고른다. 정차역은 급행 정차역의 약 1/3 (양 끝·환승역 먼저).
 func _setup_limited() -> void:
+	# 같은 노선망을 다음 판에서도 쓸 수 있으니, 전에 남은 특급 계통은 먼저 뺀다
+	for sp in network.services.duplicate():
+		if sp.is_limited():
+			network.services.erase(sp)
 	var cands: Array = []
 	if network.has_station("soyosan") and network.has_station("sinchang"):
 		cands = [["soyosan", "seoul", "guro", "sinchang"], ["soyosan", "seoul", "guro", "incheon"]]
@@ -334,6 +338,8 @@ func ticket_for(tr: Train, from_id: String) -> Dictionary:
 
 ## 세션이 끝날 때 메모리 정리
 func dispose() -> void:
+	if limited != null and network != null:
+		network.services.erase(limited)   # 노선망을 다음 판에서 다시 써도 특급이 남지 않게
 	if scheduler != null:
 		scheduler.dispose()
 	train = null
