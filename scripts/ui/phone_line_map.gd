@@ -2,7 +2,7 @@ class_name PhoneLineMap
 extends Control
 ## 휴대전화 노선도 (시안 C-2): 호선 하나를 크게 보여 주는 "노선 띠".
 ##   맨 위: 호선 탭 (① ② ⑨)  ·  왼쪽: 전체 미니맵, 또는 누른 역의 시간표  ·  오른쪽: 고른 호선의 노선 띠
-## - 1·9호선: 구간(chain)마다 한 줄씩 펼치고 갈라지는 곳은 비스듬히 이어진다. 끌거나 휠로 좌우 이동.
+## - 1·3~9호선: 구간(chain)마다 한 줄씩 펼치고 갈라지는 곳은 비스듬히 이어진다. 끌거나 휠로 좌우 이동.
 ## - 2호선: 순환선은 둥근 사각형, 지선은 안쪽으로 짧게.
 ## - 역을 누르면 왼쪽이 그 역 시간표로 바뀐다(방향 고르기, 다음 열차 7편, 환승 호선 눌러 이동). ✕를 누르면 다시 미니맵.
 ## - 열차: 완행 주황, 급행 보라, 묶인 열차 빨간 깜빡임, 내 열차 노랑. 급행 정차역은 역 아래 빨간 점.
@@ -382,9 +382,18 @@ func _draw_tabs() -> void:
 	var net := session.network
 	var x := 2.0
 	x = _chip(x, 1, "전체", INK, line == ALL, "line", ALL)
-	for l in net.lines():
-		x = _chip(x, 1, "%s %s호선" % [RailNetwork.LINE_BADGE.get(l, l), l], RailNetwork.LINE_COLORS.get(l, INK), l == line, "line", l)
+	var ls := net.lines()
+	for l in ls:
+		# 호선이 많으면 동그라미 번호만 (고른 호선은 "④ 4호선"으로)
+		var label := "%s %s호선" % [RailNetwork.LINE_BADGE.get(l, l), l]
+		if ls.size() > 4 and l != line:
+			label = str(RailNetwork.LINE_BADGE.get(l, l))
+		x = _chip(x, 1, label, RailNetwork.LINE_COLORS.get(l, INK), l == line, "line", l)
 	var hint := "역 누르기: 시간표 · 끌기: 이동 · 휠: 확대" if line == ALL else "역 누르기: 시간표 · 끌기/휠: 이동 · ←/→ 호선"
+	if _tw(hint) + 8 > size.x - x:
+		hint = "끌기: 이동 · 휠: 확대" if line == ALL else "←/→ 호선"
+	if _tw(hint) + 8 > size.x - x:
+		return
 	draw_rect(Rect2(size.x - _tw(hint) - 4, 1, _tw(hint) + 4, 12), BG)
 	_text(Vector2(size.x - _tw(hint) - 2, 2), hint, DIM)
 
@@ -427,14 +436,31 @@ func _draw_minimap(r: Rect2) -> void:
 			var cs: PackedStringArray = c["stations"]
 			for k in cs.size() - 1:
 				draw_line(P.call(cs[k]), P.call(cs[k + 1]), RED, 3.0)
-	# 환승역 이름
+	# 환승역 이름 (겹치면 건너뛴다)
+	var placed: Array = []
 	for sid: String in net.map_pos:
-		if net.line_of(sid) != line or net.transfer_targets(sid).is_empty():
+		if net.line_of(sid) != line or (net.transfer_targets(sid).is_empty() and not net.is_branch(sid)):
 			continue
 		var q: Vector2 = P.call(sid)
-		if clip.has_point(q):
-			draw_circle(q, 2.5, INK)
-			_text(q + Vector2(3, -9), net.station_name(sid), Color("4b5563"))
+		if not clip.has_point(q):
+			continue
+		draw_circle(q, 2.5, INK)
+		var nm := net.station_name(sid)
+		var w := _tw(nm)
+		for lo: Vector2 in [Vector2(3, -10), Vector2(3, 1), Vector2(-3 - w, -10), Vector2(-3 - w, 1)]:
+			var rect := Rect2(q + lo, Vector2(w, 10))
+			if not clip.encloses(rect):
+				continue
+			var free := true
+			for pr: Rect2 in placed:
+				if pr.intersects(rect):
+					free = false
+					break
+			if free:
+				placed.append(rect)
+				draw_rect(rect.grow(1), Color(PANEL, 0.85))
+				_text(rect.position, nm, Color("4b5563"))
+				break
 	var on := fmod(_blink, 0.6) < 0.35
 	var me: Vector2 = P.call(_here())
 	if on and clip.has_point(me):
@@ -589,7 +615,7 @@ func _draw_strip() -> void:
 		var p := strip_point(sid)
 		if p == Vector2.INF or p.x < r.position.x - 30 or p.x > r.end.x + 30:
 			continue
-		var tf := not net.transfer_targets(sid).is_empty()
+		var tf := not net.transfer_targets(sid).is_empty() or net.is_branch(sid)
 		if tf:
 			draw_circle(p, 4.5, INK)
 			draw_circle(p, 3.0, Color.WHITE)
@@ -675,7 +701,7 @@ func _label_rank(sid: String) -> int:
 		return 0
 	if sid == _here() or sid == session.destination_id:
 		return 1
-	if not session.network.transfer_targets(sid).is_empty():
+	if not session.network.transfer_targets(sid).is_empty() or session.network.is_branch(sid):
 		return 2
 	return 5
 
@@ -711,9 +737,9 @@ func _world_base_scale() -> float:
 		if d > 0.0001:
 			ds.append(d)
 	if ds.is_empty():
-		return 24.0
+		return 30.0
 	ds.sort()
-	return 24.0 / float(ds[ds.size() / 2])
+	return 30.0 / float(ds[ds.size() / 2])
 
 
 func _world_focus(sid: String) -> void:
@@ -759,7 +785,7 @@ func _draw_world(r: Rect2) -> void:
 		var b := world_point(link[1])
 		if not Rect2(a, Vector2.ZERO).expand(b).grow(4).intersects(clip):
 			continue
-		draw_line(a, b, net.line_color(link[0]), 3.0)
+		draw_line(a, b, net.line_color(link[0]), 3.0 if _wv_scale >= _world_base_scale() * 0.75 else 2.0)
 	# 열차 사고 통제 구간
 	if on:
 		for c: Dictionary in session.scheduler.active_closures(session.clock.time_sec):
@@ -782,7 +808,7 @@ func _draw_world(r: Rect2) -> void:
 		var q := world_point(sid)
 		if not clip.grow(-2).has_point(q):
 			continue
-		var xfer := g.size() > 1 or not net.transfer_targets(sid).is_empty()
+		var xfer := g.size() > 1 or not net.transfer_targets(sid).is_empty() or net.is_branch(sid)
 		if xfer:
 			draw_circle(q, 4.5, INK)
 			draw_circle(q, 3.0, Color.WHITE)
@@ -810,7 +836,8 @@ func _draw_world(r: Rect2) -> void:
 		named[nm] = q
 		var rect := Rect2()
 		var ok := false
-		for off: Vector2 in [Vector2(5, -11), Vector2(5, 2), Vector2(-5 - w, -11), Vector2(-5 - w, 2)]:
+		for off: Vector2 in [Vector2(5, -11), Vector2(5, 2), Vector2(-5 - w, -11), Vector2(-5 - w, 2),
+				Vector2(-w * 0.5, -15), Vector2(-w * 0.5, 6), Vector2(6, -5), Vector2(-6 - w, -5)]:
 			rect = Rect2(q + off, Vector2(w, 10))
 			if not clip.encloses(rect):
 				continue
@@ -827,8 +854,11 @@ func _draw_world(r: Rect2) -> void:
 		var col := INK if int(lb[0]) <= 1 else DIM
 		if lb[1] == selected:
 			col = RED
-		draw_rect(rect.grow(1), Color(BG, 0.85))
+		draw_rect(rect.grow(1), Color(BG, 0.9))
 		_text(rect.position, nm, col)
+		if int(lb[0]) <= 1:
+			_text(rect.position + Vector2(1, 0), nm, col)   # 환승역·내 역은 굵게
+			placed[placed.size() - 1] = rect.grow_individual(0, 0, 1, 0)
 	# 나 · 목적지
 	var me := world_point(here)
 	if on and clip.has_point(me):

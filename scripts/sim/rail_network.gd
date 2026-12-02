@@ -26,8 +26,9 @@ var _quad: Dictionary = {}                    ## "a|b" -> true: 급행선·완�
 const TRANSFER_MIN_SEC := 120.0
 const TRANSFER_MAX_SEC := 300.0
 ## 호선별 색
-const LINE_COLORS := { "1": Color("0052a4"), "2": Color("00a84d"), "9": Color("bdb092") }
-const LINE_BADGE := { "1": "①", "2": "②", "9": "⑨" }
+const LINE_COLORS := { "1": Color("0052a4"), "2": Color("00a84d"), "3": Color("ef7c1c"), "4": Color("00a5de"),
+		"5": Color("996cac"), "6": Color("cd7c2f"), "7": Color("747f00"), "8": Color("e6186c"), "9": Color("bdb092") }
+const LINE_BADGE := { "1": "①", "2": "②", "3": "③", "4": "④", "5": "⑤", "6": "⑥", "7": "⑦", "8": "⑧", "9": "⑨" }
 
 static func load_from_files(stations_path: String, services_path: String) -> RailNetwork:
 	return from_data(JsonUtil.read(stations_path), JsonUtil.read(services_path))
@@ -215,7 +216,7 @@ func platform_summary(station_id: String, direction: int, platform: int) -> Stri
 	return " · ".join(parts) if not parts.is_empty() else "서는 열차 없음"
 
 
-## 호선 ("1", "2", "9"). 가상 노선은 "1"
+## 호선 ("1"~"9"). 가상 노선의 본선·갈래는 "1"
 func line_of(station_id: String) -> String:
 	if not stations.has(station_id):
 		return "1"
@@ -230,7 +231,7 @@ func line_badge(station_id: String) -> String:
 	return LINE_BADGE.get(line_of(station_id), "①")
 
 
-## 이 노선망에 있는 호선들 ("1", "2", "9" 순서)
+## 이 노선망에 있는 호선들 (번호 순서)
 func lines() -> Array[String]:
 	var out: Array[String] = []
 	for sid: String in stations:
@@ -238,6 +239,33 @@ func lines() -> Array[String]:
 		if not out.has(l):
 			out.append(l)
 	out.sort()
+	return out
+
+
+## 노선이 갈라지는 역 (한 방향으로 갈 수 있는 다음 역이 둘 이상) — 환승역처럼 다룬다
+func is_branch(station_id: String) -> bool:
+	return next_stations(station_id, Train.Dir.DOWN).size() > 1 or next_stations(station_id, Train.Dir.UP).size() > 1
+
+
+## station_id에서 direction 방향으로 next_id가 아닌 갈래로 가는 열차들의 행선지 ("천안", "신창" …)
+## 갈래마다 [다음 역, 행선지들] 목록
+func branch_destinations(station_id: String, direction: int, next_id: String) -> Array:
+	var out: Array = []
+	for o: String in next_stations(station_id, direction):
+		if o == next_id:
+			continue
+		var labels: Array = []
+		for sp: ServicePattern in services:
+			var r := sp.route_for(direction)
+			for k in r.size() - 1:
+				if r[k] == station_id and r[k + 1] == o:
+					var labs := sp.down_labels if direction == Train.Dir.DOWN else sp.up_labels
+					for lb: String in labs:
+						if not labels.has(lb):
+							labels.append(lb)
+					break
+		if not labels.is_empty():
+			out.append([o, labels])
 	return out
 
 

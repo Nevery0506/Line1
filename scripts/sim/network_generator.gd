@@ -299,6 +299,21 @@ static func make_mission(net: RailNetwork, rng: RandomNumberGenerator) -> Dictio
 
 # ── 내부 ───────────────────────────────────────────────────
 
+static var _real_cache: Dictionary = {}
+
+## 실제 노선(1~9호선) 역 이름: 가상 노선에 실제 역 이름이 나오지 않게
+static func _real_names() -> Dictionary:
+	if _real_cache.is_empty():
+		_real_cache["-"] = true
+		var f := FileAccess.open("res://data/stations.json", FileAccess.READ)
+		if f != null:
+			var d: Variant = JSON.parse_string(f.get_as_text())
+			if d is Dictionary:
+				for st: Dictionary in (d as Dictionary).get("stations", []):
+					_real_cache[str(st.get("name", ""))] = true
+	return _real_cache
+
+
 static func _names(rng: RandomNumberGenerator, used: Dictionary, count: int) -> Array:
 	var out: Array = []
 	var guard := 0
@@ -316,7 +331,7 @@ static func _names(rng: RandomNumberGenerator, used: Dictionary, count: int) -> 
 		if n.length() < 2:
 			n += SYLLABLES[rng.randi_range(0, SYLLABLES.size() - 1)]
 		n += SUFFIXES[rng.randi_range(0, SUFFIXES.size() - 1)]
-		if n.length() > 5 or used.has(n) or BAD_NAMES.has(n) or n.ends_with("역"):
+		if n.length() > 5 or used.has(n) or BAD_NAMES.has(n) or _real_names().has(n) or n.ends_with("역"):
 			continue
 		used[n] = true
 		out.append(n)

@@ -490,6 +490,279 @@
    "up_offset_min": 7,
    "dwell_sec": 30,
    "run_factor": 0.74
+  },
+  {
+   "id": "L3_LOCAL",
+   "kind": "local",
+   "line": "3",
+   "route": [
+    "l3_daehwa",
+    "l3_ogeum"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "오금"
+   ],
+   "up_labels": [
+    "대화"
+   ],
+   "first": "05:30",
+   "last": "23:40",
+   "headway_min": 7,
+   "down_offset_min": 1,
+   "up_offset_min": 4,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L3_GUPABAL",
+   "kind": "local",
+   "line": "3",
+   "route": [
+    "l3_gupabal",
+    "l3_ogeum"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "오금"
+   ],
+   "up_labels": [
+    "구파발"
+   ],
+   "first": "06:00",
+   "last": "22:30",
+   "headway_min": 14,
+   "down_offset_min": 5,
+   "up_offset_min": 9,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L4_LOCAL",
+   "kind": "local",
+   "line": "4",
+   "route": [
+    "l4_jinjeop",
+    "l4_oido"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "오이도"
+   ],
+   "up_labels": [
+    "진접"
+   ],
+   "first": "05:30",
+   "last": "23:30",
+   "headway_min": 12,
+   "down_offset_min": 0,
+   "up_offset_min": 5,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L4_ANSAN",
+   "kind": "local",
+   "line": "4",
+   "route": [
+    "l4_danggogae",
+    "l4_ansan"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "안산"
+   ],
+   "up_labels": [
+    "당고개"
+   ],
+   "first": "05:40",
+   "last": "23:20",
+   "headway_min": 12,
+   "down_offset_min": 6,
+   "up_offset_min": 11,
+   "dwell_sec": 30
+  },
+  {
+   "id": "E4_EXPRESS",
+   "kind": "express",
+   "line": "4",
+   "route": [
+    "l4_jinjeop",
+    "l4_oido"
+   ],
+   "stops": [
+    "l4_jinjeop",
+    "l4_danggogae",
+    "l4_nowon",
+    "l4_changdong",
+    "l4_suyu",
+    "l4_miasageori",
+    "l4_sungshin_women_s_univ",
+    "l4_hyehwa",
+    "l4_dongdaemun",
+    "l4_dongdaemun_history_culture_park",
+    "l4_chungmuro",
+    "l4_seoul_station",
+    "l4_samgakji",
+    "l4_ichon",
+    "l4_dongjak",
+    "l4_chongshin_univ_isu",
+    "l4_sadang",
+    "l4_gwacheon",
+    "l4_indeogwon",
+    "l4_beomgye",
+    "l4_geumjeong",
+    "l4_sanbon",
+    "l4_sangnoksu",
+    "l4_jungang",
+    "l4_choji",
+    "l4_ansan",
+    "l4_jeongwang",
+    "l4_oido"
+   ],
+   "down_labels": [
+    "오이도"
+   ],
+   "up_labels": [
+    "진접"
+   ],
+   "first": "06:00",
+   "last": "22:30",
+   "headway_min": 20,
+   "down_offset_min": 9,
+   "up_offset_min": 15,
+   "dwell_sec": 30,
+   "run_factor": 0.78
+  },
+  {
+   "id": "L5_HANAM",
+   "kind": "local",
+   "line": "5",
+   "route": [
+    "l5_banghwa",
+    "l5_hanam_geomdansan"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "하남검단산"
+   ],
+   "up_labels": [
+    "방화"
+   ],
+   "first": "05:30",
+   "last": "23:40",
+   "headway_min": 10,
+   "down_offset_min": 0,
+   "up_offset_min": 3,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L5_MACHEON",
+   "kind": "local",
+   "line": "5",
+   "route": [
+    "l5_banghwa",
+    "l5_gangdong",
+    "l5_macheon"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "마천"
+   ],
+   "up_labels": [
+    "방화"
+   ],
+   "first": "05:35",
+   "last": "23:30",
+   "headway_min": 10,
+   "down_offset_min": 5,
+   "up_offset_min": 8,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L6_LOCAL",
+   "kind": "local",
+   "line": "6",
+   "route": [
+    "l6_gusan",
+    "l6_sinnae"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "신내"
+   ],
+   "up_labels": [
+    "응암순환"
+   ],
+   "first": "05:30",
+   "last": "23:30",
+   "headway_min": 8,
+   "down_offset_min": 2,
+   "up_offset_min": 6,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L7_LOCAL",
+   "kind": "local",
+   "line": "7",
+   "route": [
+    "l7_jangam",
+    "l7_seongnam"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "석남"
+   ],
+   "up_labels": [
+    "장암"
+   ],
+   "first": "05:30",
+   "last": "23:30",
+   "headway_min": 8,
+   "down_offset_min": 0,
+   "up_offset_min": 4,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L7_ONSU",
+   "kind": "local",
+   "line": "7",
+   "route": [
+    "l7_dobongsan",
+    "l7_onsu"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "온수"
+   ],
+   "up_labels": [
+    "도봉산"
+   ],
+   "first": "06:00",
+   "last": "22:30",
+   "headway_min": 16,
+   "down_offset_min": 6,
+   "up_offset_min": 10,
+   "dwell_sec": 30
+  },
+  {
+   "id": "L8_LOCAL",
+   "kind": "local",
+   "line": "8",
+   "route": [
+    "l8_byeollae",
+    "l8_moran"
+   ],
+   "stops": "all",
+   "down_labels": [
+    "모란"
+   ],
+   "up_labels": [
+    "별내"
+   ],
+   "first": "05:30",
+   "last": "23:30",
+   "headway_min": 8,
+   "down_offset_min": 1,
+   "up_offset_min": 5,
+   "dwell_sec": 30
   }
  ]
 }

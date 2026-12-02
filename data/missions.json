@@ -80,6 +80,56 @@
       "destination": "l9_yeouido",
       "start_time": "07:00",
       "time_limit_min": 90
+    },
+    {
+      "id": "m09",
+      "title": "4호선 급행",
+      "description": "사당에서 안산까지. 4호선 급행을 타면 빠르지만, 오늘 급행이 안산 가는 길에 어디어디 설지는 휴대전화로 확인하자.",
+      "start": "l4_sadang",
+      "start_direction": "down",
+      "destination": "l4_ansan",
+      "start_time": "07:30",
+      "time_limit_min": 70
+    },
+    {
+      "id": "m10",
+      "title": "고속터미널 환승",
+      "description": "연신내에서 강남구청까지. 3호선으로 내려와 고속터미널에서 7호선으로 갈아타자. 고속터미널은 환승 통로가 길다.",
+      "start": "l3_yeonsinnae",
+      "start_direction": "down",
+      "destination": "l7_gangnam_gu_office",
+      "start_time": "08:00",
+      "time_limit_min": 60
+    },
+    {
+      "id": "m11",
+      "title": "5호선 갈림길",
+      "description": "여의도에서 마천까지. 5호선은 강동에서 하남행과 마천행으로 갈린다. 아무 열차나 타면 엉뚱한 곳에 간다!",
+      "start": "l5_yeouido",
+      "start_direction": "down",
+      "destination": "l5_macheon",
+      "start_time": "08:10",
+      "time_limit_min": 60
+    },
+    {
+      "id": "m12",
+      "title": "이태원 가는 길",
+      "description": "석계에서 이태원까지. 1호선에서 6호선으로 갈아타 구불구불 내려가자.",
+      "start": "seokgye",
+      "start_direction": "down",
+      "destination": "l6_itaewon",
+      "start_time": "18:30",
+      "time_limit_min": 50
+    },
+    {
+      "id": "m13",
+      "title": "8호선 출근",
+      "description": "별내에서 문정까지. 새로 이어진 8호선을 타고 쭉 내려가자. 잠실 지나면 금방이다.",
+      "start": "l8_byeollae",
+      "start_direction": "down",
+      "destination": "l8_munjeong",
+      "start_time": "07:50",
+      "time_limit_min": 50
     }
   ]
 }

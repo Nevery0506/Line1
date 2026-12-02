@@ -155,7 +155,8 @@ func setup(net: RailNetwork, villain_director: VillainDirector, mission_data: Di
 
 	network.randomize_transfers(rng)   # 환승 소요시간: 판마다 2~5분
 	scheduler = TrainScheduler.new(network)
-	scheduler.build(start_sec - 3.0 * 3600.0, start_sec + 3.0 * 3600.0, rng)
+	scheduler.sim_until = start_sec + 3.0 * 3600.0   # 그 뒤는 볼 일이 없으니 시뮬레이션하지 않는다 (빠르게)
+	scheduler.build(start_sec - 3.0 * 3600.0, start_sec + 2.5 * 3600.0, rng, 0.25, 180.0, start_sec)
 	scheduler.sync_to(start_sec)
 	scheduler.train_arrived.connect(_on_train_arrived)
 	scheduler.train_departed.connect(_on_train_departed)
@@ -553,7 +554,19 @@ func _next_stop_announcement(tr: Train, j: int) -> String:
 		text += " 이 역은 종착역입니다."
 	else:
 		text += " 이 열차는 %s 열차입니다." % tr.display_name()
+		text += _branch_notice(sid, tr.direction, tr.station_at(j + 1))
 	return text
+
+
+## 노선이 갈라지는 역: 이 열차가 가지 않는 갈래로 갈 손님은 갈아타라고 안내
+func _branch_notice(sid: String, dir: int, next_id: String) -> String:
+	var parts: PackedStringArray = []
+	for b: Array in network.branch_destinations(sid, dir, next_id):
+		var labs: Array = b[1]
+		parts.append("·".join(PackedStringArray(labs.slice(0, 3))))
+	if parts.is_empty():
+		return ""
+	return " %s 방면으로 가실 고객께서는 이번 역에서 내리셔서 열차를 갈아타 주시기 바랍니다." % ", ".join(parts)
 
 
 func _maybe_start_event(where: String = "train") -> void:
@@ -564,10 +577,28 @@ func _maybe_start_event(where: String = "train") -> void:
 	var ev := villains.roll(clock.time_sec, rng, where, crowd_level() * float(VILLAIN_MULT[difficulty]) * float(mods.get("villain", 1.0)))
 	if ev.is_empty():
 		return
+	ev = _localize_event(ev)
 	active_event = ev
 	_last_event_t = clock.time_sec
 	clock.fast = false
 	event_started.emit(ev)
+
+
+## 진상·사건 문구의 {line}을 지금 있는 호선 이름("4호선")으로 바꾼다
+func _localize_event(ev: Dictionary) -> Dictionary:
+	var here := station_id
+	if train != null:
+		here = train.station_at(train.status_at(clock.time_sec)["index"])
+	var ln := "%s호선" % network.line_of(here)
+	var out: Dictionary = ev.duplicate(true)
+	for k in ["text", "name"]:
+		if out.has(k):
+			out[k] = str(out[k]).replace("{line}", ln)
+	for c: Dictionary in out.get("choices", []):
+		for k in ["label", "result"]:
+			if c.has(k):
+				c[k] = str(c[k]).replace("{line}", ln)
+	return out
 
 
 func _tick_platform_events(game_sec: float) -> void:

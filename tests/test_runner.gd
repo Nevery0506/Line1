@@ -37,6 +37,7 @@ func _initialize() -> void:
 	_test_seat_annoy()
 	_test_lines()
 	_test_phone_line_map()
+	_test_branch_announcement()
 	_test_section_closure()
 	_test_hardcore_platforms()
 	_test_boss_battle()
@@ -404,6 +405,8 @@ func _check_rules(sch: TrainScheduler, label: String) -> void:
 	var seg := {}
 	var st := {}
 	for tr in sch.trains:
+		if tr.dep(tr.last_index()) + 60.0 > sch.sim_until:
+			continue   # 시뮬레이션 끝(게임이 보지 않는 시간) 뒤까지 달리는 열차는 빼고 본다
 		for i in tr.last_index():
 			var key := sch._seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track)   # 복복선은 선로별
 			if not seg.has(key):
@@ -1253,7 +1256,10 @@ func _test_phone_line_map() -> void:
 			ok = false
 	check(ok, "2호선 순환선·지선 모든 역이 화면 안에")
 	lm.cycle_line(1)
-	check(lm.line == "9", "←/→로 호선 바꾸기 (2 → 9)")
+	check(lm.line == "3", "←/→로 호선 바꾸기 (2 → 3)")
+	for k in 6:
+		lm.cycle_line(1)
+	check(lm.line == "9", "3호선부터 차례로 9호선까지")
 	lm.cycle_line(1)
 	check(lm.line == PhoneLineMap.ALL, "9호선 다음은 전체 노선도")
 	check(lm._strip_rect().has_point(lm.world_point(lm._here())), "전체 노선도: 내 역이 가운데쯤 보인다")
@@ -1292,6 +1298,30 @@ func _test_phone_line_map() -> void:
 				else:
 					bad += 1
 	check(bad == 0 and shared > 0, "하드코어 노선도: 환승역에서만 교차 (어긋남 %d, 환승 %d)" % [bad, shared])
+
+
+func _test_branch_announcement() -> void:
+	print("[갈라지는 역 안내방송]")
+	var s := GameSession.new()
+	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null,
+			{ "start": "l5_yeouido", "destination": "l5_macheon", "start_time": "08:00", "start_direction": "down" }, 4, "normal")
+	var cases := [["L_INCHEON", Train.Dir.DOWN, "guro", "천안"], ["L5_HANAM", Train.Dir.DOWN, "l5_gangdong", "마천"],
+			["L5_MACHEON", Train.Dir.DOWN, "l5_gangdong", "하남검단산"], ["L2_LOOP_A", Train.Dir.DOWN, "l2_sindorim", "까치산"]]
+	for c: Array in cases:
+		var text := ""
+		for tr in s.scheduler.trains:
+			if tr.service.id == c[0] and tr.direction == c[1] and tr.index_of(c[2]) > 0 and tr.index_of(c[2]) < tr.last_index():
+				text = s._next_stop_announcement(tr, tr.index_of(c[2]))
+				break
+		check(text.contains(c[3]) and text.contains("방면으로 가실 고객께서는") and text.contains("갈아타"), "%s: %s" % [c[2], text])
+	check(s.network.is_branch("guro") and s.network.is_branch("l5_gangdong") and not s.network.is_branch("l3_anguk"), "갈라지는 역은 환승역처럼 표시")
+	var plain := ""
+	for tr in s.scheduler.trains:
+		if tr.service.id == "L3_LOCAL" and tr.index_of("l3_anguk") > 0:
+			plain = s._next_stop_announcement(tr, tr.index_of("l3_anguk"))
+			break
+	check(not plain.contains("방면으로 가실"), "갈라지지 않는 역에서는 갈아타라는 안내가 없다")
+	s.dispose()
 
 
 func _test_section_closure() -> void:

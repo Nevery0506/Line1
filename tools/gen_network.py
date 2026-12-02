@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """노선 데이터(data/stations.json, data/services.json) 생성기.
-1호선 전체(연천~신창·인천·광명·서동탄), 2호선(순환선 + 성수·신정지선, 급행 없음), 9호선(급행 있음).
+1호선 전체(연천~신창·인천·광명·서동탄), 2호선(순환선 + 성수·신정지선, 급행 없음), 3~8호선(4호선은 급행 있음), 9호선(급행 있음).
 주행시간·배차는 게임용 근사치. 역마다 map(노선도 좌표, 대략적인 지리 배치)과 line(호선)을 넣는다.
-같은 이름의 역(시청·신도림·신설동·노량진·당산·종합운동장)은 호선이 달라도 환승역으로 자동 연결된다.
+같은 이름의 역(시청·신도림·종로3가·고속터미널 등)은 호선이 달라도 환승역으로 자동 연결된다.
 실행: python3 tools/gen_network.py
 """
 import json, os
@@ -195,6 +195,361 @@ runs9 = [120, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90
          90, 90, 90, 90, 90, 90, 90, 90, 90]
 chain("line9", 7, ["l9_" + s[0] for s in L9], runs9, "중앙보훈병원", "개화·김포공항")
 
+# ── 3·4·5·6·7·8호선 ──────────────────────────────────
+# 역 좌표: 대략적인 실제 위경도를 노선도 좌표로 옮긴 뒤(기존 1·2·9호선 역에 맞춘 1차 변환 + 가까운 기존 역 기준 보정),
+# 이미 있는 이름의 역(환승역)은 그 자리에 그대로 붙인다. 위경도를 적지 않은 역은 앞뒤 역 사이에 고르게 놓는다.
+ANCHOR_GEO = {
+    "cityhall": (37.5657, 126.9769), "seoul": (37.5547, 126.9707), "yongsan": (37.5299, 126.9648),
+    "noryangjin": (37.5142, 126.9424), "singil": (37.5170, 126.9179), "yeongdeungpo": (37.5156, 126.9073),
+    "sindorim": (37.5088, 126.8913), "guro": (37.5030, 126.8819), "gasan": (37.4815, 126.8826),
+    "geumjeong": (37.3722, 126.9434), "anyang": (37.4016, 126.9228), "onsu": (37.4922, 126.8233),
+    "gaebong": (37.4946, 126.8582), "bucheon": (37.4840, 126.7827), "songnae": (37.4876, 126.7536),
+    "bupyeong": (37.4895, 126.7246), "jongno3": (37.5704, 126.9921), "dongdaemun": (37.5714, 127.0098),
+    "dongmyo": (37.5732, 127.0165), "sinseol": (37.5753, 127.0251), "cheongnyangni": (37.5801, 127.0469),
+    "hoegi": (37.5896, 127.0579), "seokgye": (37.6150, 127.0656), "changdong": (37.6532, 127.0477),
+    "dobongsan": (37.6896, 127.0447),
+    "l2_euljiro3": (37.5663, 126.9910), "l2_euljiro4": (37.5667, 126.9978), "l2_ddp": (37.5652, 127.0079),
+    "l2_sindang": (37.5657, 127.0175), "l2_wangsimni": (37.5612, 127.0371), "l2_seongsu": (37.5446, 127.0559),
+    "l2_konkuk": (37.5404, 127.0702), "l2_gangbyeon": (37.5352, 127.0947), "l2_jamsil": (37.5133, 127.1001),
+    "l2_sports": (37.5110, 127.0736), "l2_samseong": (37.5088, 127.0631), "l2_gangnam": (37.4979, 127.0276),
+    "l2_kyodae": (37.4934, 127.0146), "l2_sadang": (37.4766, 126.9816), "l2_snu": (37.4812, 126.9527),
+    "l2_sillim": (37.4842, 126.9297), "l2_daerim": (37.4925, 126.8949), "l2_guro_digital": (37.4852, 126.9015),
+    "l2_ydp_gucheong": (37.5257, 126.8960), "l2_dangsan": (37.5343, 126.9025), "l2_hapjeong": (37.5496, 126.9139),
+    "l2_hongdae": (37.5571, 126.9245), "l2_sinchon": (37.5552, 126.9369), "l2_chungjeongno": (37.5599, 126.9636),
+    "l2_kkachisan": (37.5317, 126.8466),
+    "l9_gimpo_airport": (37.5622, 126.8013), "l9_magoknaru": (37.5668, 126.8272), "l9_gayang": (37.5614, 126.8544),
+    "l9_yeouido": (37.5216, 126.9243), "l9_dongjak": (37.5028, 126.9796), "l9_express_bus": (37.5049, 127.0049),
+    "l9_sinnonhyeon": (37.5046, 127.0250), "l9_seokchon": (37.5055, 127.1069), "l9_olympic_park": (37.5162, 127.1309),
+    "l9_vhs": (37.5281, 127.1484),
+}
+
+def _fit_affine():
+    # 최소제곱: [x, y] = A · [lon, lat, 1]
+    rows = [(ANCHOR_GEO[s][1], ANCHOR_GEO[s][0], 1.0, by_id[s]["map"]) for s in ANCHOR_GEO]
+    def solve(col):
+        import itertools
+        m = [[0.0] * 3 for _ in range(3)]
+        v = [0.0] * 3
+        for lo, la, one, xy in rows:
+            f = (lo, la, one)
+            for i in range(3):
+                v[i] += f[i] * xy[col]
+                for j in range(3):
+                    m[i][j] += f[i] * f[j]
+        # 가우스 소거
+        for i in range(3):
+            p = max(range(i, 3), key=lambda r: abs(m[r][i]))
+            m[i], m[p] = m[p], m[i]
+            v[i], v[p] = v[p], v[i]
+            for r in range(3):
+                if r != i:
+                    k = m[r][i] / m[i][i]
+                    for c in range(3):
+                        m[r][c] -= k * m[i][c]
+                    v[r] -= k * v[i]
+        return [v[i] / m[i][i] for i in range(3)]
+    return solve(0), solve(1)
+
+AFF = _fit_affine()
+def _aff(lat, lon):
+    return (AFF[0][0] * lon + AFF[0][1] * lat + AFF[0][2], AFF[1][0] * lon + AFF[1][1] * lat + AFF[1][2])
+_RES = [(_aff(*ANCHOR_GEO[s]), (by_id[s]["map"][0] - _aff(*ANCHOR_GEO[s])[0], by_id[s]["map"][1] - _aff(*ANCHOR_GEO[s])[1]))
+        for s in ANCHOR_GEO]
+def geo_xy(lat, lon):
+    p = _aff(lat, lon)
+    sw = sx = sy = 0.0
+    for q, r in _RES:
+        d2 = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2
+        w = 1.0 / (d2 + 0.3) ** 1.5
+        sw += w; sx += w * r[0]; sy += w * r[1]
+    return (p[0] + sx / sw, p[1] + sy / sw)
+
+name_pos = {}
+for d in stations:
+    name_pos.setdefault(d["name"], d["map"])
+
+def slug(en):
+    s = "".join(ch.lower() if ch.isalnum() else "_" for ch in en)
+    while "__" in s:
+        s = s.replace("__", "_")
+    return s.strip("_")
+
+def add_line(line, rows, ext_tf=None):
+    """rows: "한글|English|lat,lon" (위경도 생략 가능). 돌려주는 값: 역 id 목록(하행 순서)"""
+    ext_tf = ext_tf or {}
+    parsed = []
+    for r in rows:
+        parts = r.split("|")
+        name, en = parts[0], parts[1]
+        ll = None
+        fixed = None
+        if len(parts) > 2 and parts[2].startswith("@"):
+            fixed = tuple(float(v) for v in parts[2][1:].split(","))   # 노선도 좌표를 직접 지정
+        elif len(parts) > 2 and parts[2]:
+            ll = tuple(float(v) for v in parts[2].split(","))
+        parsed.append((name, en, ll, fixed))
+    pos = [None] * len(parsed)
+    for i, (name, en, ll, fixed) in enumerate(parsed):
+        if name in name_pos:
+            pos[i] = tuple(name_pos[name])
+        elif fixed:
+            pos[i] = fixed
+        elif ll:
+            pos[i] = geo_xy(*ll)
+    known = [i for i, p in enumerate(pos) if p is not None]
+    assert known and known[0] == 0 and known[-1] == len(pos) - 1, (line, parsed[0][0], parsed[-1][0])
+    for a, b in zip(known, known[1:]):
+        for i in range(a + 1, b):
+            f = (i - a) / (b - a)
+            pos[i] = (pos[a][0] + (pos[b][0] - pos[a][0]) * f, pos[a][1] + (pos[b][1] - pos[a][1]) * f)
+    ids = []
+    for i, (name, en, ll, fixed) in enumerate(parsed):
+        sid = "l%s_%s" % (line, slug(en))
+        st(sid, name, en, pos[i], line, ext_tf.get(name))
+        name_pos.setdefault(name, by_id[sid]["map"])
+        ids.append(sid)
+    return ids
+
+def runs_for(ids, base=120, long_pairs=None):
+    long_pairs = long_pairs or {}
+    out = []
+    for a, b in zip(ids, ids[1:]):
+        pa, pb = by_id[a]["map"], by_id[b]["map"]
+        d = ((pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2) ** 0.5
+        sec = int(round(max(90, min(240, 60 + d * 70)) / 10.0)) * 10
+        out.append(long_pairs.get(by_id[b]["name"], sec))
+    return out
+
+L3 = add_line("3", [
+    "대화|Daehwa|37.6763,126.7473", "주엽|Juyeop", "정발산|Jeongbalsan|37.6596,126.7733", "마두|Madu",
+    "백석|Baekseok|37.6431,126.7880", "대곡|Daegok|37.6317,126.8110", "화정|Hwajeong|37.6345,126.8326",
+    "원당|Wondang|37.6532,126.8429", "원흥|Wonheung", "삼송|Samsong|37.6531,126.8955", "지축|Jichuk|37.6481,126.9137",
+    "구파발|Gupabal|37.6367,126.9187", "연신내|Yeonsinnae|37.6190,126.9210", "불광|Bulgwang|37.6104,126.9298",
+    "녹번|Nokbeon", "홍제|Hongje|37.5890,126.9437", "무악재|Muakjae", "독립문|Dongnimmun|37.5745,126.9578",
+    "경복궁|Gyeongbokgung|37.5757,126.9735", "안국|Anguk|37.5765,126.9854", "종로3가|Jongno 3-ga",
+    "을지로3가|Euljiro 3-ga", "충무로|Chungmuro|37.5612,126.9942", "동대입구|Dongguk Univ.|37.5590,127.0053",
+    "약수|Yaksu|37.5543,127.0107", "금호|Geumho|37.5482,127.0158", "옥수|Oksu|37.5405,127.0177",
+    "압구정|Apgujeong|37.5270,127.0284", "신사|Sinsa|37.5164,127.0203", "잠원|Jamwon|37.5129,127.0112",
+    "고속터미널|Express Bus Terminal", "교대|Seoul Nat'l Univ. of Education", "남부터미널|Nambu Bus Terminal|37.4850,127.0161",
+    "양재|Yangjae|37.4842,127.0346", "매봉|Maebong|37.4869,127.0467", "도곡|Dogok|37.4909,127.0554",
+    "대치|Daechi|37.4946,127.0634", "학여울|Hangnyeoul|37.4966,127.0717", "대청|Daecheong|37.4937,127.0795",
+    "일원|Irwon|37.4837,127.0843", "수서|Suseo|37.4873,127.1018", "가락시장|Garak Market|37.4925,127.1182",
+    "경찰병원|Police Hospital|37.4957,127.1243", "오금|Ogeum|37.5021,127.1281",
+], {"대화": None, "대곡": ["경의·중앙선", "서해선", "GTX-A"], "원당": None, "충무로": None, "옥수": ["경의·중앙선"],
+    "신사": ["신분당선"], "양재": ["신분당선"], "도곡": ["수인·분당선"], "수서": ["수인·분당선", "SRT"]})
+chain("line3", 8, L3, runs_for(L3), "오금", "대화")
+
+L4 = add_line("4", [
+    "진접|Jinjeop|37.7203,127.2033", "오남|Onam|37.7059,127.1923", "별내별가람|Byeollae Byeolgaram|37.6720,127.1170",
+    "당고개|Danggogae|37.6702,127.0794", "상계|Sanggye|37.6608,127.0734", "노원|Nowon|37.6556,127.0616",
+    "창동|Changdong", "쌍문|Ssangmun|37.6486,127.0346", "수유|Suyu|37.6380,127.0257", "미아|Mia|37.6266,127.0260",
+    "미아사거리|Miasageori|37.6133,127.0300", "길음|Gireum|37.6033,127.0251", "성신여대입구|Sungshin Women's Univ.|37.5926,127.0164",
+    "한성대입구|Hansung Univ.|37.5885,127.0063", "혜화|Hyehwa|37.5822,127.0019", "동대문|Dongdaemun",
+    "동대문역사문화공원|Dongdaemun History & Culture Park", "충무로|Chungmuro", "명동|Myeongdong|37.5609,126.9863",
+    "회현|Hoehyeon|37.5585,126.9782", "서울역|Seoul Station", "숙대입구|Sookmyung Women's Univ.|37.5448,126.9721",
+    "삼각지|Samgakji|37.5347,126.9730", "신용산|Sinyongsan|37.5292,126.9679", "이촌|Ichon|37.5222,126.9742",
+    "동작|Dongjak", "총신대입구(이수)|Chongshin Univ. (Isu)|37.4868,126.9819", "사당|Sadang",
+    "남태령|Namtaeryeong|37.4639,126.9891", "선바위|Seonbawi|37.4519,127.0020", "경마공원|Seoul Racecourse Park|37.4440,127.0077",
+    "대공원|Seoul Grand Park|37.4357,127.0063", "과천|Gwacheon|37.4330,126.9965", "정부과천청사|Gov't Complex Gwacheon|37.4265,126.9898",
+    "인덕원|Indeogwon|37.4015,126.9768", "평촌|Pyeongchon|37.3943,126.9636", "범계|Beomgye|37.3898,126.9508",
+    "금정|Geumjeong", "산본|Sanbon|@-4.0,14.0", "수리산|Surisan|@-4.8,14.5", "대야미|Daeyami|@-5.6,15.0",
+    "반월|Banwol|@-6.4,15.5", "상록수|Sangnoksu|@-7.3,15.8", "한대앞|Hanyang Univ. at Ansan|@-8.1,15.8",
+    "중앙|Jungang|@-8.9,15.8", "고잔|Gojan|@-9.7,15.8", "초지|Choji|@-10.5,15.8",
+    "안산|Ansan|@-11.3,15.6", "신길온천|Singil Oncheon|@-12.0,15.1", "정왕|Jeongwang|@-12.6,14.5",
+    "오이도|Oido|@-13.1,13.9",
+], {"별내별가람": None, "이촌": ["경의·중앙선"], "인덕원": None, "한대앞": ["수인·분당선"], "중앙": ["수인·분당선"],
+    "초지": ["서해선", "수인·분당선"], "오이도": ["수인·분당선"]})
+chain("line4", 9, L4, runs_for(L4), "사당·안산·오이도", "당고개·진접")
+
+L5 = add_line("5", [
+    "방화|Banghwa|37.5774,126.8127", "개화산|Gaehwasan|37.5725,126.8064", "김포공항|Gimpo Int'l Airport",
+    "송정|Songjeong|37.5612,126.8114", "마곡|Magok|37.5602,126.8254", "발산|Balsan|37.5585,126.8376",
+    "우장산|Ujangsan|37.5482,126.8361", "화곡|Hwagok|37.5414,126.8404", "까치산|Kkachisan", "신정|Sinjeong|37.5250,126.8561",
+    "목동|Mok-dong|37.5260,126.8648", "오목교|Omokgyo|37.5243,126.8750", "양평|Yangpyeong|37.5254,126.8857",
+    "영등포구청|Yeongdeungpo-gu Office", "영등포시장|Yeongdeungpo Market|37.5226,126.9050", "신길|Singil", "여의도|Yeouido",
+    "여의나루|Yeouinaru|37.5271,126.9329", "마포|Mapo|37.5397,126.9459", "공덕|Gongdeok|37.5443,126.9516",
+    "애오개|Aeogae|37.5536,126.9567", "충정로|Chungjeongno", "서대문|Seodaemun|37.5658,126.9666",
+    "광화문|Gwanghwamun|37.5710,126.9768", "종로3가|Jongno 3-ga", "을지로4가|Euljiro 4-ga",
+    "동대문역사문화공원|Dongdaemun History & Culture Park", "청구|Cheonggu|37.5603,127.0138", "신금호|Singeumho|37.5545,127.0206",
+    "행당|Haengdang|37.5574,127.0295", "왕십리|Wangsimni", "마장|Majang|37.5661,127.0430", "답십리|Dapsimni|37.5669,127.0525",
+    "장한평|Janghanpyeong|37.5614,127.0645", "군자|Gunja|37.5571,127.0794", "아차산|Achasan|37.5516,127.0896",
+    "광나루|Gwangnaru|37.5452,127.1033", "천호|Cheonho|37.5386,127.1236", "강동|Gangdong|37.5358,127.1325",
+    "길동|Gil-dong|37.5381,127.1400", "굽은다리|Gubeundari|37.5456,127.1427", "명일|Myeongil|37.5513,127.1440",
+    "고덕|Godeok|37.5550,127.1543", "상일동|Sangil-dong|37.5567,127.1660", "강일|Gangil|37.5575,127.1758",
+    "미사|Misa|37.5630,127.1929", "하남풍산|Hanam Pungsan|37.5523,127.2036", "하남시청|Hanam City Hall|37.5420,127.2060",
+    "하남검단산|Hanam Geomdansan|37.5398,127.2235",
+], {"김포공항": None, "공덕": ["경의·중앙선", "공항철도"], "왕십리": None})
+chain("line5", 10, L5, runs_for(L5), "하남검단산·마천", "방화")
+L5M = add_line("5", [
+    "강동|Gangdong", "둔촌동|Dunchon-dong|37.5278,127.1362", "올림픽공원|Olympic Park", "방이|Bangi|37.5085,127.1263",
+    "오금|Ogeum", "개롱|Gaerong|37.4980,127.1348", "거여|Geoyeo|37.4934,127.1440", "마천|Macheon|37.4950,127.1525",
+])
+chain("line5_macheon", 11, L5M, runs_for(L5M), "마천", "방화")
+
+L6 = add_line("6", [
+    "구산|Gusan|37.6113,126.9172", "연신내|Yeonsinnae", "독바위|Dokbawi|37.6185,126.9330", "불광|Bulgwang",
+    "역촌|Yeokchon|37.6060,126.9227", "응암|Eungam|37.5986,126.9155", "새절|Saejeol|37.5911,126.9135",
+    "증산|Jeungsan|37.5838,126.9097", "디지털미디어시티|Digital Media City|37.5772,126.8996",
+    "월드컵경기장|World Cup Stadium|37.5695,126.8994", "마포구청|Mapo-gu Office|37.5635,126.9035", "망원|Mangwon|37.5560,126.9101",
+    "합정|Hapjeong", "상수|Sangsu|37.5478,126.9228", "광흥창|Gwangheungchang|37.5475,126.9319", "대흥|Daeheung|37.5478,126.9420",
+    "공덕|Gongdeok", "효창공원앞|Hyochang Park|37.5391,126.9614", "삼각지|Samgakji", "녹사평|Noksapyeong|37.5345,126.9866",
+    "이태원|Itaewon|37.5345,126.9943", "한강진|Hangangjin|37.5397,127.0018", "버티고개|Beotigogae|37.5480,127.0072",
+    "약수|Yaksu", "청구|Cheonggu", "신당|Sindang", "동묘앞|Dongmyo", "창신|Changsin|37.5797,127.0151",
+    "보문|Bomun|37.5852,127.0193", "안암|Anam|37.5862,127.0291", "고려대|Korea Univ.|37.5904,127.0362",
+    "월곡|Wolgok|37.6019,127.0415", "상월곡|Sangwolgok|37.6066,127.0486", "돌곶이|Dolgoji|37.6103,127.0566", "석계|Seokgye",
+    "태릉입구|Taereung|37.6178,127.0750", "화랑대|Hwarangdae|37.6203,127.0841", "봉화산|Bonghwasan|37.6173,127.0915",
+    "신내|Sinnae|37.6129,127.1035",
+], {"디지털미디어시티": ["경의·중앙선", "공항철도"], "효창공원앞": ["경의·중앙선"], "보문": ["우이신설선"], "신내": ["경춘선"]})
+chain("line6", 12, L6, runs_for(L6), "신내", "응암순환",
+      comment="6호선: 실제로는 응암~역촌~불광~독바위~연신내~구산이 한 방향 순환이지만 게임에서는 구산까지 이어진 한 줄로 단순화")
+
+L7 = add_line("7", [
+    "장암|Jangam|37.7003,127.0532", "도봉산|Dobongsan", "수락산|Suraksan|37.6779,127.0553", "마들|Madeul|37.6648,127.0577",
+    "노원|Nowon", "중계|Junggye|37.6448,127.0641", "하계|Hagye|37.6363,127.0679", "공릉|Gongneung|37.6256,127.0729",
+    "태릉입구|Taereung", "먹골|Meokgol|37.6106,127.0776", "중화|Junghwa|37.6025,127.0792", "상봉|Sangbong|37.5965,127.0852",
+    "면목|Myeonmok|37.5887,127.0875", "사가정|Sagajeong|37.5809,127.0886", "용마산|Yongmasan|37.5738,127.0866",
+    "중곡|Junggok|37.5658,127.0842", "군자|Gunja", "어린이대공원|Children's Grand Park|37.5480,127.0746", "건대입구|Konkuk Univ.",
+    "자양|Jayang|37.5314,127.0665", "청담|Cheongdam|37.5190,127.0533", "강남구청|Gangnam-gu Office|37.5172,127.0412",
+    "학동|Hakdong|37.5143,127.0317", "논현|Nonhyeon|37.5110,127.0215", "반포|Banpo|37.5081,127.0115",
+    "고속터미널|Express Bus Terminal", "내방|Naebang|37.4876,126.9935", "총신대입구(이수)|Chongshin Univ. (Isu)",
+    "남성|Namseong|37.4846,126.9711", "숭실대입구|Soongsil Univ.|37.4963,126.9536", "상도|Sangdo|37.5029,126.9480",
+    "장승배기|Jangseungbaegi|37.5048,126.9391", "신대방삼거리|Sindaebang Samgeori|37.4997,126.9282",
+    "보라매|Boramae|37.4998,126.9205", "신풍|Sinpung|37.5001,126.9091", "대림|Daerim", "남구로|Namguro|37.4860,126.8873",
+    "가산디지털단지|Gasan Digital Complex", "철산|Cheolsan|37.4762,126.8679", "광명사거리|Gwangmyeong Sageori|37.4792,126.8549",
+    "천왕|Cheonwang|37.4866,126.8387", "온수|Onsu", "까치울|Kkachiul|37.5063,126.8110",
+    "부천종합운동장|Bucheon Stadium|37.5050,126.7975", "춘의|Chunui|37.5038,126.7872", "신중동|Sinjung-dong|37.5030,126.7760",
+    "부천시청|Bucheon City Hall|37.5047,126.7633", "상동|Sang-dong|37.5058,126.7531", "삼산체육관|Samsan Gymnasium|37.5065,126.7420",
+    "굴포천|Gulpocheon|37.5068,126.7313", "부평구청|Bupyeong-gu Office|37.5084,126.7206", "산곡|Sangok|37.5097,126.7016",
+    "석남|Seongnam|37.5064,126.6767",
+], {"상봉": ["경의·중앙선", "경춘선"], "강남구청": ["수인·분당선"], "보라매": ["신림선"], "부천종합운동장": ["서해선"],
+    "부평구청": ["인천1호선"], "석남": ["인천2호선"]})
+chain("line7", 13, L7, runs_for(L7), "석남", "장암")
+
+L8 = add_line("8", [
+    "별내|Byeollae|37.6479,127.1271", "다산|Dasan|37.6243,127.1497", "동구릉|Donggureung|37.6107,127.1385",
+    "구리|Guri|37.6034,127.1434", "장자호수공원|Jangja Lake Park|37.5856,127.1373", "암사역사공원|Amsa History Park|37.5609,127.1294",
+    "암사|Amsa|37.5502,127.1276", "천호|Cheonho", "강동구청|Gangdong-gu Office|37.5303,127.1206",
+    "몽촌토성|Mongchontoseong|37.5172,127.1123", "잠실|Jamsil", "석촌|Seokchon", "송파|Songpa|37.4998,127.1123",
+    "가락시장|Garak Market", "문정|Munjeong|37.4858,127.1225", "장지|Jangji|37.4786,127.1262", "복정|Bokjeong|37.4705,127.1267",
+    "남위례|Namwirye|37.4627,127.1394", "산성|Sanseong|37.4570,127.1500", "남한산성입구|Namhansanseong|37.4513,127.1597",
+    "단대오거리|Dandae Ogeori|37.4450,127.1567", "신흥|Sinheung|37.4410,127.1477", "수진|Sujin|37.4374,127.1407",
+    "모란|Moran|37.4321,127.1290",
+], {"별내": ["경춘선"], "구리": ["경의·중앙선"], "복정": ["수인·분당선"], "모란": ["수인·분당선"]})
+chain("line8", 14, L8, runs_for(L8), "모란", "별내")
+
+# 노선도 가독성: 새 호선 역끼리(또는 기존 역과) 너무 붙어 있으면 조금씩 밀어 낸다 (1·2·9호선 역은 그대로)
+MIN_GAP = 0.55
+groups = {}
+for d in stations:
+    groups.setdefault(d["name"], []).append(d)
+names = list(groups)
+fixed = {n for n in names if any(not d["id"].startswith(("l3_", "l4_", "l5_", "l6_", "l7_", "l8_")) for d in groups[n])}
+orig = {n: tuple(groups[n][0]["map"]) for n in names}
+pos = {n: list(groups[n][0]["map"]) for n in names}
+for it in range(300):
+    moved = 0.0
+    for a_i in range(len(names)):
+        na = names[a_i]
+        for nb in names[a_i + 1:]:
+            if na in fixed and nb in fixed:
+                continue
+            dx = pos[nb][0] - pos[na][0]
+            dy = pos[nb][1] - pos[na][1]
+            if abs(dx) > MIN_GAP or abs(dy) > MIN_GAP:
+                continue
+            d = (dx * dx + dy * dy) ** 0.5
+            if d >= MIN_GAP:
+                continue
+            if d < 1e-6:
+                dx, dy, d = 0.01, 0.0, 0.01
+            push = (MIN_GAP - d) * 0.5
+            ux, uy = dx / d, dy / d
+            wa = 0.0 if na in fixed else (1.0 if nb in fixed else 0.5)
+            wb = 0.0 if nb in fixed else (1.0 if na in fixed else 0.5)
+            pos[na][0] -= ux * push * 2 * wa; pos[na][1] -= uy * push * 2 * wa
+            pos[nb][0] += ux * push * 2 * wb; pos[nb][1] += uy * push * 2 * wb
+            moved += push
+    for n in names:
+        if n not in fixed:   # 원래 자리 쪽으로 살짝 당긴다
+            pos[n][0] += (orig[n][0] - pos[n][0]) * 0.02
+            pos[n][1] += (orig[n][1] - pos[n][1]) * 0.02
+    if moved < 1e-4:
+        break
+for n in names:
+    if n not in fixed:
+        for d in groups[n]:
+            d["map"] = [round(pos[n][0], 2), round(pos[n][1], 2)]
+close = []
+for a_i in range(len(names)):
+    for nb in names[a_i + 1:]:
+        na = names[a_i]
+        dd = ((pos[na][0] - pos[nb][0]) ** 2 + (pos[na][1] - pos[nb][1]) ** 2) ** 0.5
+        if dd < 0.4 and not (na in fixed and nb in fixed):
+            close.append((na, nb, round(dd, 2)))
+print("가까운 역 쌍:", len(close), close[:10])
+
+# 환승 안내 문구(transfer): 게임에 있는 다른 호선(같은 이름 역)을 앞에, 게임 밖 노선은 뒤에
+GAME_LINES = sorted({d["line"] for d in stations})
+lines_by_name = {}
+for d in stations:
+    lines_by_name.setdefault(d["name"], set()).add(d["line"])
+for d in stations:
+    others = ["%s호선" % l for l in sorted(lines_by_name[d["name"]]) if l != d["line"]]
+    ext = [t for t in d.get("transfer", []) if not (t.endswith("호선") and t[:-2] in GAME_LINES)]
+    tf = others + ext
+    if tf:
+        d["transfer"] = tf
+    elif "transfer" in d:
+        del d["transfer"]
+
+def last_names(ids, k):
+    return by_id[ids[-1]]["name"] if k == "down" else by_id[ids[0]]["name"]
+
+NEW_SERVICES = [
+    {"id": "L3_LOCAL", "kind": "local", "line": "3", "route": [L3[0], L3[-1]], "stops": "all",
+     "down_labels": ["오금"], "up_labels": ["대화"], "first": "05:30", "last": "23:40", "headway_min": 7,
+     "down_offset_min": 1, "up_offset_min": 4, "dwell_sec": 30},
+    {"id": "L3_GUPABAL", "kind": "local", "line": "3", "route": ["l3_gupabal", "l3_ogeum"], "stops": "all",
+     "down_labels": ["오금"], "up_labels": ["구파발"], "first": "06:00", "last": "22:30", "headway_min": 14,
+     "down_offset_min": 5, "up_offset_min": 9, "dwell_sec": 30},
+    {"id": "L4_LOCAL", "kind": "local", "line": "4", "route": [L4[0], L4[-1]], "stops": "all",
+     "down_labels": ["오이도"], "up_labels": ["진접"], "first": "05:30", "last": "23:30", "headway_min": 12,
+     "down_offset_min": 0, "up_offset_min": 5, "dwell_sec": 30},
+    {"id": "L4_ANSAN", "kind": "local", "line": "4", "route": ["l4_danggogae", "l4_ansan"], "stops": "all",
+     "down_labels": ["안산"], "up_labels": ["당고개"], "first": "05:40", "last": "23:20", "headway_min": 12,
+     "down_offset_min": 6, "up_offset_min": 11, "dwell_sec": 30},
+    # 4호선 급행: 진접~오이도. 큰 역과 환승역에만 선다 (정차역은 플레이마다 조금씩 바뀐다)
+    {"id": "E4_EXPRESS", "kind": "express", "line": "4", "route": [L4[0], L4[-1]],
+     "stops": ["l4_jinjeop", "l4_danggogae", "l4_nowon", "l4_changdong", "l4_suyu", "l4_miasageori", "l4_sungshin_women_s_univ",
+               "l4_hyehwa", "l4_dongdaemun", "l4_dongdaemun_history_culture_park", "l4_chungmuro", "l4_seoul_station",
+               "l4_samgakji", "l4_ichon", "l4_dongjak", "l4_chongshin_univ_isu", "l4_sadang", "l4_gwacheon", "l4_indeogwon",
+               "l4_beomgye", "l4_geumjeong", "l4_sanbon", "l4_sangnoksu", "l4_jungang", "l4_choji", "l4_ansan",
+               "l4_jeongwang", "l4_oido"],
+     "down_labels": ["오이도"], "up_labels": ["진접"], "first": "06:00", "last": "22:30", "headway_min": 20,
+     "down_offset_min": 9, "up_offset_min": 15, "dwell_sec": 30, "run_factor": 0.78},
+    {"id": "L5_HANAM", "kind": "local", "line": "5", "route": [L5[0], L5[-1]], "stops": "all",
+     "down_labels": ["하남검단산"], "up_labels": ["방화"], "first": "05:30", "last": "23:40", "headway_min": 10,
+     "down_offset_min": 0, "up_offset_min": 3, "dwell_sec": 30},
+    {"id": "L5_MACHEON", "kind": "local", "line": "5", "route": [L5[0], "l5_gangdong", L5M[-1]], "stops": "all",
+     "down_labels": ["마천"], "up_labels": ["방화"], "first": "05:35", "last": "23:30", "headway_min": 10,
+     "down_offset_min": 5, "up_offset_min": 8, "dwell_sec": 30},
+    {"id": "L6_LOCAL", "kind": "local", "line": "6", "route": [L6[0], L6[-1]], "stops": "all",
+     "down_labels": ["신내"], "up_labels": ["응암순환"], "first": "05:30", "last": "23:30", "headway_min": 8,
+     "down_offset_min": 2, "up_offset_min": 6, "dwell_sec": 30},
+    {"id": "L7_LOCAL", "kind": "local", "line": "7", "route": [L7[0], L7[-1]], "stops": "all",
+     "down_labels": ["석남"], "up_labels": ["장암"], "first": "05:30", "last": "23:30", "headway_min": 8,
+     "down_offset_min": 0, "up_offset_min": 4, "dwell_sec": 30},
+    {"id": "L7_ONSU", "kind": "local", "line": "7", "route": ["l7_dobongsan", "l7_onsu"], "stops": "all",
+     "down_labels": ["온수"], "up_labels": ["도봉산"], "first": "06:00", "last": "22:30", "headway_min": 16,
+     "down_offset_min": 6, "up_offset_min": 10, "dwell_sec": 30},
+    {"id": "L8_LOCAL", "kind": "local", "line": "8", "route": [L8[0], L8[-1]], "stops": "all",
+     "down_labels": ["모란"], "up_labels": ["별내"], "first": "05:30", "last": "23:30", "headway_min": 8,
+     "down_offset_min": 1, "up_offset_min": 5, "dwell_sec": 30},
+]
+for sv in NEW_SERVICES:
+    for sid in sv["route"] + (sv["stops"] if isinstance(sv["stops"], list) else []):
+        assert sid in by_id, (sv["id"], sid)
+
 # ── 운행계통 ──────────────────────────────────────────
 services = [
     # 1호선
@@ -282,6 +637,7 @@ for k, start in enumerate([0, 10, 21, 33]):
         "first": "05:30", "last": "23:50", "headway_min": 16,
         "down_offset_min": round(down_off / 60.0, 2), "up_offset_min": round(up_off / 60.0, 2), "dwell_sec": DWELL})
 services[10:10] = LOOP_SERVICES
+services += NEW_SERVICES
 
 st_comment = ("역 목록과 구간(chain). tools/gen_network.py로 생성한다. line: 호선, map: 노선도 좌표(대략적인 지리 배치). "
               "chain의 stations는 '하행' 순서, run_sec[i]는 stations[i] → stations[i+1] 표준 주행시간(초). "

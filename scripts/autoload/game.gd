@@ -143,7 +143,7 @@ func _begin(net: RailNetwork, mission: Dictionary, session_seed: int) -> GameSes
 	return session
 
 
-## 실험 모드: 출발역·방향·목적지·출발 시각·난이도를 직접 골라 실제 노선(1·2·9호선)에서 시작
+## 실험 모드: 출발역·방향·목적지·출발 시각·난이도를 직접 골라 실제 노선(1~9호선)에서 시작
 func start_custom(start_id: String, direction: int, dest_id: String, start_time: String, difficulty_id: String,
 		seed_value: int = -1) -> GameSession:
 	var net := RailNetwork.load_from_files(STATIONS_PATH, SERVICES_PATH)

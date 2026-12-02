@@ -42,6 +42,7 @@ var blocks: Array[Dictionary] = []  ## 운행 장애: { station, dirs, from, unt
 var _next_id: int = 1
 
 var _heap: Array = []
+var last_event_count := 0   ## 마지막 시뮬레이션의 사건 수 (성능 점검용)
 var _counter := 0
 var _stations: Dictionary = {}   ## "역|방향|들어온역" -> { "present": Array[Train], "last_dep": float }
 var _segments: Dictionary = {}   ## "a|b|방향" -> { "queue": Array[Train], "last_entry": float }
@@ -55,10 +56,12 @@ func _init(net: RailNetwork) -> void:
 
 ## [from_sec, to_sec] 사이에 출발하는 모든 열차를 만들고 하루를 시뮬레이션한다.
 ## random이 있으면 일부 열차가 시발역에서 늦게 출발한다(그날의 무작위 지연).
+## active_from: 이 시각 전에 이미 종착하는 열차는 만들지 않는다 (게임 시작 전에 끝난 열차는 볼 일이 없다)
 func build(from_sec: float, to_sec: float, random: RandomNumberGenerator = null,
-		random_delay_chance: float = 0.25, random_delay_max: float = 180.0) -> void:
+		random_delay_chance: float = 0.25, random_delay_max: float = 180.0, active_from: float = -INF) -> void:
 	trains.clear()
 	blocks.clear()
+	_key_cache.clear()
 	if random != null:
 		rng.seed = random.randi()
 	for sp in network.services:
@@ -70,7 +73,8 @@ func build(from_sec: float, to_sec: float, random: RandomNumberGenerator = null,
 				if t >= from_sec and t <= to_sec:
 					var tr := _make_trip(sp, dir, sp.route_for(dir), t, sp.label_for(dir, seq))
 					tr.seq = seq
-					trains.append(tr)
+					if tr.arr(tr.last_index()) + 1800.0 >= active_from:
+						trains.append(tr)
 				t += sp.headway_sec
 				seq += 1
 	trains.sort_custom(func(a: Train, b: Train) -> bool: return a.base_dep < b.base_dep)
@@ -86,6 +90,10 @@ func build(from_sec: float, to_sec: float, random: RandomNumberGenerator = null,
 		simulate()
 
 
+var _route_cache: Dictionary = {}   ## "계통|방향" -> [주행시간 배열, 정차 여부 배열] (같은 계통 열차끼리 공유)
+var _key_cache: Dictionary = {}     ## 열차 id -> [역 점유 키 배열, 구간 키 배열] (시뮬레이션할 때마다 다시 만들지 않는다)
+
+
 func _make_trip(sp: ServicePattern, dir: int, route: PackedStringArray, start_sec: float, label: String) -> Train:
 	var tr := Train.new()
 	tr.id = _next_id
@@ -96,11 +104,21 @@ func _make_trip(sp: ServicePattern, dir: int, route: PackedStringArray, start_se
 	tr.base_dep = start_sec
 	tr.dwell_sec = sp.dwell_sec
 	var t := start_sec - sp.dwell_sec
+	var ck := "%s|%d|%d" % [sp.id, dir, route.size()]
+	if not _route_cache.has(ck):
+		var runs: Array = [0.0]
+		var stops_v: Array = []
+		for i in route.size():
+			stops_v.append(sp.stops_at(route[i]) or i == 0 or i == route.size() - 1)
+			if i > 0:
+				runs.append(network.run_time(route[i - 1], route[i]) * sp.run_factor)
+		_route_cache[ck] = [runs, stops_v]
+	var cached: Array = _route_cache[ck]
 	for i in route.size():
 		var sid := route[i]
-		var is_stop := sp.stops_at(sid) or i == 0 or i == route.size() - 1
+		var is_stop: bool = cached[1][i]
 		if i > 0:
-			var r := network.run_time(route[i - 1], sid) * sp.run_factor
+			var r: float = cached[0][i]
 			tr.run_sec.append(r)
 			t += r
 		var dep_t := t
@@ -120,16 +138,22 @@ func _freeze_plan(tr: Train) -> void:
 
 ## 종착한 열차가 같은 계통의 반대 방향 열차로 다시 출발하도록 짝을 짓는다 (나머지는 차고지로).
 func _link_turnarounds() -> void:
+	# 계통·방향·출발역별 열차 목록 (모든 열차 쌍을 비교하지 않게)
+	var starts: Dictionary = {}
+	for other in trains:
+		var k := "%s|%d|%s" % [other.service.id, other.direction, other.station_at(0)]
+		if not starts.has(k):
+			starts[k] = []
+		(starts[k] as Array).append(other)
 	for tr in trains:
 		if tr.service.loop or rng.randf() > TURNAROUND_CHANCE:
 			continue   # 순환선은 반대 방향으로 회차하지 않는다
 		var end_station := tr.station_at(tr.last_index())
 		var end_t := tr.arr(tr.last_index())
 		var best: Train = null
-		for other in trains:
-			if other.service != tr.service or other.direction == tr.direction or other.linked_from != null:
-				continue
-			if other.station_at(0) != end_station:
+		var opp := Train.Dir.UP if tr.direction == Train.Dir.DOWN else Train.Dir.DOWN
+		for other: Train in starts.get("%s|%d|%s" % [tr.service.id, opp, end_station], []):
+			if other.linked_from != null:
 				continue
 			var gap := other.base_dep - end_t
 			if gap >= TURNAROUND_MIN_SEC and gap <= TURNAROUND_MAX_SEC and (best == null or other.base_dep < best.base_dep):
@@ -142,8 +166,45 @@ func _link_turnarounds() -> void:
 # ── 운행 시뮬레이션 ────────────────────────────────────────
 
 ## 하루 전체를 처음부터 다시 시뮬레이션해 모든 열차의 arr/dep와 hold를 다시 쓴다.
+## 호선끼리는 선로를 함께 쓰지 않으므로 호선마다 따로(여러 스레드에서 동시에) 시뮬레이션한다.
+var parallel := true
+var sim_until := INF   ## 이 시각 뒤의 사건은 시뮬레이션하지 않는다 (게임이 그 뒤를 볼 일이 없다)
+var _children: Dictionary = {}   ## 호선 -> 그 호선만 시뮬레이션하는 TrainScheduler
+
+
 func simulate() -> void:
+	var groups: Dictionary = {}
+	for tr in trains:
+		var l := network.line_of(tr.station_at(0))
+		if not groups.has(l):
+			groups[l] = []
+		(groups[l] as Array).append(tr)
+	if not parallel or groups.size() < 2:
+		_simulate_local()
+		return
+	var subs: Array = []
+	for l: String in groups:
+		var c: TrainScheduler = _children.get(l, null)
+		if c == null:
+			c = TrainScheduler.new(network)
+			c.parallel = false
+			_children[l] = c
+		c.trains.assign(groups[l])
+		c.blocks = blocks
+		c.sim_until = sim_until
+		subs.append(c)
+	# 큰 호선부터 맡겨 스레드가 고르게 일하도록
+	subs.sort_custom(func(x: TrainScheduler, y: TrainScheduler) -> bool: return x.trains.size() > y.trains.size())
+	var task := WorkerThreadPool.add_group_task(func(k: int) -> void: (subs[k] as TrainScheduler)._simulate_local(), subs.size(), -1, true)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	last_event_count = 0
+	for c: TrainScheduler in subs:
+		last_event_count += c.last_event_count
+
+
+func _simulate_local() -> void:
 	_heap.clear()
+	_hk.clear()
 	_counter = 0
 	_stations.clear()
 	_segments.clear()
@@ -162,6 +223,8 @@ func simulate() -> void:
 	while not _heap.is_empty() and guard < 400000:
 		guard += 1
 		var ev: Array = _pop()
+		if float(ev[0]) > sim_until:
+			break
 		var tr: Train = ev[3]
 		if ev[2] == EV_READY:
 			_on_ready(ev[0], tr, ev[4])
@@ -169,6 +232,7 @@ func simulate() -> void:
 			_on_arrive(ev[0], tr, ev[4])
 	if guard >= 400000:
 		push_error("운행 시뮬레이션이 끝나지 않습니다 (교착)")
+	last_event_count = guard
 	for tr in trains:
 		if not tr.planned:
 			_freeze_plan(tr)
@@ -220,7 +284,7 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 			_mark_hold(tr, i, "express")
 			_push(t + POLL_SEC, EV_READY, tr, i)
 			return
-	var st_key := _station_key(tr, i)
+	var st_key := _skey(tr, i)
 	# 종착: 문 닫고 차고지 또는 회차
 	if i == tr.last_index():
 		_depart(t, tr, i, st_key)
@@ -264,7 +328,7 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 		var ahead_arr: float = (ahead.sim["arr_at"] as Dictionary).get(sid, INF)
 		_push(maxf(t + 1.0, ahead_arr + SETTLE_SEC) if ahead_arr < INF else t + POLL_SEC, EV_ARRIVE, tr, b)
 		return
-	var st := _station(_station_key(tr, b))
+	var st := _station(_skey(tr, b))
 	var present: Array = st["present"]
 	var occupied: bool = not present.is_empty() or float(st["last_dep"]) > t - FOLLOW_GAP_SEC
 	if occupied:
@@ -413,54 +477,78 @@ func _station(key: String) -> Dictionary:
 	return _stations[key]
 
 
+## 열차별로 한 번만 만든 키 (행선지 변경으로 역 수가 바뀌면 다시 만든다)
+func _keys_of(tr: Train) -> Array:
+	var c: Array = _key_cache.get(tr.id, [])
+	if c.is_empty() or (c[0] as PackedStringArray).size() != tr.stops.size():
+		var sk := PackedStringArray()
+		var gk := PackedStringArray()
+		for i in tr.stops.size():
+			sk.append(_station_key(tr, i))
+			gk.append(_seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track) if i < tr.stops.size() - 1 else "")
+		c = [sk, gk]
+		_key_cache[tr.id] = c
+	return c
+
+
+func _skey(tr: Train, i: int) -> String:
+	return (_keys_of(tr)[0] as PackedStringArray)[i]
+
+
 func _segment(tr: Train, i: int) -> Dictionary:
-	var key := _seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track)
+	var key: String = (_keys_of(tr)[1] as PackedStringArray)[i]
 	if not _segments.has(key):
 		_segments[key] = { "queue": [], "last_entry": -INF }
 	return _segments[key]
 
 
+## 사건 힙: 우선순위(시각을 ms로 + 넣은 순서)는 숫자 배열에, 사건 내용은 따로 둔다 (비교가 빨라야 한다)
+var _hk := PackedFloat64Array()
+
+
 func _push(t: float, kind: int, tr: Train, i: int) -> void:
 	_counter += 1
-	_heap.append([t, _counter, kind, tr, i])
-	var c := _heap.size() - 1
+	var key := roundf(t * 1000.0) * 1048576.0 + float(_counter)
+	var ev: Array = [t, _counter, kind, tr, i]
+	_hk.append(key)
+	_heap.append(ev)
+	var c := _hk.size() - 1
 	while c > 0:
 		var parent := (c - 1) >> 1
-		if _less(_heap[c], _heap[parent]):
-			var tmp: Array = _heap[c]
-			_heap[c] = _heap[parent]
-			_heap[parent] = tmp
-			c = parent
-		else:
+		if _hk[parent] <= key:
 			break
+		_hk[c] = _hk[parent]
+		_heap[c] = _heap[parent]
+		c = parent
+	_hk[c] = key
+	_heap[c] = ev
 
 
 func _pop() -> Array:
 	var top: Array = _heap[0]
-	var last: Array = _heap.pop_back()
-	if not _heap.is_empty():
-		_heap[0] = last
-		var c := 0
-		var n := _heap.size()
-		while true:
-			var l := c * 2 + 1
-			var r := l + 1
-			var m := c
-			if l < n and _less(_heap[l], _heap[m]):
-				m = l
-			if r < n and _less(_heap[r], _heap[m]):
-				m = r
-			if m == c:
-				break
-			var tmp: Array = _heap[c]
-			_heap[c] = _heap[m]
-			_heap[m] = tmp
-			c = m
+	var n := _hk.size() - 1
+	var key := _hk[n]
+	var ev: Array = _heap[n]
+	_hk.resize(n)
+	_heap.resize(n)
+	if n == 0:
+		return top
+	var c := 0
+	while true:
+		var l := c * 2 + 1
+		if l >= n:
+			break
+		var r := l + 1
+		if r < n and _hk[r] < _hk[l]:
+			l = r
+		if _hk[l] >= key:
+			break
+		_hk[c] = _hk[l]
+		_heap[c] = _heap[l]
+		c = l
+	_hk[c] = key
+	_heap[c] = ev
 	return top
-
-
-static func _less(a: Array, b: Array) -> bool:
-	return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1])
 
 
 # ── 지연 입력 ──────────────────────────────────────────────
@@ -663,6 +751,10 @@ func turns_around(tr: Train) -> Train:
 
 ## 열차끼리 서로 가리키는 참조를 끊는다 (세션이 끝날 때 메모리 해제)
 func dispose() -> void:
+	for c: TrainScheduler in _children.values():
+		c.trains.clear()
+		c.blocks = []
+	_children.clear()
 	for tr in trains:
 		tr.turnaround = null
 		tr.linked_from = null

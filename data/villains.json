@@ -198,7 +198,7 @@
     {
       "id": "lost_tourist",
       "name": "길 잃은 여행객",
-      "text": "여행객이 노선도를 가리키며 길을 묻는다. 같은 1호선인데 왜 행선지가 이렇게 많냐고 한다.",
+      "text": "여행객이 노선도를 가리키며 길을 묻는다. 같은 {line}인데 왜 행선지가 이렇게 많냐고 한다.",
       "weight": 6,
       "choices": [
         {
@@ -488,7 +488,7 @@
       "weight": 3,
       "choices": [
         {
-          "label": "…1호선답다",
+          "label": "…{line}답다",
           "mental": -8,
           "terminate_next_stop": true,
           "result": "다음 역에서 모두 내려야 한다."

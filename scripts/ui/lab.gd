@@ -6,7 +6,7 @@ extends Control
 const MAIN_SCENE := "res://scenes/main.tscn"
 const TITLE_SCENE := "res://scenes/title.tscn"
 const DIM := Color(0.6, 0.66, 0.74)
-const LINES := ["1", "2", "9"]
+var LINES: Array[String] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]   ## 실제 노선망의 호선 (화면을 만들 때 노선망에서 다시 읽는다)
 const TIMES := ["06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00"]
 
 static var _last: Dictionary = {}   ## 마지막으로 고른 값 (실험 모드로 돌아오면 그대로)
@@ -28,6 +28,7 @@ const AMBER_C := Color("ffb000")
 
 func _ready() -> void:
 	net = Game.network
+	LINES = net.lines()
 	var bg := ColorRect.new()
 	bg.color = Color("101318")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)

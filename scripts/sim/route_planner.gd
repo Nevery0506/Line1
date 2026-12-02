@@ -5,6 +5,7 @@ extends RefCounted
 
 const SWITCH_PLATFORM_SEC := GameSession.PLATFORM_SWITCH_SEC
 const SAME_DIR_SEC := GameSession.PLATFORM_SAME_DIR_SEC
+const BOARD_MARGIN_SEC := 15.0   ## 환승·갈아타기 뒤 열차에 오르는 데 드는 최소 시간 (출발하는 그 순간에 닿으면 못 탄다)
 
 var scheduler: TrainScheduler
 ## station_id -> { "계통id|방향" -> Array[[Train, index]] (출발 순서) }
@@ -70,15 +71,13 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 	var done: Dictionary = {}
 	var to_name := scheduler.network.station_name(to_id)
 	var goal := ""
-	while true:
-		var u := ""
-		var u_time := INF
-		for sid: String in best:
-			if not done.has(sid) and best[sid] < u_time:
-				u = sid
-				u_time = best[sid]
-		if u.is_empty():
-			break
+	var heap: Array = [[t, from_id]]   # [시각, 역] 최소 힙
+	while not heap.is_empty():
+		var top: Array = _heap_pop(heap)
+		var u: String = top[1]
+		var u_time: float = top[0]
+		if done.has(u) or u_time > float(best.get(u, INF)):
+			continue
 		if u == to_id or scheduler.network.station_name(u) == to_name:
 			goal = u   # 같은 이름 역(다른 호선 승강장)에 닿아도 도착
 			break
@@ -88,6 +87,7 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 			var tv := u_time + net.transfer_time(u, v)
 			if tv < best.get(v, INF):
 				best[v] = tv
+				_heap_push(heap, [tv, v])
 				arrive_dir[v] = -1
 				arrive_plat[v] = 1
 				via[v] = { "transfer": true, "from_station": u, "to_station": v, "sec": net.transfer_time(u, v) }
@@ -107,6 +107,8 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 					buffer = SWITCH_PLATFORM_SEC
 				elif scheduler.network.platform_count(u) > 1 and gplat != int(arrive_plat.get(u, 1)):
 					buffer = SAME_DIR_SEC
+			if u != from_id:
+				buffer += BOARD_MARGIN_SEC
 			var entry := _first_after(list, u_time + buffer)
 			if entry.is_empty():
 				continue
@@ -119,6 +121,7 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 				var a := tr.arr(j)
 				if a < best.get(sj, INF):
 					best[sj] = a
+					_heap_push(heap, [a, sj])
 					arrive_dir[sj] = tr.direction
 					arrive_plat[sj] = tr.platform_at(j)
 					via[sj] = { "train": tr, "from_index": i, "to_index": j, "from_station": u }
@@ -132,3 +135,36 @@ func plan(from_id: String, direction: int, t: float, to_id: String, platform: in
 		legs.push_front(leg)
 		node = leg["from_station"]
 	return { "arrival": best[goal], "legs": legs }
+
+
+static func _heap_push(h: Array, e: Array) -> void:
+	h.append(e)
+	var i := h.size() - 1
+	while i > 0:
+		var p := (i - 1) >> 1
+		if float(h[p][0]) <= float(e[0]):
+			break
+		h[i] = h[p]
+		i = p
+	h[i] = e
+
+
+static func _heap_pop(h: Array) -> Array:
+	var top: Array = h[0]
+	var last: Array = h.pop_back()
+	if h.is_empty():
+		return top
+	var i := 0
+	var n := h.size()
+	while true:
+		var c := i * 2 + 1
+		if c >= n:
+			break
+		if c + 1 < n and float(h[c + 1][0]) < float(h[c][0]):
+			c += 1
+		if float(h[c][0]) >= float(last[0]):
+			break
+		h[i] = h[c]
+		i = c
+	h[i] = last
+	return top
