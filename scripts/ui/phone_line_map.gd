@@ -24,6 +24,8 @@ const TOP_H := 15.0
 const STEP := 26.0          ## 노선 띠에서 역 간격
 const TT_ROWS := 7
 const ALL := "*"            ## 전체 노선도 탭
+const EX_OFF := 7.0         ## 급행 선을 노선 아래로 얼마나 내려 긋는지
+var _line_has_express := false
 
 var session: GameSession
 var line: String = "1"
@@ -337,6 +339,26 @@ func _line_stations() -> Array:
 	return out
 
 
+## 이 호선 급행: { "has": bool, "stops": {역: true}, "links": {"a|b": true} } (오늘 급행이 서는 역 — 판마다 바뀐다)
+func _express_info(l: String) -> Dictionary:
+	var net := session.network
+	var stops := {}
+	var links := {}
+	var has := false
+	for sp in net.services:
+		if not sp.is_express() or (l != ALL and net.line_of(sp.route[0]) != l):
+			continue
+		has = true
+		for k in sp.route.size():
+			var sid: String = sp.route[k]
+			if sp.stops_at(sid) or k == 0 or k == sp.route.size() - 1:
+				stops[sid] = true
+			if k > 0:
+				links[sp.route[k - 1] + "|" + sid] = true
+				links[sid + "|" + sp.route[k - 1]] = true
+	return { "has": has, "stops": stops, "links": links }
+
+
 # ── 그리기 ─────────────────────────────────────────────────
 
 func _draw() -> void:
@@ -490,6 +512,13 @@ func _draw_timetable(r: Rect2) -> void:
 	_hits.append([close, "close", ""])
 	var y := r.position.y + 14.0
 	var x := r.position.x + 2.0
+	var exi := _express_info(net.line_of(selected))
+	if exi["has"]:
+		var stop_here: bool = (exi["stops"] as Dictionary).has(selected)
+		var tag := "● 오늘 급행 정차역" if stop_here else "○ 급행 통과역 (완행만 정차)"
+		draw_rect(Rect2(x, y, _tw(tag) + 6, 11), PURPLE if stop_here else Color("dde1e7"))
+		_text(Vector2(x + 3, y), tag, Color.WHITE if stop_here else DIM)
+		y += 13.0
 	for d: int in [Train.Dir.DOWN, Train.Dir.UP]:
 		if net.next_stations(selected, d).is_empty():
 			continue
@@ -570,6 +599,27 @@ func _draw_strip() -> void:
 			draw_line(mid, b, lc, 4.0)
 		else:
 			draw_line(a, b, lc, 4.0)
+	# 급행 선: 노선 아래에 보라색 선을 하나 더 긋고, 급행이 서는 역에만 점을 찍는다
+	var ex := _express_info(line)
+	var has_express: bool = ex["has"]
+	_line_has_express = has_express and loop.is_empty()
+	var express_stop: Dictionary = ex["stops"]
+	if has_express and loop.is_empty():
+		var ex_links: Dictionary = ex["links"]
+		var off := Vector2(0, EX_OFF)
+		for link: Array in lay["links"]:
+			if not ex_links.has(str(link[0]) + "|" + str(link[1])):
+				continue
+			var ea := strip_point(link[0])
+			var eb := strip_point(link[1])
+			if ea == Vector2.INF or eb == Vector2.INF:
+				continue
+			if ea.y != eb.y:
+				var em := Vector2(ea.x + STEP * 0.5, eb.y)
+				draw_line(ea + off, em + off, PURPLE, 2.0)
+				draw_line(em + off, eb + off, PURPLE, 2.0)
+			else:
+				draw_line(ea + off, eb + off, PURPLE, 2.0)
 	# 열차 사고 통제 구간: 빨간 선으로 깜빡깜빡
 	for c: Dictionary in session.scheduler.active_closures(t):
 		var cs: PackedStringArray = c["stations"]
@@ -596,15 +646,6 @@ func _draw_strip() -> void:
 			var lab := "통제 ~%s" % GameClock.format_hhmm(float(c["until"]))
 			draw_rect(Rect2(mp.x - _tw(lab) * 0.5 - 2, mp.y - 27, _tw(lab) + 4, 11), RED)
 			_text(Vector2(mp.x - _tw(lab) * 0.5, mp.y - 27), lab, Color.WHITE)
-	# 급행 정차역 (이 호선의 급행 계통 중 하나라도 서는 역)
-	var express_stop := {}
-	var has_express := false
-	for sp in net.services:
-		if sp.is_express() and net.line_of(sp.route[0]) == line:
-			has_express = true
-			for sid in sp.route:
-				if sp.stops_at(sid):
-					express_stop[sid] = true
 	# 역과 이름
 	var used: Array[Rect2] = []
 	var here := _here()
@@ -625,11 +666,15 @@ func _draw_strip() -> void:
 			draw_rect(Rect2(p.x - 2, p.y + 2, 5, 1), lc)
 			draw_rect(Rect2(p.x - 2, p.y - 2, 1, 5), lc)
 			draw_rect(Rect2(p.x + 2, p.y - 2, 1, 5), lc)
-		if has_express and express_stop.has(sid):
-			draw_rect(Rect2(p.x - 1, p.y + 5, 3, 2), RED)
+		var ex_stop: bool = has_express and express_stop.has(sid)
+		if ex_stop and loop.is_empty():
+			draw_circle(p + Vector2(0, EX_OFF), 3.5, PURPLE)
+			draw_circle(p + Vector2(0, EX_OFF), 1.5, Color.WHITE)
 		var name := net.station_name(sid)
 		var w := _tw(name)
 		var color := INK if tf else Color("4b5563")
+		if ex_stop:
+			color = PURPLE   # 급행이 서는 역은 이름도 보라색
 		if sid == session.destination_id:
 			color = GREEN
 		if sid == selected:
@@ -662,7 +707,7 @@ func _draw_strip() -> void:
 			c = RED if on else Color("7a0000")
 		if tr == session.train:
 			c = ME if on else INK
-		var dy := -9.0 if tr.direction == Train.Dir.DOWN else 6.0
+		var dy := -9.0 if tr.direction == Train.Dir.DOWN else (10.0 if has_express else 6.0)
 		if not loop.is_empty() and loop.has(tr.station_at(pos["a"])):
 			dy = -2.0
 		draw_colored_polygon(PackedVector2Array([p + Vector2(-3, dy), p + Vector2(3, dy), p + Vector2(0, dy + 4)]), c)
@@ -679,7 +724,7 @@ func _draw_strip() -> void:
 		draw_rect(Rect2(g.x, g.y - 16, 1, 9), GREEN)
 		draw_rect(Rect2(g.x + 1, g.y - 16, 5, 3), GREEN)
 	# 범례
-	var legend := "▼완행 ▼급행 ◎환승" + ("  ■급행 정차" if has_express else "")
+	var legend := "▼완행 ▼급행 ◎환승" + ("  ━●보라 = 급행 정차역" if has_express else "")
 	var ly := r.position.y + 1.0 if not loop.is_empty() else r.end.y - 11.0   # 순환선은 아래 변 역 이름을 가리지 않게 위에
 	if not loop.is_empty():
 		ly = r.position.y + r.size.y * 0.5 + 10.0
@@ -723,7 +768,8 @@ func _label_rect(sid: String, p: Vector2, w: float, lay: Dictionary) -> Rect2:
 		return Rect2(p.x - 6 - w, p.y - 4, w, 9)
 	var pos: Dictionary = lay["pos"]
 	var q: Vector2 = pos.get(sid, Vector2.ZERO)
-	return Rect2(p.x - w * 0.5, p.y - 15 if int(q.x) % 2 == 0 else p.y + 7, w, 9)
+	var below := p.y + (15.0 if _line_has_express else 7.0)   # 급행 선(과 상행 열차 표시)이 있으면 그 아래로
+	return Rect2(p.x - w * 0.5, p.y - 15 if int(q.x) % 2 == 0 else below, w, 9)
 
 
 # ── 전체 노선도 ─────────────────────────────────────────────
@@ -801,6 +847,7 @@ func _draw_world(r: Rect2) -> void:
 			groups[key] = []
 		(groups[key] as Array).append(sid)
 	var here := _here()
+	var wex := _express_info(ALL)
 	var labels: Array = []   # [rank, sid, pos]
 	for key: String in groups:
 		var g: Array = groups[key]
@@ -809,11 +856,15 @@ func _draw_world(r: Rect2) -> void:
 		if not clip.grow(-2).has_point(q):
 			continue
 		var xfer := g.size() > 1 or not net.transfer_targets(sid).is_empty() or net.is_branch(sid)
+		var exs := false
+		for s2: String in g:
+			if (wex["stops"] as Dictionary).has(s2):
+				exs = true
 		if xfer:
 			draw_circle(q, 4.5, INK)
-			draw_circle(q, 3.0, Color.WHITE)
+			draw_circle(q, 3.0, PURPLE if exs else Color.WHITE)
 		else:
-			draw_circle(q, 2.5, net.line_color(sid))
+			draw_circle(q, 2.5, PURPLE if exs else net.line_color(sid))
 			draw_circle(q, 1.4, Color.WHITE)
 		var rank := 1 if xfer else 2
 		for s2: String in g:
@@ -896,6 +947,10 @@ func _draw_legend(r: Rect2) -> void:
 	draw_circle(Vector2(x0 + 14, y + 5), 4.5, INK)
 	draw_circle(Vector2(x0 + 14, y + 5), 3.0, Color.WHITE)
 	_text(Vector2(x0 + 26, y), "환승역", DIM)
+	y += 14
+	draw_circle(Vector2(x0 + 14, y + 5), 3.0, PURPLE)
+	draw_circle(Vector2(x0 + 14, y + 5), 1.3, Color.WHITE)
+	_text(Vector2(x0 + 26, y), "급행 정차역 (오늘)", PURPLE)
 	y += 14
 	draw_rect(Rect2(x0 + 11, y + 2, 7, 7), ME)
 	_text(Vector2(x0 + 26, y), "지금 위치", DIM)

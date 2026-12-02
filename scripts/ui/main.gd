@@ -194,6 +194,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key := (event as InputEventKey).keycode
+	if _feedback != null and _feedback.visible:
+		return   # 의견 쓰는 중 (글자 입력은 입력창이 받는다)
 	if _pause != null and _pause.visible:
 		_pause_key(key)
 		get_viewport().set_input_as_handled()
@@ -507,6 +509,27 @@ func _build_pause() -> void:
 		"Z/X/C  아이템", "Space  배속", "Tab  휴대전화 (1~4 탭)", "1~9  진상 선택지", "Esc  일시정지 · 뒤로", "F11  전체화면"]))
 
 
+var _feedback: FeedbackPanel = null
+
+
+## 문의함: 지금 게임 상황(모드·역·시각·열차)을 붙여서 연다
+func _open_feedback() -> void:
+	if _feedback == null:
+		_feedback = FeedbackPanel.new()
+		add_child(_feedback)
+	move_child(_feedback, get_child_count() - 1)
+	var net := session.network
+	var mode := "출근 모드 (%d일차)" % Game.profile.day if Game.career else ("실험 모드" if Game.from_lab else "미션")
+	var lines := PackedStringArray([
+		"모드: %s · 난이도 %s · %s" % [mode, GameSession.DIFFICULTY_NAMES.get(session.difficulty, session.difficulty), session.mission.get("title", "")],
+		"출발 %s → 목적지 %s" % [net.station_name(session.mission.get("start", "")), net.station_name(session.destination_id)],
+		"지금: %s %s (%s)" % [GameClock.format_hhmm(session.clock.time_sec), net.station_name(session.station_id), net.line_badge(session.station_id)],
+	])
+	if session.train != null:
+		lines.append("탄 열차: %s (%s)" % [session.train.display_name(), session.train.service.id])
+	_feedback.open("\n".join(lines))
+
+
 func _open_pause() -> void:
 	session.paused = true
 	_confirm = ""
@@ -522,7 +545,8 @@ func _close_pause() -> void:
 
 
 func _pause_items() -> Array[Array]:
-	var items: Array[Array] = [["계속하기", "resume"], ["조작법", "help"], ["화면: %s" % Game.DISPLAY_MODES[Game.display_mode]["name"], "display"]]
+	var items: Array[Array] = [["계속하기", "resume"], ["조작법", "help"], ["화면: %s" % Game.DISPLAY_MODES[Game.display_mode]["name"], "display"],
+			["의견 보내기 (BETA)", "feedback"]]
 	if Game.career:
 		items.append(["출근 포기 (지각 처리)" if _confirm != "giveup" else "정말 포기할까요? 한 번 더", "giveup"])
 		items.append(["출근 준비로 (지각 처리)" if _confirm != "prep" else "정말 나갈까요? 한 번 더", "prep"])
@@ -581,6 +605,9 @@ func _pause_action(what: String) -> void:
 			var panel := _pause_box.get_parent() as Control
 			panel.offset_top = -170 if _pause_help.visible else -120   # 조작법이 잘리지 않게 창을 키운다
 			panel.offset_bottom = 170 if _pause_help.visible else 120
+		"feedback":
+			_open_feedback()
+			return
 		"display":
 			var modes: Array = Game.DISPLAY_MODES.keys()
 			Game.apply_display_mode(modes[(modes.find(Game.display_mode) + 1) % modes.size()])

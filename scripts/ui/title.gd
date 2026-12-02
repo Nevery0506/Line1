@@ -1,5 +1,5 @@
 extends Control
-## 타이틀: 게임 시작 / 설정 / 게임 종료. 새 버전이 있으면 업데이트 여부를 묻는다.
+## 타이틀: 게임 시작 / 실험 모드 / 설정 / 의견 보내기 / 게임 종료. 새 버전이 있으면 업데이트 여부를 묻는다.
 ## 게임 시작 → 출근 준비 화면, 설정 → 화면 크기·출근 기록 초기화
 
 const PREP_SCENE := "res://scenes/prep.tscn"
@@ -66,7 +66,16 @@ func _ready() -> void:
 	settings_page.add_child(reset)
 	settings_page.move_child(reset, 2)
 
+	# 문의함 (베타 의견 보내기)
+	var fb_panel := FeedbackPanel.new()
+	add_child(fb_panel)
+	var fb := Button.new()
+	fb.text = "의견 보내기 (BETA)"
+	fb.pressed.connect(func() -> void: fb_panel.open("화면: 타이틀"))
+	menu.add_child(fb)
+	menu.move_child(fb, quit_button.get_index())
 	quit_button.pressed.connect(func() -> void: get_tree().quit())
+
 	%StartButton.pressed.connect(func() -> void: get_tree().change_scene_to_file(PREP_SCENE))
 	%SettingsButton.pressed.connect(_show_page.bind(settings_page))
 	%LabButton.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/lab.tscn"))

@@ -39,6 +39,7 @@ func _initialize() -> void:
 	_test_phone_line_map()
 	_test_branch_announcement()
 	_test_loop_continuation()
+	_test_feedback()
 	_test_section_closure()
 	_test_hardcore_platforms()
 	_test_boss_battle()
@@ -1376,6 +1377,26 @@ func _test_loop_continuation() -> void:
 		steps += 1
 	check(s.success and not got_off and vehicles.size() == 1, "시청→잠실 외선순환 한 차량으로 도착 (%s, 차량 %d대)" % [s.finish_reason, vehicles.size()])
 	s.dispose()
+
+
+func _test_feedback() -> void:
+	print("[문의함]")
+	var url := FeedbackPanel.issue_url("[베타 의견][버그 신고] 2호선 신도림", "내선순환이 끝나요\n버전: v0.1.8")
+	check(url.begins_with("https://github.com/Nevery0506/Line1/issues/new?title=") and url.contains("&body=") and not url.contains(" "), "GitHub 새 글 주소 (제목·본문 인코딩)")
+	var long_url := FeedbackPanel.issue_url("t", "가".repeat(20000))
+	check(long_url.length() < 8000, "너무 긴 본문은 잘라서 주소 길이 제한을 넘지 않는다 (%d)" % long_url.length())
+	var fp := FeedbackPanel.new()
+	root.add_child(fp)
+	fp.open("모드: 실험 모드")
+	fp._message.text = "급행 정차역이 잘 안 보여요"
+	fp._nick.text = "테스터"
+	var c := fp.compose()
+	check(str(c[0]).begins_with("[베타 의견][버그 신고]") and str(c[1]).contains("테스터") and str(c[1]).contains("모드: 실험 모드") and str(c[1]).contains("운영체제"), "보낼 글: %s" % c[0])
+	fp._attach.button_pressed = false
+	check(not str(fp.compose()[1]).contains("운영체제"), "게임 정보를 빼고 보낼 수 있다")
+	fp.close_panel()
+	check(not fp.visible, "닫기")
+	fp.queue_free()
 
 
 func _test_section_closure() -> void:
