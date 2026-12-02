@@ -242,6 +242,11 @@ func lines() -> Array[String]:
 	return out
 
 
+## 역 번호 ("201", "P142" …). 없으면 "" (역명판에는 호선 번호를 대신 쓴다)
+func station_code(station_id: String) -> String:
+	return str(stations.get(station_id, {}).get("code", ""))
+
+
 ## 지하역인가 (열차 창밖이 터널, 승강장도 지하). 지하·지상 사이 구간은 가운데쯤에 터널 입구가 있다고 본다.
 func is_underground(station_id: String) -> bool:
 	return bool(stations.get(station_id, {}).get("under", false))

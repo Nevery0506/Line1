@@ -437,6 +437,33 @@ L8 = add_line("8", [
 ], {"별내": ["경춘선"], "구리": ["경의·중앙선"], "복정": ["수인·분당선"], "모란": ["수인·분당선"]})
 chain("line8", 14, L8, runs_for(L8), "모란", "별내")
 
+# ── 역 번호 (역명판 동그라미 안 숫자, 실제 번호 체계를 따르되 근사치) ──
+def set_codes(ids, start, prefix=""):
+    for k, sid in enumerate(ids):
+        if sid in by_id and "code" not in by_id[sid]:
+            by_id[sid]["code"] = "%s%d" % (prefix, start + k)
+gw = [s[0] for s in north]
+set_codes(gw[gw.index("soyosan"):], 100)                       # 소요산 100 … 시청 132
+set_codes([s[0] for s in trunk][1:], 133)                       # 서울역 133 … 구로 141
+set_codes([s[0] for s in gyeongin][1:], 142)                    # 구일 142 … 인천 161
+set_codes([s[0] for s in gyeongbu][1:], 142, "P")               # 가산디지털단지 P142 …
+set_codes(["l2_" + x[0] for x in L2], 201)                      # 시청 201 … 충정로 243
+for k, sid in enumerate(["l2_yongdap", "l2_sindap", "l2_yongdu", "l2_sinseol"]):
+    by_id[sid]["code"] = "211-%d" % (k + 1)
+for k, sid in enumerate(["l2_dorimcheon", "l2_yangcheon_gu", "l2_sinjeong_ne", "l2_kkachisan"]):
+    by_id[sid]["code"] = "234-%d" % (k + 1)
+set_codes(L3, 309)                                              # 대화 309 … 오금 352
+set_codes(L4[:3], 405)                                          # 진접 405, 오남 406, 별내별가람 407
+set_codes(L4[3:], 409)                                          # 당고개 409 …
+set_codes(L5, 510)                                              # 방화 510 …
+set_codes(L5M[1:], 549, "P")                                    # 둔촌동 P549 … 마천
+for code, sid in zip(range(615, 609, -1), L6[:6]):              # 응암순환: 구산 615 … 응암 610
+    by_id[sid]["code"] = str(code)
+set_codes(L6[6:], 616)                                          # 새절 616 … 신내
+set_codes(L7, 709)                                              # 장암 709 …
+set_codes(L8[L8.index("l8_amsa") - 6:], 804)                    # 별내 804 … 암사 810 … 모란
+set_codes(["l9_" + x[0] for x in L9], 901)                      # 개화 901 … 중앙보훈병원 938
+
 # ── 지하 / 지상 ─────────────────────────────────────────
 # under: true면 지하역 (열차 안 창밖이 터널, 승강장도 지하). 지하역과 지상역 사이 구간 가운데쯤에 터널 입구가 있다.
 # 1호선은 서울역~청량리(서울 지하 구간)만 지하, 2~9호선은 아래 지상 구간을 빼면 지하 (게임용 근사치).

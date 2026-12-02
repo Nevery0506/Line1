@@ -241,13 +241,11 @@ func _draw() -> void:
 	var under := session.network.is_underground(session.station_id)
 	var track_rect := Rect2(0, track_top, w, floor_y - track_top)
 	if under:
-		# 지하역: 벽, 형광등
+		# 지하역: 모든 역 같은 붉은 벽돌 벽 (선로 건너편 벽은 조금 어둡게)
 		draw_rect(Rect2(0, 0, w, h), WALL)
-		for x in range(0, int(w), 16):
-			draw_rect(Rect2(x, 0, 1, track_top), Color(1, 1, 1, 0.04))
-		for x in range(10, int(w), 72):
-			draw_rect(Rect2(x, 2, 44, 2), CEILING_LIGHT)
-		draw_rect(track_rect, TRACK)
+		StationArt.draw_bricks(self, Rect2(0, 0, w, track_top), 0.0)
+		StationArt.draw_bricks(self, track_rect, 0.0, 0.45)
+		draw_rect(Rect2(0, floor_y - 6, w, 6), TRACK)
 	else:
 		# 지상역: 하늘·먼 건물, 지붕(캐노피)과 기둥, 선로 건너편 난간
 		var sky := _sky_color()
@@ -298,16 +296,14 @@ func _draw() -> void:
 		p.draw(self, Vector2(p.x, feet_y), false, PEOPLE_SCALE)
 
 	var sign_w := _sign_width(font)
-	_draw_station_sign(Rect2(roundf((w - sign_w) * 0.5), 6, sign_w, 46), font)
+	_draw_station_sign(Rect2(roundf((w - sign_w) * 0.5), 6, sign_w, 44), font)
 	# 승강장이 나뉜 역: 승강장 번호와 이 승강장에 서는 열차
 	var net := session.network
 	if net.platform_count(session.station_id) > 1:
-		var plate := Rect2(roundf((w - sign_w) * 0.5) + sign_w + 6, 6, 34, 34)
-		if plate.end.x > w - 4:
-			plate.position.x = roundf((w - sign_w) * 0.5) - 40
+		var plate := Rect2(6, 52, 26, 26)   # 역명판 띠를 가리지 않게 왼쪽 아래
 		draw_rect(plate, Color("1b1f27"))
 		draw_rect(plate.grow(-2), Color("f2c230"))
-		draw_string(font, Vector2(plate.position.x, plate.position.y + 26), str(session.platform), HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, 24, Color("1b1f27"))
+		draw_string(font, Vector2(plate.position.x, plate.position.y + 20), str(session.platform), HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, 18, Color("1b1f27"))
 		var summary := "%d번 승강장: %s" % [session.platform, net.platform_summary(session.station_id, session.direction, session.platform)]
 		var sw := font.get_string_size(summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 10
 		var sr := Rect2(roundf((w - sw) * 0.5), 54, sw, 15)
@@ -377,36 +373,38 @@ func _draw_train(tr: Train, r: Rect2, ox: float, open: float, font: Font) -> voi
 ## 역 이름·이전/다음역 이름이 잘리지 않을 만큼 넓게
 func _sign_width(font: Font) -> float:
 	var net := session.network
-	var sid := session.station_id
-	var other := Train.Dir.UP if session.direction == Train.Dir.DOWN else Train.Dir.DOWN
-	var name_w := font.get_string_size(net.station_name(sid), HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-	var band_w := font.get_string_size("◀ " + _names(net.next_stations(sid, other)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x \
-			+ font.get_string_size(_names(net.next_stations(sid, session.direction)) + " ▶", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	return minf(size.x - 8.0, roundf(maxf(280.0, maxf(name_w + 70.0, band_w + 30.0))))
+	var name_w := font.get_string_size(net.station_name(session.station_id), HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+	return minf(size.x * 0.5, roundf(maxf(150.0, name_w + 70.0)))
 
 
+## 역명판: 실제 역처럼 벽을 가로지르는 호선 색 띠 위에 둥근 역명판.
+## 띠 왼쪽은 지나온 역(화살표 없음), 오른쪽은 이 승강장 열차가 가는 다음 역(→)
 func _draw_station_sign(r: Rect2, font: Font) -> void:
 	var net := session.network
 	var sid := session.station_id
-	draw_rect(r, Color.WHITE)
-	var band := Rect2(r.position.x, r.end.y - 13, r.size.x, 13)
 	var lc := net.line_color(sid)
-	draw_rect(band, lc)
-	var badge := Vector2(r.position.x + 13, r.position.y + 12)
-	draw_circle(badge, 7, lc)
-	draw_string(font, Vector2(badge.x - 3, badge.y + 4), net.line_of(sid), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
-	draw_string(font, Vector2(r.position.x, r.position.y + 20), net.station_name(sid),
-			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 24, Color("111111"))
-	draw_string(font, Vector2(r.position.x, r.position.y + 31), net.station_name_en(sid),
-			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color("555555"))
+	var under := net.is_underground(sid)
 	var other := Train.Dir.UP if session.direction == Train.Dir.DOWN else Train.Dir.DOWN
-	var prev_names := _names(net.next_stations(sid, other))
-	var next_names := _names(net.next_stations(sid, session.direction))
-	var by := band.position.y + 11
-	if not prev_names.is_empty():
-		draw_string(font, Vector2(band.position.x + 4, by), "◀ " + prev_names, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
-	if not next_names.is_empty():
-		draw_string(font, Vector2(band.position.x, by), next_names + " ▶", HORIZONTAL_ALIGNMENT_RIGHT, band.size.x - 4, 12, Color.WHITE)
+	var prev_ids: Array = net.next_stations(sid, other)
+	var next_ids: Array = net.next_stations(sid, session.direction)
+	var band_h := 15.0
+	var band := Rect2(0, r.get_center().y - band_h * 0.5, size.x, band_h)
+	if not under:
+		band = Rect2(r.position.x - 150, band.position.y, r.size.x + 300, band_h)   # 지상역: 매달린 안내판 길이만
+		band.position.x = maxf(band.position.x, 4.0)
+		band.end.x = minf(band.end.x, size.x - 4.0)
+	draw_rect(band, lc)
+	draw_rect(Rect2(band.position.x, band.position.y, band.size.x, 1), lc.lightened(0.25))
+	if not prev_ids.is_empty():
+		StationArt.draw_band_label(self, band, r.position.x - 14, true, _names(prev_ids),
+				net.station_code(prev_ids[0]) if prev_ids.size() == 1 else "", lc, font, "")
+	if not next_ids.is_empty():
+		StationArt.draw_band_label(self, band, r.end.x + 12, false, _names(next_ids),
+				net.station_code(next_ids[0]) if next_ids.size() == 1 else "", lc, font, "→")
+	var code := net.station_code(sid)
+	if code.is_empty():
+		code = net.line_of(sid)
+	StationArt.draw_pill(self, r, net.station_name(sid), net.station_name_en(sid), code, lc, font, true)
 
 
 func _names(ids: Array) -> String:

@@ -562,13 +562,12 @@ func _draw_outside(r: Rect2, shift: float, station_name: String) -> void:
 ## 승강장 벽·기둥·노란 선·역명판. a = 승강장 왼쪽 끝의 화면 x (기둥·역명판이 승강장과 함께 움직인다)
 func _draw_platform(r: Rect2, a: float, station_name: String, under: bool = true) -> void:
 	var k0 := int(floor((r.position.x - a) / 40.0))
+	var lc := session.network.line_color(session.train.station_at(0))
 	if under:
-		draw_rect(r, PLATFORM_WALL)
-		var x := a + k0 * 40.0
-		while x < r.end.x:
-			if x >= r.position.x and x + 3.0 <= r.end.x:
-				draw_rect(Rect2(x, r.position.y, 3, r.size.y), Color("8e887c"))
-			x += 40.0
+		# 지하역: 모든 역 같은 붉은 벽돌 벽 + 호선 색 띠 (승강장과 함께 움직인다)
+		StationArt.draw_bricks(self, r, a)
+		if not station_name.is_empty():
+			draw_rect(Rect2(r.position.x, r.position.y + 11, r.size.x, 7), lc)
 	else:
 		# 지상역: 하늘 + 지붕(캐노피) + 가는 기둥 + 뒤쪽 난간
 		var sky := _sky_color()
@@ -587,15 +586,21 @@ func _draw_platform(r: Rect2, a: float, station_name: String, under: bool = true
 	draw_rect(Rect2(r.position.x, r.end.y - 6, r.size.x, 6), Color("f2c230").darkened(0.2))
 	if station_name.is_empty():
 		return
-	var j0 := int(floor((r.position.x - a - 120.0) / 170.0))
-	for j in range(j0, j0 + 6):
-		var sign := Rect2(a + 120.0 + j * 170.0 - 34.0, r.position.y + 7, 68, 16)
+	# 역명판: 섰을 때 창문 가운데에 오도록 (창문 간격마다 하나씩, 승강장과 함께 움직인다)
+	var secs := _sections()
+	var gap := SEAT_W + DOOR_W
+	var c0 := size.x * 0.5
+	if secs.size() >= 2:
+		gap = float(secs[1]["seat_x"]) - float(secs[0]["seat_x"])
+		c0 = float(secs[0]["seat_x"]) + SEAT_W * 0.5
+	var a0 := size.x * 0.5 - (size.x + PLATFORM_EXTRA) * 0.5   # 섰을 때 승강장 왼쪽 끝
+	var first := c0 + (a - a0)
+	var j0 := int(floor((r.position.x - first) / gap)) - 1
+	for j in range(j0, j0 + 3 + int(r.size.x / gap)):
+		var sign := Rect2(first + j * gap - 40.0, r.position.y + 6, 80, 17)
 		if sign.end.x <= r.position.x or sign.position.x >= r.end.x:
 			continue
-		draw_rect(sign, Color.WHITE)
-		draw_rect(Rect2(sign.position.x, sign.end.y - 3, sign.size.x, 3), session.network.line_color(session.train.station_at(0)))
-		draw_string(get_theme_default_font(), Vector2(sign.position.x, sign.position.y + 11), station_name,
-				HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Color("111111"))
+		StationArt.draw_pill(self, sign, station_name, "", "", lc, get_theme_default_font(), false)
 
 
 ## 달리는 중의 창밖: 터널 입구 앞뒤로 지하(터널)·지상(하늘) 풍경을 나눠 그린다
@@ -712,17 +717,21 @@ func _passing_station(tr: Train, t: float) -> String:
 
 ## 통과역: 승강장 기둥·역명판·기다리는 사람들이 빠르게 휙휙 지나간다 (창문마다 같은 장면을 이어 그린다)
 func _draw_passing(r: Rect2) -> void:
-	if _left_under or _right_under:
-		draw_rect(r, PLATFORM_WALL)
+	var lc := session.network.line_color(session.train.station_at(0))
+	var under := _left_under or _right_under
+	if under:
+		StationArt.draw_bricks(self, r, -_scroll * 1.6)
+		draw_rect(Rect2(r.position.x, r.position.y + 10, r.size.x, 6), lc)
 	else:
 		var sky := _sky_color()   # 지상 통과역: 하늘과 지붕
 		draw_rect(r, sky)
 		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 5), Color("59606b"))
-	var x := -fmod(_scroll * 1.6, 28.0)
-	while x < r.end.x:
-		if x >= r.position.x:
-			draw_rect(Rect2(x, r.position.y, 3, r.size.y), Color("8e887c"))
-		x += 28.0
+	if not under:
+		var x := -fmod(_scroll * 1.6, 28.0)
+		while x < r.end.x:
+			if x >= r.position.x:
+				draw_rect(Rect2(x, r.position.y + 5, 2, r.size.y - 5), Color("6b7280"))
+			x += 28.0
 	# 승강장에서 기다리는 사람들 (흐릿한 덩어리)
 	var px := -fmod(_scroll * 1.6, 19.0)
 	var idx := int(floor(_scroll * 1.6 / 19.0))
@@ -738,14 +747,9 @@ func _draw_passing(r: Rect2) -> void:
 	var font := get_theme_default_font()
 	var sx := -fmod(_scroll * 1.6, PASS_SIGN_GAP)
 	while sx < r.end.x:
-		var sign := Rect2(sx, r.position.y + 5, 60, 14)
-		var clip := sign.intersection(r)
-		if clip.size.x > 0.0:
-			draw_rect(clip, Color.WHITE)
-			if clip.size.x >= sign.size.x - 0.5:
-				draw_rect(Rect2(sign.position.x, sign.end.y - 3, sign.size.x, 3), session.network.line_color(session.train.station_at(0)))
-				draw_string(font, Vector2(sign.position.x, sign.position.y + 10), _passing,
-						HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Color("111111"))
+		var sign := Rect2(sx, r.position.y + 5, 70, 16)
+		if sign.end.x > r.position.x and sign.position.x < r.end.x:
+			StationArt.draw_pill(self, sign, _passing, "", "", lc, font, false)
 		sx += PASS_SIGN_GAP
 	draw_rect(Rect2(r.position.x, r.end.y - 6, r.size.x, 6), Color("f2c230").darkened(0.2))
 
