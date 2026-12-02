@@ -1497,7 +1497,7 @@ func _test_limited_express() -> void:
 		if unticketed != null:
 			check(s.ticket_for(unticketed, from).is_empty(), "표 없는 특급에는 승차권이 없다")
 	s.dispose()
-	# 표가 있으면 반드시 탄다: 놓치면 다음 특급으로, 다른 승강장·방향에 있어도
+	# 예매한 열차는 꽉 차서 못 타는 일이 없다 (다른 승강장에 있어도). 놓치면 다음 특급은 못 탄다
 	var s2 := GameSession.new()
 	s2.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), VillainDirector.new(), m, 7, "hard")
 	s2._closure_at = -1.0
@@ -1505,26 +1505,43 @@ func _test_limited_express() -> void:
 	var a2: String = stops2[1]
 	var b2: String = stops2[stops2.size() - 1]
 	var o2 := s2.ticket_options(a2, b2, 3)
-	check(o2.size() >= 2 and s2.buy_ticket(o2[0]["train"], a2, b2) == "", "승차권 구매 (%s → %s)" % [s2.network.station_name(a2), s2.network.station_name(b2)])
+	check(o2.size() >= 2 and s2.buy_ticket(o2[1]["train"], a2, b2) == "", "승차권 구매 (%s → %s)" % [s2.network.station_name(a2), s2.network.station_name(b2)])
 	if o2.size() >= 2:
 		var first: Train = o2[0]["train"]
-		var nxt: Train = o2[1]["train"]
+		var mine: Train = o2[1]["train"]
 		s2.station_id = a2
-		s2.direction = Train.Dir.UP if nxt.direction == Train.Dir.DOWN else Train.Dir.DOWN   # 일부러 반대 방향 승강장
-		s2.advance_game_time(first.dep(first.index_of(a2)) - s2.clock.time_sec + 30.0)          # 예매한 열차를 놓친다
-		check(s2.player_state == GameSession.PlayerState.ON_PLATFORM and not s2.boardable_trains().has(first), "예매한 열차를 놓쳤다")
-		var ia := nxt.index_of(a2)
+		s2.direction = Train.Dir.UP if mine.direction == Train.Dir.DOWN else Train.Dir.DOWN   # 일부러 반대 방향 승강장
+		s2.block_next_board = true       # "사람이 너무 많아 탈 수 없다" 상황을 일부러 만든다
+		s2.advance_game_time(first.arr(first.index_of(a2)) - s2.clock.time_sec + 2.0)
+		check(not s2.boardable_trains().has(first), "예매하지 않은 특급은 탈 수 없다")
+		var ia := mine.index_of(a2)
 		var events := 0
-		while s2.clock.time_sec < nxt.arr(ia) + 2.0:
+		while s2.clock.time_sec < mine.arr(ia) + 2.0:
 			s2.advance_game_time(2.0)
 			if s2.has_active_event():
 				events += 1
 				s2.active_event = {}
-		check(s2.boardable_trains().has(nxt) and s2.boardable_trains()[0] == nxt, "놓친 표는 다음 특급으로 바뀌고, 반대 승강장에 있어도 탈 수 있다")
+		check(s2.boardable_trains().has(mine) and s2.boardable_trains()[0] == mine and not s2.is_train_blocked(mine),
+				"예매한 특급은 붐벼도·반대 승강장에 있어도 반드시 탈 수 있다")
 		check(events == 0, "예매한 특급이 올 때는 진상이 탑승을 막지 않는다")
-		s2.board(nxt)
-		check(s2.train == nxt and s2.seated and s2.direction == nxt.direction, "다음 특급 지정석에 앉았다")
+		s2.board(mine)
+		check(s2.train == mine and s2.seated and s2.squeeze.is_empty(), "낑겨타기 없이 지정석에 앉았다")
 	s2.dispose()
+	# 놓치면 끝: 예매한 열차가 떠나면 그 표로 다음 특급은 못 탄다
+	var s5 := GameSession.new()
+	s5.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, 9, "hard")
+	var stops5 := s5.limited_stops()
+	var o5 := s5.ticket_options(stops5[1], stops5[stops5.size() - 1], 2)
+	if o5.size() >= 2:
+		var booked: Train = o5[0]["train"]
+		var later: Train = o5[1]["train"]
+		s5.buy_ticket(booked, stops5[1], stops5[stops5.size() - 1])
+		s5.station_id = stops5[1]
+		s5.direction = later.direction
+		s5.platform = later.platform_at(later.index_of(stops5[1]))
+		s5.advance_game_time(later.arr(later.index_of(stops5[1])) - s5.clock.time_sec + 2.0)
+		check(not s5.boardable_trains().has(later), "예매한 열차를 놓치면 다음 특급은 탈 수 없다")
+	s5.dispose()
 	# 열차 사고 구간 통제에도 특급은 멈추지 않는다
 	var s3 := GameSession.new()
 	s3.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, 8, "hard")

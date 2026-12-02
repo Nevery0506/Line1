@@ -349,39 +349,21 @@ func buy_ticket(tr: Train, from_id: String, to_id: String) -> String:
 	var seat := "%d호차 %d%s" % [rng.randi_range(1, 6), rng.randi_range(1, 16), "ABCD"[rng.randi_range(0, 3)]]
 	tickets.append({ "train_id": tr.id, "from": from_id, "to": to_id, "seat": seat, "price": price,
 			"dep": tr.dep(i), "arr": tr.arr(j), "name": tr.display_name() })
-	notice.emit("특급 승차권을 샀다 (놓치면 다음 특급으로 자동 변경): %s %s → %s, %s (%s)" % [GameClock.format_hhmm(tr.dep(i)), network.station_name(from_id),
+	notice.emit("특급 승차권을 샀다 (예매한 열차만 탈 수 있다): %s %s → %s, %s (%s)" % [GameClock.format_hhmm(tr.dep(i)), network.station_name(from_id),
 			network.station_name(to_id), seat, "무료" if wallet < 0 else "%d코인" % price])
 	state_changed.emit()
 	return ""
 
 
 ## 이 열차를 from_id에서 타는 승차권 (없으면 빈 Dictionary)
-## 예매한 열차를 놓쳤으면(이미 떠났으면) 같은 구간을 가는 다음 특급으로 자동 변경된다 → 표가 있으면 반드시 탈 수 있다
+## 이 열차를 from_id에서 타는 승차권 (없으면 빈 Dictionary). 승차권은 예매한 그 열차에만 쓸 수 있다 (놓치면 끝)
 func ticket_for(tr: Train, from_id: String) -> Dictionary:
 	if not tr.is_limited():
 		return {}
 	for tk in tickets:
-		if str(tk["from"]) != from_id or bool(tk.get("used", false)):
-			continue
-		if int(tk["train_id"]) == tr.id:
-			return tk
-		var i := tr.index_of(from_id)
-		var j := tr.index_of(str(tk["to"]))
-		if i < 0 or j <= i or not tr.stops_at_index(i) or not tr.stops_at_index(j):
-			continue
-		var booked := _train_by_id(int(tk["train_id"]))
-		var missed := booked == null or booked.cancelled or booked.index_of(from_id) < 0 \
-				or booked.dep(booked.index_of(from_id)) < clock.time_sec
-		if missed and tr.dep(i) >= float(tk["dep"]):
+		if int(tk["train_id"]) == tr.id and str(tk["from"]) == from_id and not bool(tk.get("used", false)):
 			return tk
 	return {}
-
-
-func _train_by_id(id: int) -> Train:
-	for t in scheduler.trains:
-		if t.id == id:
-			return t
-	return null
 
 
 ## 세션이 끝날 때 메모리 정리
@@ -531,7 +513,6 @@ func _board_now(tr: Train) -> void:
 	_boarded_at = "%d:%d" % [tr.id, tr.index_of(station_id)]
 	if tr.is_limited():
 		var tk := ticket_for(tr, station_id)
-		tk["train_id"] = tr.id    # 놓친 표로 다음 특급을 탔으면 그 열차로 바뀐다
 		tk["used"] = true
 		direction = tr.direction
 		platform = tr.platform_at(tr.index_of(station_id))
