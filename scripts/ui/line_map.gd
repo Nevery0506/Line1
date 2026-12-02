@@ -21,6 +21,7 @@ const LABEL := Color("c3cdd9")
 const LABEL_DIM := Color("5f6b7a")
 const LOCAL_TRAIN := Color("ffb000")
 const EXPRESS_TRAIN := Color("c77dff")   ## 급행: 보라
+const LIMITED_TRAIN := Color("ff4d5e")   ## 특급: 빨강 (급행 줄에 함께)
 const HELD_TRAIN := Color("ff2a2a")      ## 장애·간격 조정으로 역에 묶인 열차: 빨강 깜빡임
 const ME := Color("f2c230")
 const GOAL := Color("3dff6e")
@@ -191,11 +192,13 @@ func _draw() -> void:
 		var x: float = it["x"]
 		var is_me := tr == mine
 		var c := EXPRESS_TRAIN if tr.is_express() else LOCAL_TRAIN
+		if tr.is_limited():
+			c = LIMITED_TRAIN
 		if not tr.held_at(t).is_empty():
 			c = HELD_TRAIN if on else Color("5a0000")
 		if is_me:
 			c = ME if on else Color.WHITE
-		var lane := EXPRESS_LANE if tr.is_express() else 0.0
+		var lane := EXPRESS_LANE if (tr.is_express() or tr.is_limited()) else 0.0
 		var body := Rect2(x - 6, LINE_Y - 7 - lane, 12, 5)
 		draw_rect(body.grow(1), Color.BLACK)
 		draw_rect(body, c)
@@ -215,7 +218,7 @@ func _draw() -> void:
 static func _label_rank(tr: Train, mine: Train) -> int:
 	if tr == mine:
 		return 0
-	return 1 if tr.is_express() else 2
+	return 1 if (tr.is_express() or tr.is_limited()) else 2
 
 
 func _tag_text(tr: Train, is_me: bool) -> String:

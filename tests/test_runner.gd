@@ -408,16 +408,17 @@ func _check_rules(sch: TrainScheduler, label: String) -> void:
 	var seg := {}
 	var st := {}
 	for tr in sch.trains:
-		if tr.is_limited():
-			continue   # 특급은 시간표 그대로 달리고 다른 열차가 비켜 준다 (이 규칙 밖)
 		if tr.dep(tr.last_index()) + 60.0 > sch.sim_until:
 			continue   # 시뮬레이션 끝(게임이 보지 않는 시간) 뒤까지 달리는 열차는 빼고 본다
-		for i in tr.last_index():
-			var key := sch._seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track)   # 복복선은 선로별
-			if not seg.has(key):
-				seg[key] = []
-			(seg[key] as Array).append([tr.dep(i), tr.arr(i + 1), tr])
+		if not tr.is_limited():   # 특급은 역 사이에서 앞지를 수 있다 (서는 역 승강장 규칙만 지킨다)
+			for i in tr.last_index():
+				var key := sch._seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track)   # 복복선은 선로별
+				if not seg.has(key):
+					seg[key] = []
+				(seg[key] as Array).append([tr.dep(i), tr.arr(i + 1), tr])
 		for i in range(1, tr.stops.size()):
+			if tr.is_limited() and not tr.stops_at_index(i):
+				continue   # 특급이 서지 않고 지나가는 역
 			var key := sch._station_key(tr, i)   # 승강장별
 			if not st.has(key):
 				st[key] = []
@@ -1436,12 +1437,22 @@ func _test_limited_express() -> void:
 	# 지연 없음: 장애·지연이 생겨도 시간표 그대로
 	s.scheduler.block_station("guro", [Train.Dir.DOWN, Train.Dir.UP], s.clock.time_sec + 60, s.clock.time_sec + 1800)
 	s.scheduler.delay_train(lts[0], s.clock.time_sec, 900)
-	var late := 0
+	var held_by_incident := 0
+	var recovered := 0
+	var late_cases := 0
 	for tr in lts:
+		var peak := 0.0
 		for i in tr.stops.size():
-			if absf(tr.arr(i) - tr.arr0(i)) > 0.5:
-				late += 1
-	check(late == 0, "특급은 장애·지연이 있어도 늦지 않는다 (%d)" % late)
+			if tr.hold_reason(i) == "incident":
+				held_by_incident += 1
+			peak = maxf(peak, tr.arr(i) - tr.arr0(i))
+		if peak > 60.0:
+			late_cases += 1
+			if tr.arr(tr.last_index()) - tr.arr0(tr.last_index()) < peak - 1.0:
+				recovered += 1
+	check(held_by_incident == 0, "특급은 운행 장애로 멈추지 않는다 (승강장이 비기를 기다릴 뿐)")
+	check(late_cases == 0 or recovered > 0, "늦어진 특급은 더 빨리 달려 지연을 줄인다 (%d편 중 %d편 만회)" % [late_cases, recovered])
+	_check_rules(s.scheduler, "특급 포함 장애 후")
 	var yielded := 0
 	for tr in s.scheduler.trains:
 		if tr.is_limited():
@@ -1551,14 +1562,21 @@ func _test_limited_express() -> void:
 	var before := {}
 	for tr in s3.scheduler.trains:
 		if tr.is_limited():
-			before[tr.id] = [tr.stops.size(), tr.arr(tr.last_index())]
+			before[tr.id] = [tr.stops.size(), tr.station_at(tr.last_index())]
 	s3.scheduler.close_section(seg, s3.clock.time_sec + 60.0, s3.clock.time_sec + 5400.0)
 	var changed := 0
 	for tr in s3.scheduler.trains:
 		if tr.is_limited():
-			if not before.has(tr.id) or int(before[tr.id][0]) != tr.stops.size() or absf(float(before[tr.id][1]) - tr.arr(tr.last_index())) > 0.5:
+			if not before.has(tr.id) or int(before[tr.id][0]) != tr.stops.size() or str(before[tr.id][1]) != tr.station_at(tr.last_index()) or tr.short_turned:
 				changed += 1
-	check(changed == 0 and before.size() > 0, "구간 통제 (%s~%s)에도 특급은 그대로 달린다 (%d편 중 바뀐 열차 %d)" % [
+	for id in before:
+		var found := false
+		for tr in s3.scheduler.trains:
+			if tr.id == int(id):
+				found = true
+		if not found:
+			changed += 1   # 운휴된 특급
+	check(changed == 0 and before.size() > 0, "구간 통제 (%s~%s)에도 특급은 멈추지 않고 끝까지 달린다 (%d편 중 끊긴 열차 %d)" % [
 			s3.network.station_name(seg[0]), s3.network.station_name(seg[2]), before.size(), changed])
 	s3.dispose()
 	# 정차역 간격: 대체로 고르게 (가장 긴 구간이 평균의 2.2배를 넘지 않음), 그렇다고 똑같지는 않게
