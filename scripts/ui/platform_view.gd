@@ -238,16 +238,31 @@ func _draw() -> void:
 	var track_top := _track_top()
 	var floor_y := _floor_y()
 
-	# 벽, 조명
-	draw_rect(Rect2(0, 0, w, h), WALL)
-	for x in range(0, int(w), 16):
-		draw_rect(Rect2(x, 0, 1, track_top), Color(1, 1, 1, 0.04))
-	for x in range(10, int(w), 72):
-		draw_rect(Rect2(x, 2, 44, 2), CEILING_LIGHT)
-
-	# 선로와 열차
+	var under := session.network.is_underground(session.station_id)
 	var track_rect := Rect2(0, track_top, w, floor_y - track_top)
-	draw_rect(track_rect, TRACK)
+	if under:
+		# 지하역: 벽, 형광등
+		draw_rect(Rect2(0, 0, w, h), WALL)
+		for x in range(0, int(w), 16):
+			draw_rect(Rect2(x, 0, 1, track_top), Color(1, 1, 1, 0.04))
+		for x in range(10, int(w), 72):
+			draw_rect(Rect2(x, 2, 44, 2), CEILING_LIGHT)
+		draw_rect(track_rect, TRACK)
+	else:
+		# 지상역: 하늘·먼 건물, 지붕(캐노피)과 기둥, 선로 건너편 난간
+		var sky := _sky_color()
+		draw_rect(Rect2(0, 0, w, floor_y), sky)
+		for k in int(w / 26.0) + 1:
+			var bh := 10.0 + float(absi(k * 7919 + hash(session.station_id)) % 22)
+			draw_rect(Rect2(k * 26.0, track_top - bh + 8.0, 24, bh), sky.darkened(0.3))
+		draw_rect(Rect2(0, track_top + 6, w, 2), Color("8a9099"))      # 건너편 난간
+		draw_rect(Rect2(0, track_top + 12, w, 1), Color("8a9099"))
+		draw_rect(Rect2(0, floor_y - 10, w, 10), Color("4a4f57"))       # 자갈·선로
+		draw_rect(Rect2(0, floor_y - 7, w, 1), Color("9aa0a8"))
+		draw_rect(Rect2(0, 0, w, 10), Color("59606b"))                  # 지붕
+		draw_rect(Rect2(0, 10, w, 2), Color("3a3f48"))
+		for x in range(40, int(w), 160):
+			draw_rect(Rect2(x, 12, 4, track_top - 16), Color("6b7280"))  # 지붕 기둥
 	var info := _platform_train()
 	var door := 0.0
 	if not info.is_empty():
@@ -399,3 +414,20 @@ func _names(ids: Array) -> String:
 	for sid: String in ids:
 		out.append(session.network.station_name(sid))
 	return "·".join(out)
+
+
+## 시간대에 따른 하늘색 (새벽 → 낮 → 노을 → 밤) — 지상역 배경
+func _sky_color() -> Color:
+	var hour := fmod(session.clock.time_sec / 3600.0, 24.0)
+	var day := Color("8fb8de")
+	var dusk := Color("d98b5f")
+	var night := Color("1b2540")
+	if hour < 5.5 or hour > 20.0:
+		return night
+	if hour < 7.0:
+		return night.lerp(day, (hour - 5.5) / 1.5)
+	if hour < 17.5:
+		return day
+	if hour < 19.0:
+		return day.lerp(dusk, (hour - 17.5) / 1.5)
+	return dusk.lerp(night, (hour - 19.0) / 1.0)

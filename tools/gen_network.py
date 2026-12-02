@@ -437,6 +437,32 @@ L8 = add_line("8", [
 ], {"별내": ["경춘선"], "구리": ["경의·중앙선"], "복정": ["수인·분당선"], "모란": ["수인·분당선"]})
 chain("line8", 14, L8, runs_for(L8), "모란", "별내")
 
+# ── 지하 / 지상 ─────────────────────────────────────────
+# under: true면 지하역 (열차 안 창밖이 터널, 승강장도 지하). 지하역과 지상역 사이 구간 가운데쯤에 터널 입구가 있다.
+# 1호선은 서울역~청량리(서울 지하 구간)만 지하, 2~9호선은 아래 지상 구간을 빼면 지하 (게임용 근사치).
+LINE1_UNDER = {"seoul", "cityhall", "jonggak", "jongno3", "jongno5", "dongdaemun", "dongmyo", "sinseol", "jegi", "cheongnyangni"}
+GROUND = {
+    # 2호선: 한양대~잠실나루(성수 고가·잠실철교), 신대방~신도림 고가, 당산(당산철교), 성수·신정지선 일부
+    "l2_hanyang", "l2_ttukseom", "l2_seongsu", "l2_konkuk", "l2_guui", "l2_gangbyeon", "l2_jamsilnaru",
+    "l2_sindaebang", "l2_daerim", "l2_sindorim", "l2_dangsan", "l2_yongdap", "l2_sindap", "l2_dorimcheon", "l2_yangcheon_gu",
+    # 3호선: 대곡~지축(일산선 지상), 옥수(동호대교)
+    "l3_daegok", "l3_wondang", "l3_wonheung", "l3_samsong", "l3_jichuk", "l3_oksu",
+    # 4호선: 창동~당고개 고가, 동작(동작대교), 금정~오이도(안산선)
+    "l4_danggogae", "l4_sanggye", "l4_nowon", "l4_changdong", "l4_dongjak",
+    "l4_geumjeong", "l4_sanbon", "l4_surisan", "l4_daeyami", "l4_banwol", "l4_sangnoksu", "l4_hanyang_univ_at_ansan",
+    "l4_jungang", "l4_gojan", "l4_choji", "l4_ansan", "l4_singil_oncheon", "l4_jeongwang", "l4_oido",
+    # 7호선: 장암·도봉산, 자양(청담대교)
+    "l7_jangam", "l7_dobongsan", "l7_jayang",
+}
+for d in stations:
+    sid = d["id"]
+    if d["line"] == "1":
+        d["under"] = sid in LINE1_UNDER
+    else:
+        d["under"] = sid not in GROUND
+missing = [g for g in GROUND if g not in by_id]
+assert not missing, missing
+
 # 노선도 가독성: 새 호선 역끼리(또는 기존 역과) 너무 붙어 있으면 조금씩 밀어 낸다 (1·2·9호선 역은 그대로)
 MIN_GAP = 0.55
 groups = {}

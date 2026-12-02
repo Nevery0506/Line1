@@ -47,6 +47,10 @@ var _annoy_actor: Person = null
 var _annoy_temp := false
 var _stood_x: float = -1.0   ## 방금 일어난 자리 (다시 앉으려면 한 번 벗어나야 한다)
 var _passing := ""          ## 지금 통과 중인 역 이름 (급행)
+var _plat_under := true     ## 창밖 승강장이 지하역인지
+var _left_under := false    ## 창밖 왼쪽(지나온 쪽) 풍경이 터널인지
+var _right_under := false   ## 창밖 오른쪽(가는 쪽) 풍경이 터널인지
+var _portal_x := INF        ## 터널 입구의 화면 x (없으면 INF)
 
 
 func _ready() -> void:
@@ -429,16 +433,31 @@ func _draw() -> void:
 	var plat := _platform_shift(tr, t)
 	var shift: float = plat[0]
 	var station_name: String = plat[1]
+	_plat_under = plat[2]
 	_passing = "" if (near_station or shift != INF) else _passing_station(tr, t)
+	_update_env(tr, t)
+
+	# 창밖은 화면 폭 전체에 한 번 그리고, 창문 사이는 벽으로 덮는다
+	# (창문마다 따로 그리면 역명판이 창틀에 걸릴 때 사라졌다 나타나며 깜빡인다)
+	var band := Rect2(0, win_top, w, win_h)
+	if not _passing.is_empty():
+		_draw_passing(band)
+	else:
+		_draw_outside(band, shift, station_name)
+	var prev_x := 0.0
+	for s in _sections():
+		var wx0: float = float(s["seat_x"]) + 10.0
+		if wx0 > prev_x:
+			draw_rect(Rect2(prev_x, win_top - 1, wx0 - prev_x, win_h + 2), WALL)
+		draw_rect(Rect2(wx0, win_top - 1, SEAT_W - 20, 1), Color("9aa3ad"))          # 창틀
+		draw_rect(Rect2(wx0, win_top + win_h, SEAT_W - 20, 1), Color("9aa3ad"))
+		prev_x = wx0 + SEAT_W - 20.0
+	if prev_x < w:
+		draw_rect(Rect2(prev_x, win_top - 1, w - prev_x, win_h + 2), WALL)
 
 	for s in _sections():
 		var sx: float = s["seat_x"]
 		var dx: float = s["door_x"]
-		# 창문과 창밖
-		if not _passing.is_empty():
-			_draw_passing(Rect2(sx + 10, win_top, SEAT_W - 20, win_h))
-		else:
-			_draw_outside(Rect2(sx + 10, win_top, SEAT_W - 20, win_h), shift, station_name)
 		# 손잡이
 		for k in 4:
 			var hx := sx + 20 + k * 36 + bob
@@ -497,10 +516,11 @@ const PLATFORM_EXTRA := 260.0  ## 승강장 길이 = 화면 폭 + 이만큼
 func _platform_shift(tr: Train, t: float) -> Array:
 	var st := tr.status_at(t)
 	var i: int = st["index"]
+	var net := session.network
 	if st["phase"] == Train.Phase.DWELLING:
-		return [0.0, session.network.station_name(tr.station_at(i))]
+		return [0.0, net.station_name(tr.station_at(i)), net.is_underground(tr.station_at(i))]
 	if st["phase"] != Train.Phase.RUNNING:
-		return [INF, ""]
+		return [INF, "", false]
 	var reach := size.x * 0.5 + (size.x + PLATFORM_EXTRA) * 0.5 + 40.0   # 이보다 멀면 승강장이 안 보인다
 	var nxt := tr.next_stop_index(i)
 	if nxt >= 0:
@@ -512,15 +532,15 @@ func _platform_shift(tr: Train, t: float) -> Array:
 		elif w == Vector2.ZERO and ra < ACCEL_SEC:
 			d = MAX_SPEED * ra * ra / (2.0 * ACCEL_SEC)
 		if d < reach:
-			return [d, session.network.station_name(tr.station_at(nxt))]
+			return [d, net.station_name(tr.station_at(nxt)), net.is_underground(tr.station_at(nxt))]
 	var prv := tr.prev_stop_index(i - 1)
 	if prv >= 0:
 		var dd := t - tr.dep(prv)
 		if dd >= 0.0 and dd < ACCEL_SEC:
 			var d2 := MAX_SPEED * dd * dd / (2.0 * ACCEL_SEC)
 			if d2 < reach:
-				return [-d2, session.network.station_name(tr.station_at(prv))]
-	return [INF, ""]
+				return [-d2, net.station_name(tr.station_at(prv)), net.is_underground(tr.station_at(prv))]
+	return [INF, "", false]
 
 
 ## 창밖: 달리는 중에는 하늘·건물·전신주, 역 근처에서는 승강장(shift만큼 밀려서, 일부만 보일 수도 있다).
@@ -534,27 +554,43 @@ func _draw_outside(r: Rect2, shift: float, station_name: String) -> void:
 	var x0 := maxf(r.position.x, a)
 	var x1 := minf(r.end.x, b)
 	if x0 > r.position.x or x1 < r.end.x:
-		_draw_scenery(r)
+		_draw_running(r)
 	if x1 > x0:
-		_draw_platform(Rect2(x0, r.position.y, x1 - x0, r.size.y), a, station_name)
+		_draw_platform(Rect2(x0, r.position.y, x1 - x0, r.size.y), a, station_name, _plat_under)
 
 
 ## 승강장 벽·기둥·노란 선·역명판. a = 승강장 왼쪽 끝의 화면 x (기둥·역명판이 승강장과 함께 움직인다)
-func _draw_platform(r: Rect2, a: float, station_name: String) -> void:
-	draw_rect(r, PLATFORM_WALL)
+func _draw_platform(r: Rect2, a: float, station_name: String, under: bool = true) -> void:
 	var k0 := int(floor((r.position.x - a) / 40.0))
-	var x := a + k0 * 40.0
-	while x < r.end.x:
-		if x >= r.position.x and x + 3.0 <= r.end.x:
-			draw_rect(Rect2(x, r.position.y, 3, r.size.y), Color("8e887c"))
-		x += 40.0
+	if under:
+		draw_rect(r, PLATFORM_WALL)
+		var x := a + k0 * 40.0
+		while x < r.end.x:
+			if x >= r.position.x and x + 3.0 <= r.end.x:
+				draw_rect(Rect2(x, r.position.y, 3, r.size.y), Color("8e887c"))
+			x += 40.0
+	else:
+		# 지상역: 하늘 + 지붕(캐노피) + 가는 기둥 + 뒤쪽 난간
+		var sky := _sky_color()
+		draw_rect(r, sky)
+		var far := Rect2(r.position.x, r.end.y - 22, r.size.x, 10)
+		draw_rect(far, sky.darkened(0.3))
+		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 5), Color("59606b"))
+		draw_rect(Rect2(r.position.x, r.position.y + 5, r.size.x, 1), Color("3a3f48"))
+		var x2 := a + k0 * 80.0
+		while x2 < r.end.x:
+			if x2 >= r.position.x and x2 + 2.0 <= r.end.x:
+				draw_rect(Rect2(x2, r.position.y + 5, 2, r.size.y - 11), Color("6b7280"))
+			x2 += 80.0
+		draw_rect(Rect2(r.position.x, r.end.y - 13, r.size.x, 1), Color("aab1ba"))
+		draw_rect(Rect2(r.position.x, r.end.y - 10, r.size.x, 1), Color("aab1ba"))
 	draw_rect(Rect2(r.position.x, r.end.y - 6, r.size.x, 6), Color("f2c230").darkened(0.2))
 	if station_name.is_empty():
 		return
 	var j0 := int(floor((r.position.x - a - 120.0) / 170.0))
 	for j in range(j0, j0 + 6):
-		var sign := Rect2(a + 120.0 + j * 170.0 - 34.0, r.position.y + 6, 68, 16)
-		if sign.position.x < r.position.x or sign.end.x > r.end.x:
+		var sign := Rect2(a + 120.0 + j * 170.0 - 34.0, r.position.y + 7, 68, 16)
+		if sign.end.x <= r.position.x or sign.position.x >= r.end.x:
 			continue
 		draw_rect(sign, Color.WHITE)
 		draw_rect(Rect2(sign.position.x, sign.end.y - 3, sign.size.x, 3), session.network.line_color(session.train.station_at(0)))
@@ -562,29 +598,102 @@ func _draw_platform(r: Rect2, a: float, station_name: String) -> void:
 				HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Color("111111"))
 
 
-## 달리는 중의 창밖 (하늘·먼 건물·전신주)
+## 달리는 중의 창밖: 터널 입구 앞뒤로 지하(터널)·지상(하늘) 풍경을 나눠 그린다
+func _draw_running(r: Rect2) -> void:
+	var px := clampf(_portal_x, r.position.x, r.end.x)
+	if px > r.position.x:
+		_draw_env(Rect2(r.position.x, r.position.y, px - r.position.x, r.size.y), _left_under)
+	if px < r.end.x:
+		_draw_env(Rect2(px, r.position.y, r.end.x - px, r.size.y), _right_under)
+	if _portal_x > r.position.x and _portal_x < r.end.x:
+		# 터널 입구: 콘크리트 테두리
+		draw_rect(Rect2(_portal_x - 3, r.position.y, 6, r.size.y), Color("7b7f86"))
+		draw_rect(Rect2(_portal_x - 1, r.position.y, 2, r.size.y), Color("50545b"))
+
+
+func _draw_env(r: Rect2, under: bool) -> void:
+	if under:
+		_draw_tunnel(r)
+	else:
+		_draw_scenery(r)
+
+
+## 지금 달리는 구간이 지하인지 지상인지, 사이 구간이면 터널 입구가 화면 어디쯤인지
+func _update_env(tr: Train, t: float) -> void:
+	var net := session.network
+	_portal_x = INF
+	var st := tr.status_at(t)
+	if st["phase"] == Train.Phase.DWELLING:
+		_left_under = net.is_underground(tr.station_at(st["index"]))
+		_right_under = _left_under
+		return
+	var pos := tr.position_at(t)
+	if pos.is_empty():
+		_left_under = false
+		_right_under = false
+		return
+	var a: int = pos["a"]
+	var b: int = pos["b"]
+	_left_under = net.is_underground(tr.station_at(a))
+	_right_under = net.is_underground(tr.station_at(b))
+	if _left_under != _right_under:
+		# 구간 가운데쯤의 터널 입구가 앞(오른쪽)에서 다가와 뒤(왼쪽)로 지나간다
+		var seg_px := maxf(600.0, tr.run_sec[a] * MAX_SPEED * 0.6)
+		_portal_x = size.x * 0.5 - (float(pos["f"]) - 0.5) * seg_px
+		if _portal_x < -20.0:
+			_left_under = _right_under
+		elif _portal_x > size.x + 20.0:
+			_right_under = _left_under
+
+
+## 지상: 하늘·먼 건물·전신주 (화면 기준 위치라 잘라 그려도 무늬가 어긋나지 않는다)
 func _draw_scenery(r: Rect2) -> void:
 	var sky := _sky_color()
 	draw_rect(r, sky)
-	# 먼 건물 (느리게)
 	var far := _scroll * 0.25
-	var bx := -fmod(far, 24.0)
-	var idx := int(floor(far / 24.0))
-	while bx < r.size.x:
-		var bh := 8.0 + float(absi(idx * 7919) % 17)
-		var x0 := maxf(bx, 0.0)
-		var x1 := minf(bx + 22.0, r.size.x)
+	var k := int(floor((r.position.x + far) / 24.0))
+	var bx := k * 24.0 - far
+	while bx < r.end.x:
+		var bh := 8.0 + float(absi(k * 7919) % 17)
+		var x0 := maxf(bx, r.position.x)
+		var x1 := minf(bx + 22.0, r.end.x)
 		if x1 > x0:
-			draw_rect(Rect2(r.position.x + x0, r.end.y - bh - 6, x1 - x0, bh), sky.darkened(0.35))
+			draw_rect(Rect2(x0, r.end.y - bh - 6, x1 - x0, bh), sky.darkened(0.35))
 		bx += 24.0
-		idx += 1
-	# 가까운 전신주 (빠르게)
-	var px := -fmod(_scroll * 1.6, 70.0)
-	while px < r.size.x:
-		if px >= 0.0:
-			draw_rect(Rect2(r.position.x + px, r.position.y, 2, r.size.y), Color("3a3f48"))
+		k += 1
+	var near := _scroll * 1.6
+	var pk := int(floor((r.position.x + near) / 70.0))
+	var px := pk * 70.0 - near
+	while px < r.end.x:
+		if px >= r.position.x and px + 2.0 <= r.end.x:
+			draw_rect(Rect2(px, r.position.y, 2, r.size.y), Color("3a3f48"))
 		px += 70.0
 	draw_rect(Rect2(r.position.x, r.end.y - 6, r.size.x, 6), Color("4a4f57"))
+
+
+## 지하: 어두운 터널 벽, 휙휙 지나가는 터널 조명, 케이블, 가끔 신호등
+func _draw_tunnel(r: Rect2) -> void:
+	draw_rect(r, Color("1c1f25"))
+	draw_rect(Rect2(r.position.x, r.position.y + 6, r.size.x, 1), Color("2e333b"))
+	draw_rect(Rect2(r.position.x, r.position.y + 9, r.size.x, 1), Color("2a2e35"))
+	draw_rect(Rect2(r.position.x, r.end.y - 6, r.size.x, 6), Color("15171b"))
+	var near := _scroll * 1.6
+	var k := int(floor((r.position.x + near) / 110.0))
+	var lx := k * 110.0 - near
+	var ly := r.position.y + r.size.y * 0.38
+	while lx < r.end.x:
+		var x0 := maxf(lx - 6.0, r.position.x)
+		var x1 := minf(lx + 18.0, r.end.x)
+		if x1 > x0:
+			draw_rect(Rect2(x0, ly - 3, x1 - x0, 9), Color(1.0, 0.93, 0.7, 0.10))   # 불빛 번짐
+		var l0 := maxf(lx, r.position.x)
+		var l1 := minf(lx + 12.0, r.end.x)
+		if l1 > l0:
+			draw_rect(Rect2(l0, ly, l1 - l0, 3), Color("ffe9a8"))
+		if absi(k) % 7 == 3 and lx + 40.0 >= r.position.x and lx + 44.0 <= r.end.x:
+			draw_rect(Rect2(lx + 40.0, r.end.y - 16, 4, 4), Color("35d07f"))   # 신호등
+		lx += 110.0
+		k += 1
 
 
 ## 급행이 서지 않는 역을 지나는 중이면 그 역 이름
@@ -603,7 +712,12 @@ func _passing_station(tr: Train, t: float) -> String:
 
 ## 통과역: 승강장 기둥·역명판·기다리는 사람들이 빠르게 휙휙 지나간다 (창문마다 같은 장면을 이어 그린다)
 func _draw_passing(r: Rect2) -> void:
-	draw_rect(r, PLATFORM_WALL)
+	if _left_under or _right_under:
+		draw_rect(r, PLATFORM_WALL)
+	else:
+		var sky := _sky_color()   # 지상 통과역: 하늘과 지붕
+		draw_rect(r, sky)
+		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 5), Color("59606b"))
 	var x := -fmod(_scroll * 1.6, 28.0)
 	while x < r.end.x:
 		if x >= r.position.x:

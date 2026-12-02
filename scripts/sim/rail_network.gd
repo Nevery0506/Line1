@@ -242,6 +242,11 @@ func lines() -> Array[String]:
 	return out
 
 
+## 지하역인가 (열차 창밖이 터널, 승강장도 지하). 지하·지상 사이 구간은 가운데쯤에 터널 입구가 있다고 본다.
+func is_underground(station_id: String) -> bool:
+	return bool(stations.get(station_id, {}).get("under", false))
+
+
 ## 노선이 갈라지는 역 (한 방향으로 갈 수 있는 다음 역이 둘 이상) — 환승역처럼 다룬다
 func is_branch(station_id: String) -> bool:
 	return next_stations(station_id, Train.Dir.DOWN).size() > 1 or next_stations(station_id, Train.Dir.UP).size() > 1

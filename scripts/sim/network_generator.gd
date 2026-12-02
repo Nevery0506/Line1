@@ -234,6 +234,14 @@ static func generate(rng: RandomNumberGenerator) -> Dictionary:
 	for n: String in line_y:
 		y_ids.append("y:" + n)
 		stations.append({ "id": "y:" + n, "name": n, "name_en": "", "line": "9", "transfer": [] })
+	# 지하: 본선 앞쪽 절반과 X(2호선 색) 노선은 지하, 나머지(갈래·Y)는 지상
+	var under := {}
+	for i in n_t:
+		if i < n_t / 2:
+			under[trunk[i]] = true
+	for st: Dictionary in stations:
+		var sid: String = st["id"]
+		st["under"] = sid.begins_with("x:") or (not sid.begins_with("y:") and under.has(sid))
 	for st: Dictionary in stations:
 		var nm: String = st["name"]
 		if pos.has(nm):
