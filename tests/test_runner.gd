@@ -780,7 +780,13 @@ func _test_generated_network() -> void:
 			if real.has(net.station_name(sid)):
 				fake = false
 		check(net.errors.is_empty() and fake, "seed %d: 오류 없음, 실제 1호선에 없는 역 이름 %d개 (예: %s)" % [seed_value, net.stations.size(), ", ".join(PackedStringArray(net.stations.keys().slice(0, 4)))])
-		check(ends >= 5 and junctions >= 3, "seed %d: 종점 %d곳, 분기역 %d곳 (실제 노선보다 복잡)" % [seed_value, ends, junctions])
+		var through := 0
+		for sp in net.services:
+			for k in range(1, sp.route.size()):
+				if net.line_of(sp.route[k - 1]) != net.line_of(sp.route[k]) and net.run_time(sp.route[k - 1], sp.route[k]) >= 0.0:
+					through += 1
+					break
+		check(ends >= 5 and junctions >= 2 and through >= 2, "seed %d: 종점 %d곳, 분기역 %d곳, 직결 운행 계통 %d개 (실제 노선보다 복잡)" % [seed_value, ends, junctions, through])
 		var m := NetworkGenerator.make_mission(net, rng)
 		var no_villains := VillainDirector.new()
 		var s := GameSession.new()
