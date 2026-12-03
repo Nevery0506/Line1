@@ -336,11 +336,12 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 				_push(inc_end + tr.dwell_sec, EV_READY, tr, i)
 				return
 	# 특급이 곧 이 역을 지나가면(또는 선다면) 먼저 보낸다 (특급은 절대 늦지 않는다)
+	# (특급이 바로 뒤에서 이 역을 서지 않고 지나갈 때만. 특급이 서는 역이면 먼저 떠나 승강장을 비운다)
 	if i < tr.last_index() and not _limited.is_empty() and not tr.is_limited() \
 			and not _limited_stop.has("%s|%d" % [sid, tr.direction]):
-		var lt: Array = _limited.get("%s|%d" % [tr.station_at(i + 1), tr.direction], [])
+		var lt: Array = _limited.get("%s|%d" % [sid, tr.direction], [])
 		for p: float in lt:
-			if p >= t and p <= t + LIMITED_YIELD_SEC + tr.run_sec[i]:
+			if p >= t and p <= t + LIMITED_YIELD_SEC:
 				_mark_hold(tr, i, "limited")
 				_push(p + LIMITED_AFTER_SEC, EV_READY, tr, i)
 				return

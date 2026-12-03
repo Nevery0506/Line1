@@ -290,6 +290,10 @@ func _setup_limited() -> void:
 	})
 	if limited != null:
 		limited.platforms = plats
+		for sp in network.services:
+			if sp.is_express() and sp.track == "E":
+				limited.track = "E"   # 복복선(하드코어)에서는 급행선으로 달린다
+				break
 
 
 ## 특급 정차역 (하행 순서)
