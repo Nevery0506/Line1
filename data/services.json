@@ -755,6 +755,162 @@
    "down_offset_min": 1,
    "up_offset_min": 5,
    "dwell_sec": 30
+  },
+  {
+   "id": "E3_NORTH",
+   "kind": "express",
+   "line": "3",
+   "route": [
+    "l3_daehwa",
+    "l3_jongno_3_ga"
+   ],
+   "stops": [
+    "l3_daehwa",
+    "l3_jongno_3_ga"
+   ],
+   "down_labels": [
+    "종로3가"
+   ],
+   "up_labels": [
+    "대화"
+   ],
+   "first": "06:10",
+   "last": "22:30",
+   "headway_min": 40,
+   "down_offset_min": 3,
+   "up_offset_min": 17,
+   "dwell_sec": 30,
+   "run_factor": 0.78
+  },
+  {
+   "id": "E3_SOUTH",
+   "kind": "express",
+   "line": "3",
+   "route": [
+    "l3_express_bus_terminal",
+    "l3_ogeum"
+   ],
+   "stops": [
+    "l3_express_bus_terminal",
+    "l3_ogeum"
+   ],
+   "down_labels": [
+    "오금"
+   ],
+   "up_labels": [
+    "고속터미널"
+   ],
+   "first": "06:10",
+   "last": "22:30",
+   "headway_min": 40,
+   "down_offset_min": 23,
+   "up_offset_min": 8,
+   "dwell_sec": 30,
+   "run_factor": 0.78
+  },
+  {
+   "id": "E5_WEST",
+   "kind": "express",
+   "line": "5",
+   "route": [
+    "l5_banghwa",
+    "l5_yeouido"
+   ],
+   "stops": [
+    "l5_banghwa",
+    "l5_yeouido"
+   ],
+   "down_labels": [
+    "여의도"
+   ],
+   "up_labels": [
+    "방화"
+   ],
+   "first": "06:10",
+   "last": "22:30",
+   "headway_min": 40,
+   "down_offset_min": 6,
+   "up_offset_min": 21,
+   "dwell_sec": 30,
+   "run_factor": 0.78
+  },
+  {
+   "id": "E5_EAST",
+   "kind": "express",
+   "line": "5",
+   "route": [
+    "l5_wangsimni",
+    "l5_hanam_geomdansan"
+   ],
+   "stops": [
+    "l5_wangsimni",
+    "l5_hanam_geomdansan"
+   ],
+   "down_labels": [
+    "하남검단산"
+   ],
+   "up_labels": [
+    "왕십리"
+   ],
+   "first": "06:10",
+   "last": "22:30",
+   "headway_min": 40,
+   "down_offset_min": 26,
+   "up_offset_min": 11,
+   "dwell_sec": 30,
+   "run_factor": 0.78
+  },
+  {
+   "id": "E7_NORTH",
+   "kind": "express",
+   "line": "7",
+   "route": [
+    "l7_jangam",
+    "l7_konkuk_univ"
+   ],
+   "stops": [
+    "l7_jangam",
+    "l7_konkuk_univ"
+   ],
+   "down_labels": [
+    "건대입구"
+   ],
+   "up_labels": [
+    "장암"
+   ],
+   "first": "06:10",
+   "last": "22:30",
+   "headway_min": 40,
+   "down_offset_min": 9,
+   "up_offset_min": 29,
+   "dwell_sec": 30,
+   "run_factor": 0.78
+  },
+  {
+   "id": "E7_SOUTH",
+   "kind": "express",
+   "line": "7",
+   "route": [
+    "l7_daerim",
+    "l7_seongnam"
+   ],
+   "stops": [
+    "l7_daerim",
+    "l7_seongnam"
+   ],
+   "down_labels": [
+    "석남"
+   ],
+   "up_labels": [
+    "대림"
+   ],
+   "first": "06:10",
+   "last": "22:30",
+   "headway_min": 40,
+   "down_offset_min": 31,
+   "up_offset_min": 14,
+   "dwell_sec": 30,
+   "run_factor": 0.78
   }
  ]
 }

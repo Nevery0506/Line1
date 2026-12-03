@@ -599,6 +599,19 @@ NEW_SERVICES = [
      "down_labels": ["모란"], "up_labels": ["별내"], "first": "05:30", "last": "23:30", "headway_min": 8,
      "down_offset_min": 1, "up_offset_min": 5, "dwell_sec": 30},
 ]
+# 3·5·7호선 단거리 급행: 끝에서 출발해 중간에서 회차 (40분 간격, 정차역은 플레이마다 완행의 1/2~2/3로 정해진다)
+def short_express(sid_, line, a_, b_, down_lbl, up_lbl, off_d, off_u):
+    return {"id": sid_, "kind": "express", "line": line, "route": [a_, b_], "stops": [a_, b_],
+            "down_labels": [down_lbl], "up_labels": [up_lbl], "first": "06:10", "last": "22:30", "headway_min": 40,
+            "down_offset_min": off_d, "up_offset_min": off_u, "dwell_sec": 30, "run_factor": 0.78}
+NEW_SERVICES += [
+    short_express("E3_NORTH", "3", "l3_daehwa", "l3_jongno_3_ga", "종로3가", "대화", 3, 17),
+    short_express("E3_SOUTH", "3", "l3_express_bus_terminal", "l3_ogeum", "오금", "고속터미널", 23, 8),
+    short_express("E5_WEST", "5", "l5_banghwa", "l5_yeouido", "여의도", "방화", 6, 21),
+    short_express("E5_EAST", "5", "l5_wangsimni", "l5_hanam_geomdansan", "하남검단산", "왕십리", 26, 11),
+    short_express("E7_NORTH", "7", "l7_jangam", "l7_konkuk_univ", "건대입구", "장암", 9, 29),
+    short_express("E7_SOUTH", "7", "l7_daerim", "l7_seongnam", "석남", "대림", 31, 14),
+]
 for sv in NEW_SERVICES:
     for sid in sv["route"] + (sv["stops"] if isinstance(sv["stops"], list) else []):
         assert sid in by_id, (sv["id"], sid)

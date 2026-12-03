@@ -41,6 +41,7 @@ func _initialize() -> void:
 	_test_loop_continuation()
 	_test_feedback()
 	_test_limited_express()
+	_test_express_ratio()
 	_test_section_closure()
 	_test_hardcore_platforms()
 	_test_boss_battle()
@@ -410,12 +411,11 @@ func _check_rules(sch: TrainScheduler, label: String) -> void:
 	for tr in sch.trains:
 		if tr.dep(tr.last_index()) + 60.0 > sch.sim_until:
 			continue   # 시뮬레이션 끝(게임이 보지 않는 시간) 뒤까지 달리는 열차는 빼고 본다
-		if not tr.is_limited():   # 특급은 역 사이에서 앞지를 수 있다 (서는 역 승강장 규칙만 지킨다)
-			for i in tr.last_index():
-				var key := sch._seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track)   # 복복선은 선로별
-				if not seg.has(key):
-					seg[key] = []
-				(seg[key] as Array).append([tr.dep(i), tr.arr(i + 1), tr])
+		for i in tr.last_index():
+			var key := sch._seg_key(tr.station_at(i), tr.station_at(i + 1), tr.direction, tr.service.track)   # 복복선은 선로별
+			if not seg.has(key):
+				seg[key] = []
+			(seg[key] as Array).append([tr.dep(i), tr.arr(i + 1), tr])
 		for i in range(1, tr.stops.size()):
 			if tr.is_limited() and not tr.stops_at_index(i):
 				continue   # 특급이 서지 않고 지나가는 역
@@ -424,12 +424,15 @@ func _check_rules(sch: TrainScheduler, label: String) -> void:
 				st[key] = []
 			(st[key] as Array).append([tr.arr(i), tr.dep(i), tr])
 	var overtakes := 0
+	var two_in_block := 0
 	for key in seg:
 		var l: Array = seg[key]
 		for a: Array in l:
 			for b: Array in l:
 				if a[0] < b[0] and b[1] < a[1]:
 					overtakes += 1
+				if a[2] != b[2] and a[0] <= b[0] and b[0] < a[1] - 0.5:
+					two_in_block += 1
 	var together := 0
 	for key in st:
 		var l: Array = st[key]
@@ -438,6 +441,7 @@ func _check_rules(sch: TrainScheduler, label: String) -> void:
 				if a[2] != b[2] and a[0] <= b[0] and b[0] < a[1] and not (a[2] as Train).is_express() and not (b[2] as Train).is_express():
 					together += 1
 	check(overtakes == 0, "%s: 역 사이에서 추월하는 열차 없음 (%d)" % [label, overtakes])
+	check(two_in_block == 0, "%s: 역과 역 사이에는 열차가 한 대씩만 (%d)" % [label, two_in_block])
 	check(together == 0, "%s: 한 승강장에 완행 두 대가 동시에 서지 않음 (%d)" % [label, together])
 
 
@@ -1604,6 +1608,49 @@ func _test_limited_express() -> void:
 		spread = maxf(spread, (mx - mn) / avg)
 		s4.dispose()
 	check(worst <= 2.2 and spread > 0.2, "특급 정차역이 고르게 (가장 긴 구간 평균의 %.1f배, 들쭉날쭉 %.1f)" % [worst, spread])
+
+
+func _test_express_ratio() -> void:
+	print("[급행 정차역 수 · 3·5·7호선 단거리 급행]")
+	var net := RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	net.randomize_express_stops(rng)
+	var bad := PackedStringArray()
+	var n_ex := 0
+	for sp in net.services:
+		if not sp.is_express():
+			continue
+		n_ex += 1
+		var r := float(sp.stop_set.size()) / float(sp.route.size())
+		if r < 0.49 or r > 0.68:
+			bad.append("%s %.2f" % [sp.id, r])
+	check(bad.is_empty(), "급행 %d계통 모두 완행 정차역의 1/2~2/3에 선다 %s" % [n_ex, ", ".join(bad)])
+	for l in ["3", "5", "7"]:
+		var shorts := 0
+		for sp in net.services:
+			if sp.is_express() and net.line_of(sp.route[0]) == l:
+				var ends_mid := false
+				for chain in net.chains:
+					var ids: Array = chain["stations"]
+					if ids.has(sp.route[0]) and (ids.find(sp.route[sp.route.size() - 1]) not in [0, ids.size() - 1] or ids.find(sp.route[0]) not in [0, ids.size() - 1]):
+						ends_mid = true
+				if ends_mid and absf(sp.headway_sec - 2400.0) < 1.0:
+					shorts += 1
+		check(shorts >= 2, "%s호선 단거리 급행 %d계통 (끝에서 출발해 중간에서 회차, 40분 간격)" % [l, shorts])
+	# 하드코어 급행도 같은 비율
+	var r2 := RandomNumberGenerator.new()
+	r2.seed = 5
+	var data := NetworkGenerator.generate(r2)
+	var hnet := RailNetwork.from_data(data["stations"], data["services"])
+	hnet.randomize_express_stops(r2)
+	var hbad := 0
+	for sp in hnet.services:
+		if sp.is_express():
+			var r := float(sp.stop_set.size()) / float(sp.route.size())
+			if r < 0.49 or r > 0.68:
+				hbad += 1
+	check(hbad == 0, "하드코어 급행도 완행 정차역의 1/2~2/3에 선다 (어긋남 %d)" % hbad)
 
 
 func _test_section_closure() -> void:

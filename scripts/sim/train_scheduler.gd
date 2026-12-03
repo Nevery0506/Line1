@@ -46,6 +46,7 @@ var last_event_count := 0   ## 마지막 시뮬레이션의 사건 수 (성능 �
 var _limited: Dictionary = {}   ## "역|방향" -> 특급이 그 역에 닿는 시각들
 var _limited_stop: Dictionary = {}   ## "역|방향" -> 특급이 서는 역
 const LIMITED_RECOVER := 0.7    ## 늦은 특급은 다음 구간을 이 비율까지 빨리 달려 지연을 만회한다
+const BLOCK_POLL_SEC := 8.0      ## 앞 구간이 비었는지 다시 보는 간격
 const LIMITED_YIELD_SEC := 60.0   ## 다음 역에 특급이 이 안에 닿으면 출발하지 않고 기다린다
 const LIMITED_AFTER_SEC := 20.0   ## 특급이 지나간 뒤 출발까지
 var _counter := 0
@@ -306,7 +307,11 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 	if tr.is_limited():
 		_limited_ready(t, tr, i)
 		return
+	var t0 := t
 	t = _apply_extra_delays(tr, t)
+	if t > t0:
+		_push(t, EV_READY, tr, i)   # 지연(문 끼임 등): 그 시각에 다시 출발 준비
+		return
 	var sid := tr.station_at(i)
 	# 회차 열차: 들어오는 열차가 제때 도착했는지 확인
 	if i == 0 and tr.linked_from != null and not tr.is_return_trip:
@@ -351,12 +356,14 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 	var wf: Train = tr.sim["wait_for"]
 	if wf != null:
 		var their_dep: float = (wf.sim["dep_at"] as Dictionary).get(sid, INF)
-		if their_dep == INF and t - float(tr.sim["wait_since"]) < YIELD_MAX_WAIT_SEC:
+		var right_behind := i > 0 and (_segment(tr, i - 1)["queue"] as Array).has(wf)   # 급행이 바로 앞 구간까지 왔다
+		if their_dep == INF and (t - float(tr.sim["wait_since"]) < YIELD_MAX_WAIT_SEC or right_behind):
 			_mark_hold(tr, i, "express")
 			_push(t + POLL_SEC, EV_READY, tr, i)
 			return
 		if their_dep == INF:
 			their_dep = -INF   # 급행이 너무 늦다: 더 기다리지 않고 출발
+			tr.stops[i]["hold"] = "gap"   # 급행을 먼저 보내지 못했으니 간격 조정으로
 		tr.sim["wait_for"] = null
 		if their_dep + OVERTAKE_GAP_SEC > t:
 			_mark_hold(tr, i, "express")
@@ -382,8 +389,14 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 			nxt.stops[0]["arr"] = tr.arr(i)
 			_push(tr.arr(i) + TURNAROUND_MIN_SEC + nxt.dwell_sec, EV_READY, nxt, 0)
 		return
-	# 같은 구간에 너무 붙어서 들어가지 않는다
+	# 역과 역 사이에는 한 번에 한 대만: 앞 열차가 그 구간에 있으면 이 역에서 문을 연 채 기다렸다가,
+	# 앞 열차가 다음 역에 들어가 구간이 비면 문을 닫고 출발한다 (역 사이에서 기다리는 열차는 최대 1대, 추월 불가)
 	var seg := _segment(tr, i)
+	if not (seg["queue"] as Array).is_empty():
+		_mark_hold(tr, i, "gap")
+		_push(t + BLOCK_POLL_SEC, EV_READY, tr, i)
+		return
+	# 같은 구간에 너무 붙어서 들어가지 않는다
 	if seg["last_entry"] > t - ENTRY_GAP_SEC:
 		_mark_hold(tr, i, "gap")
 		_push(seg["last_entry"] + ENTRY_GAP_SEC, EV_READY, tr, i)
@@ -424,9 +437,18 @@ func _depart(t: float, tr: Train, i: int, st_key: String) -> void:
 ## 특급 출발: 장애·지연·대피와 상관없이 떠난다. 늦었으면 다음 구간을 더 빨리 달려 만회한다
 func _limited_ready(t: float, tr: Train, i: int) -> void:
 	var st_key := _skey(tr, i)
-	_depart(t, tr, i, st_key)
 	if i == tr.last_index():
+		_depart(t, tr, i, st_key)
 		return
+	# 특급도 역 사이에 다른 열차가 있으면 들어가지 않는다 (역 사이에서는 누구도 앞지르지 못한다)
+	var seg := _segment(tr, i)
+	if not (seg["queue"] as Array).is_empty():
+		_mark_hold(tr, i, "gap")
+		_push(t + BLOCK_POLL_SEC, EV_READY, tr, i)
+		return
+	_depart(t, tr, i, st_key)
+	(seg["queue"] as Array).append(tr)
+	seg["last_entry"] = t
 	var run: float = tr.run_sec[i]
 	if tr.planned:
 		var late := t - tr.dep0(i)
@@ -438,7 +460,9 @@ func _limited_ready(t: float, tr: Train, i: int) -> void:
 ## 특급 도착: 서지 않는 역은 그냥 지나가고, 서는 역은 승강장에 다른 열차가 있으면 떠난 뒤 들어간다
 func _limited_arrive(t: float, tr: Train, b: int) -> void:
 	var sid := tr.station_at(b)
+	var q: Array = _segment(tr, b - 1)["queue"]
 	if not tr.stops_at_index(b) and b < tr.last_index():
+		q.erase(tr)
 		tr.stops[b]["arr"] = t
 		tr.stops[b]["dep"] = t
 		(tr.sim["arr_at"] as Dictionary)[sid] = t
@@ -454,6 +478,7 @@ func _limited_arrive(t: float, tr: Train, b: int) -> void:
 	if float(st["last_dep"]) > t - FOLLOW_GAP_SEC:
 		_push(float(st["last_dep"]) + FOLLOW_GAP_SEC, EV_ARRIVE, tr, b)
 		return
+	q.erase(tr)
 	tr.stops[b]["arr"] = t
 	(tr.sim["arr_at"] as Dictionary)[sid] = t
 	present.append(tr)
@@ -474,7 +499,11 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 	# 처음 역에 닿으려던 시각: 이후 들어가지 못하고 기다린 시간은 역 앞 신호 대기(차내 풍경도 멈춘다)
 	if float(tr.stops[b].get("wait_from", -1.0)) < 0.0:
 		tr.stops[b]["wait_from"] = t
+	var t0 := t
 	t = _apply_extra_delays(tr, t)
+	if t > t0:
+		_push(t, EV_ARRIVE, tr, b)   # 역 사이에서 늦어졌다: 그 시각에 다시 도착 시도 (그동안 구간은 이 열차가 차지)
+		return
 	var sid := tr.station_at(b)
 	var seg := _segment(tr, b - 1)
 	var q: Array = seg["queue"]
@@ -497,7 +526,11 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 				if pi < 0 or pi == p.last_index():
 					can = false
 				elif (p.sim["yielded"] as Dictionary).has(pi) and p.sim["wait_for"] != tr:
-					can = false   # 이 역에서는 이미 급행 1대를 먼저 보냈다 (역마다 최대 1대)
+					if p.sim["wait_for"] != null:
+						p.sim["wait_for"] = tr   # 기다리던 급행보다 이 급행이 먼저 바로 뒤에 왔다: 이 급행을 먼저 보낸다
+						settled = maxf(settled, p.arr(pi) + SETTLE_SEC)
+					else:
+						can = false   # 이 역에서는 이미 급행 1대를 먼저 보냈다 (역마다 최대 1대)
 				else:
 					settled = maxf(settled, p.arr(pi) + SETTLE_SEC)
 			if can and t < settled:

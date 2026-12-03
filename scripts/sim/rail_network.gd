@@ -455,19 +455,58 @@ func _parse_service(d: Dictionary) -> ServicePattern:
 
 ## 급행 정차역을 무작위로 다시 정한다 (플레이할 때마다 달라짐).
 ## 시·종착역과 분기역은 항상 서고, 환승역은 서는 편이 많다.
-func randomize_express_stops(rng: RandomNumberGenerator, base_chance: float = 0.4, transfer_chance: float = 0.65) -> void:
+## 급행 정차역: 완행이 서는 역(경로의 모든 역)의 1/2~2/3. 양 끝·갈림역은 항상 서고,
+## 나머지는 경로 위에 대체로 고르게(조금씩 흔들어서) 고르며 환승역(고정 패턴이면 원래 정차역)을 먼저 고른다.
+## 고정 패턴(fixed_stops) 계통도 개수만 이 범위로 맞춘다.
+const EXPRESS_RATIO_MIN := 0.5
+const EXPRESS_RATIO_MAX := 0.667
+
+func randomize_express_stops(rng: RandomNumberGenerator, _base_chance: float = 0.4, _transfer_chance: float = 0.65) -> void:
 	for sp in services:
-		if not sp.is_express() or sp.fixed_stops:
+		if not sp.is_express():
 			continue
-		var stops := {}
-		for k in sp.route.size():
-			var sid := sp.route[k]
-			var degree := next_stations(sid, Train.Dir.DOWN).size() + next_stations(sid, Train.Dir.UP).size()
-			if k == 0 or k == sp.route.size() - 1 or degree != 2:
-				stops[sid] = true
-			elif rng.randf() < (transfer_chance if not transfers(sid).is_empty() else base_chance):
-				stops[sid] = true
-		sp.stop_set = stops
+		var prefer := {}
+		if sp.fixed_stops:
+			prefer = sp.stop_set.duplicate()
+		else:
+			for sid in sp.route:
+				if not transfers(sid).is_empty() or not transfer_targets(sid).is_empty():
+					prefer[sid] = true
+		sp.stop_set = _pick_express_stops(sp.route, prefer, rng)
+
+
+func _pick_express_stops(route: PackedStringArray, prefer: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var n := route.size()
+	var stops := {}
+	for k in n:
+		var sid := route[k]
+		var degree := next_stations(sid, Train.Dir.DOWN).size() + next_stations(sid, Train.Dir.UP).size()
+		if k == 0 or k == n - 1 or degree > 2:
+			stops[sid] = true
+	var lo := int(ceil(n * EXPRESS_RATIO_MIN))
+	var hi := int(floor(n * EXPRESS_RATIO_MAX))
+	var target := clampi(rng.randi_range(lo, maxi(lo, hi)), stops.size(), n)
+	var fill := target - stops.size()
+	if fill <= 0:
+		return stops
+	# 목표 지점(역 순번 기준으로 고르게 + 흔들기)마다 가장 가까운 역, 선호 역이면 더 끌린다
+	var gap := float(n - 1) / float(fill + 1)
+	for k in range(1, fill + 1):
+		var aim := gap * k + rng.randf_range(-0.3, 0.3) * gap
+		var best := -1
+		var best_cost := INF
+		for i in range(1, n - 1):
+			if stops.has(route[i]):
+				continue
+			var cost := absf(float(i) - aim)
+			if prefer.has(route[i]):
+				cost -= gap * 0.35
+			if cost < best_cost:
+				best_cost = cost
+				best = i
+		if best >= 0:
+			stops[route[best]] = true
+	return stops
 
 
 ## 이 열차 계통이 서는 역들 (경로 순서)
