@@ -345,6 +345,14 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 				_mark_hold(tr, i, "limited")
 				_push(p + LIMITED_AFTER_SEC, EV_READY, tr, i)
 				return
+	# 종착: 문 닫고 차고지 또는 회차 (운행이 끝나는 열차는 장애에 묶이지 않는다 → 회차 열차도 제때 준비)
+	if i == tr.last_index():
+		_depart(t, tr, i, _skey(tr, i))
+		var nxt := tr.turnaround
+		if nxt != null and nxt.is_return_trip:
+			nxt.stops[0]["arr"] = tr.arr(i)
+			_push(tr.arr(i) + TURNAROUND_MIN_SEC + nxt.dwell_sec, EV_READY, nxt, 0)
+		return
 	# 운행 장애로 막힌 역
 	var blocked_until := _blocked_until(sid, tr.direction, t)
 	if blocked_until > t:
@@ -382,14 +390,6 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 			_push(t + POLL_SEC, EV_READY, tr, i)
 			return
 	var st_key := _skey(tr, i)
-	# 종착: 문 닫고 차고지 또는 회차
-	if i == tr.last_index():
-		_depart(t, tr, i, st_key)
-		var nxt := tr.turnaround
-		if nxt != null and nxt.is_return_trip:
-			nxt.stops[0]["arr"] = tr.arr(i)
-			_push(tr.arr(i) + TURNAROUND_MIN_SEC + nxt.dwell_sec, EV_READY, nxt, 0)
-		return
 	# 역과 역 사이에는 한 번에 한 대만: 앞 열차가 그 구간에 있으면 이 역에서 문을 연 채 기다렸다가,
 	# 앞 열차가 다음 역에 들어가 구간이 비면 문을 닫고 출발한다 (역 사이에서 기다리는 열차는 최대 1대, 추월 불가)
 	var seg := _segment(tr, i)
