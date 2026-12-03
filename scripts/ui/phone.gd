@@ -17,6 +17,7 @@ const DIM := "#6b7280"
 const RED := "#d7263d"
 const BLUE := "#0052a4"
 const PURPLE := "#9b3fd1"
+const GREEN_TAG := "#1f9d4a"   ## 쾌속
 const GREEN := "#16a34a"
 
 var session: GameSession
@@ -63,7 +64,7 @@ func _ready() -> void:
 	tabs.add_theme_constant_override("separation", 2)
 	for k in 5:
 		var b := Button.new()
-		b.text = ["1 지연", "2 시간표", "3 노선도", "4 알림", "5 특급"][k]
+		b.text = ["1 지연", "2 시간표", "3 노선도", "4 알림", "5 예매"][k]
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -211,7 +212,7 @@ func refresh() -> void:
 	_line_map.visible = tab == Tab.MAP
 	_ticket.session = session
 	_ticket.visible = tab == Tab.TICKET
-	_tab_buttons[Tab.TICKET].disabled = session.limited == null
+	_tab_buttons[Tab.TICKET].disabled = session.ticket_services().is_empty()
 	_body.visible = tab != Tab.MAP and tab != Tab.TICKET
 	_map.visible = tab == Tab.TIMETABLE
 	_map.pick_mode = tab == Tab.TIMETABLE
@@ -290,7 +291,7 @@ func _timetable_text(sid: String) -> String:
 			var tr: Train = info["train"]
 			var i := tr.index_of(sid)
 			var kind := tr.service.kind_label()
-			var kind_tag := "" if kind.is_empty() else "[color=%s]%s[/color] " % [RED if kind == "특급" else PURPLE, kind]
+			var kind_tag := "" if kind.is_empty() else "[color=%s]%s[/color] " % [RED if kind in ["특급", "직통"] else (GREEN_TAG if kind == "쾌속" else PURPLE), kind]
 			var mine := " [color=%s]◀ 탑승 중[/color]" % RED if tr == session.train else ""
 			if net.platform_count(sid) > 1:
 				kind_tag = "[color=%s][%d번][/color] " % [BLUE, tr.platform_at(i)] + kind_tag

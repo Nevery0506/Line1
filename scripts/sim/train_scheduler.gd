@@ -229,7 +229,7 @@ func simulate(lines: Dictionary = {}) -> void:
 				_limited_stop[lk] = true
 	var groups: Dictionary = {}
 	for tr in trains:
-		var l := network.line_of(tr.station_at(0))
+		var l := network.line_group(tr.station_at(0))
 		if not lines.is_empty() and not lines.has(l):
 			continue
 		if not groups.has(l):
@@ -755,7 +755,7 @@ func _pop() -> Array:
 ## 뒤따르는 열차는 운행 규칙에 따라 앞 역들에서 줄줄이 기다리고, 30분 이상 늦어지면 행선지를 바꾼다.
 func block_station(station_id: String, directions: Array, t: float, until: float, cause: String = "운행 장애") -> void:
 	blocks.append({ "station": station_id, "dirs": directions.duplicate(), "from": t, "until": until, "cause": cause })
-	var ls := { network.line_of(station_id): true }
+	var ls := { network.line_group(station_id): true }
 	simulate(ls)
 	_settle_short_turns(t, ls)
 
@@ -765,7 +765,7 @@ func delay_train(tr: Train, t: float, sec: float) -> void:
 	if tr.is_limited():
 		return   # 특급은 늦지 않는다
 	tr.extra_delays.append([t, sec])
-	var ls := { network.line_of(tr.station_at(0)): true }
+	var ls := { network.line_group(tr.station_at(0)): true }
 	simulate(ls)
 	_settle_short_turns(t, ls)
 
@@ -789,7 +789,7 @@ func apply_short_turns(t: float, lines: Dictionary = {}) -> int:
 	for tr: Train in trains.duplicate():
 		if tr.short_turned or tr.dep(tr.last_index()) <= t or tr.is_limited():
 			continue
-		if not lines.is_empty() and not lines.has(network.line_of(tr.station_at(0))):
+		if not lines.is_empty() and not lines.has(network.line_group(tr.station_at(0))):
 			continue   # 다시 계산하지 않은 호선은 건드리지 않는다
 		var st := tr.status_at(t)
 		var cur: int = st["index"]
@@ -854,7 +854,7 @@ func close_section(stations: PackedStringArray, t: float, until: float, cause: S
 	var c := { "stations": stations, "edges": edges, "from": t, "until": until, "cause": cause }
 	closures.append(c)
 	_apply_closure(c, t)
-	var ls := { network.line_of(stations[0]): true }
+	var ls := { network.line_group(stations[0]): true }
 	simulate(ls)
 	_settle_short_turns(t, ls)
 	return c
@@ -937,7 +937,7 @@ func active_closures(t: float) -> Array[Dictionary]:
 ## 플레이어 이벤트 등으로 열차를 바로 단축할 때 (다시 시뮬레이션까지)
 func short_turn_now(tr: Train, j: int, t: float) -> void:
 	short_turn(tr, j)
-	var ls := { network.line_of(tr.station_at(0)): true }
+	var ls := { network.line_group(tr.station_at(0)): true }
 	simulate(ls)
 	_settle_short_turns(t, ls)
 

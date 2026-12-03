@@ -231,6 +231,50 @@ func line_badge(station_id: String) -> String:
 	return LINE_BADGE.get(line_of(station_id), "①")
 
 
+## 직결 운행으로 이어진 호선 묶음의 대표 이름 (예: 1·2호선 직결이면 둘 다 "1+2").
+## 열차 시뮬레이션은 이 묶음 단위로 나눠 돌린다 (선로를 같이 쓰는 열차는 한 번에 계산해야 한다).
+var _group_cache: Dictionary = {}
+
+func line_group(station_id: String) -> String:
+	if _group_cache.is_empty():
+		var parent := {}
+		for sid: String in stations:
+			parent[line_of(sid)] = line_of(sid)
+		var find := func(x: String) -> String:
+			while parent[x] != x:
+				x = parent[x]
+			return x
+		for sp in services:
+			var a: String = find.call(line_of(sp.route[0]))
+			for sid in sp.route:
+				var b: String = find.call(line_of(sid))
+				if a != b:
+					parent[b] = a
+		var members := {}
+		for l: String in parent:
+			var root: String = find.call(l)
+			if not members.has(root):
+				members[root] = []
+			(members[root] as Array).append(l)
+		for root: String in members:
+			var ls: Array = members[root]
+			ls.sort()
+			var name := "+".join(PackedStringArray(ls))
+			for l: String in ls:
+				_group_cache[l] = name
+	return str(_group_cache.get(line_of(station_id), line_of(station_id)))
+
+
+## 직결 운행하는 다른 호선 (없으면 ""): 이 역의 호선과 한 묶음인 호선들 중 이 호선이 아닌 것
+func through_lines(station_id: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	var me := line_of(station_id)
+	for l in line_group(station_id).split("+"):
+		if l != me:
+			out.append(l)
+	return out
+
+
 ## 이 노선망에 있는 호선들 (번호 순서)
 func lines() -> Array[String]:
 	var out: Array[String] = []
@@ -248,6 +292,7 @@ func add_service(d: Dictionary) -> ServicePattern:
 	if sp != null:
 		sp.fixed_stops = true
 		services.append(sp)
+		_group_cache.clear()
 	return sp
 
 
@@ -450,6 +495,7 @@ func _parse_service(d: Dictionary) -> ServicePattern:
 	sp.platforms = d.get("platforms", {})
 	sp.track = str(d.get("track", "E" if sp.is_express() else "L"))
 	sp.fixed_stops = bool(d.get("fixed_stops", false))
+	sp.exact_stops = bool(d.get("exact_stops", false))
 	return sp
 
 
@@ -463,7 +509,7 @@ const EXPRESS_RATIO_MAX := 0.667
 
 func randomize_express_stops(rng: RandomNumberGenerator, _base_chance: float = 0.4, _transfer_chance: float = 0.65) -> void:
 	for sp in services:
-		if not sp.is_express():
+		if not sp.is_express() or sp.exact_stops:
 			continue
 		var prefer := {}
 		if sp.fixed_stops:

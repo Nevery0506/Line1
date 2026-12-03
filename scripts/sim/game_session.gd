@@ -213,14 +213,14 @@ func _ticket_train_near() -> bool:
 func _setup_limited() -> void:
 	# 같은 노선망을 다음 판에서도 쓸 수 있으니, 전에 남은 특급 계통은 먼저 뺀다
 	for sp in network.services.duplicate():
-		if sp.is_limited():
+		if sp.kind == ServicePattern.Kind.SPECIAL:
 			network.services.erase(sp)
 	var cands: Array = []
 	if network.has_station("soyosan") and network.has_station("sinchang"):
 		cands = [["soyosan", "seoul", "guro", "sinchang"], ["soyosan", "seoul", "guro", "incheon"]]
 	else:
 		for sp in network.services:
-			if sp.is_express() and network.line_of(sp.route[0]) == "1":
+			if sp.kind == ServicePattern.Kind.EXPRESS and network.line_of(sp.route[0]) == "1":
 				cands.append([sp.route[0], sp.route[sp.route.size() - 1]])
 	if cands.is_empty():
 		return
@@ -240,7 +240,7 @@ func _setup_limited() -> void:
 	var ex := {}
 	var ex_plat := {}
 	for sp in network.services:
-		if not sp.is_express():
+		if sp.kind != ServicePattern.Kind.EXPRESS:
 			continue
 		for sid in sp.route:
 			if path.has(sid) and sp.stops_at(sid):
@@ -254,7 +254,7 @@ func _setup_limited() -> void:
 		acc += network.run_time(path[k - 1], path[k])
 		cum[path[k]] = acc
 	var total := acc
-	var n_mid := maxi(1, int(round(ex.size() / 3.0)) - 2)
+	var n_mid := maxi(2, int(round(ex.size() / 3.0)) - 2)   # 직통(양 끝·직결역만)보다는 많이 선다
 	var picked := { path[0]: true, path[path.size() - 1]: true }
 	var gap := total / float(n_mid + 1)
 	for k in range(1, n_mid + 1):
@@ -280,12 +280,16 @@ func _setup_limited() -> void:
 	for sid in stops:
 		if ex_plat.has(sid) and int(ex_plat[sid]) != 1:
 			plats[sid] = ex_plat[sid]
-	var off := rng.randf_range(0.0, LIMITED_HEADWAY_MIN)
+	var headway := LIMITED_HEADWAY_MIN
+	for sp in network.services:
+		if sp.kind == ServicePattern.Kind.DIRECT:
+			headway = 30.0   # 직통도 다니는 노선(하드코어 직결)은 선로가 붐비니 30분 간격
+	var off := rng.randf_range(0.0, headway)
 	limited = network.add_service({
 		"id": "LTD", "kind": "special", "route": best[0], "stops": stops,
 		"down_labels": [network.station_name(path[path.size() - 1])], "up_labels": [network.station_name(path[0])],
-		"first": "05:50", "last": "23:00", "headway_min": LIMITED_HEADWAY_MIN,
-		"down_offset_min": off, "up_offset_min": fmod(off + 10.0, LIMITED_HEADWAY_MIN),
+		"first": "05:50", "last": "23:00", "headway_min": headway,
+		"down_offset_min": off, "up_offset_min": fmod(off + 10.0, headway),
 		"dwell_sec": 40, "run_factor": LIMITED_RUN_FACTOR,
 	})
 	if limited != null:
@@ -296,25 +300,40 @@ func _setup_limited() -> void:
 				break
 
 
-## 특급 정차역 (하행 순서)
-func limited_stops() -> PackedStringArray:
+## 표를 사야 타는 계통들 (특급 먼저, 그다음 직통)
+func ticket_services() -> Array[ServicePattern]:
+	var out: Array[ServicePattern] = []
+	if limited != null:
+		out.append(limited)
+	for sp in network.services:
+		if sp.is_limited() and sp != limited:
+			out.append(sp)
+	return out
+
+
+## 표가 필요한 계통의 정차역 (하행 순서). sp를 안 주면 특급
+func limited_stops(sp: ServicePattern = null) -> PackedStringArray:
 	var out := PackedStringArray()
-	if limited == null:
+	if sp == null:
+		sp = limited
+	if sp == null:
 		return out
-	for sid in limited.route:
-		if limited.stops_at(sid):
+	for sid in sp.route:
+		if sp.stops_at(sid):
 			out.append(sid)
 	return out
 
 
-## from → to 로 가는 특급 승차권 후보 (지금부터 출발하는 열차 n편): [{ train, dep, arr, price }]
-func ticket_options(from_id: String, to_id: String, n: int = 4) -> Array[Dictionary]:
+## from → to 로 가는 승차권 후보 (지금부터 출발하는 열차 n편): [{ train, dep, arr, price }]. sp를 안 주면 특급
+func ticket_options(from_id: String, to_id: String, n: int = 4, sp: ServicePattern = null) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	if limited == null or from_id == to_id:
+	if sp == null:
+		sp = limited
+	if sp == null or from_id == to_id:
 		return out
 	var t := clock.time_sec
 	for tr in scheduler.trains:
-		if tr.service != limited:
+		if tr.service != sp:
 			continue
 		var i := tr.index_of(from_id)
 		var j := tr.index_of(to_id)
@@ -322,19 +341,23 @@ func ticket_options(from_id: String, to_id: String, n: int = 4) -> Array[Diction
 			continue
 		if tr.dep(i) < t + 60.0:
 			continue   # 출발 1분 전부터는 예매 마감
-		out.append({ "train": tr, "dep": tr.dep(i), "arr": tr.arr(j), "price": ticket_price(tr.arr(j) - tr.dep(i)) })
+		out.append({ "train": tr, "dep": tr.dep(i), "arr": tr.arr(j), "price": ticket_price(tr.arr(j) - tr.dep(i), sp.kind) })
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dep"]) < float(b["dep"]))
 	return out.slice(0, n)
 
 
-static func ticket_price(ride_sec: float) -> int:
-	return int(round((30.0 + ride_sec / 60.0 * 2.0) / 5.0)) * 5
+## 승차권 값: 기본 30코인 + 1분에 2코인 (직통은 1.5배: 가장 빠른 대신 비싸다)
+static func ticket_price(ride_sec: float, kind: int = ServicePattern.Kind.SPECIAL) -> int:
+	var base := 30.0 + ride_sec / 60.0 * 2.0
+	if kind == ServicePattern.Kind.DIRECT:
+		base *= 1.5
+	return int(round(base / 5.0)) * 5
 
 
 ## 승차권 사기. 성공하면 "", 아니면 이유
 func buy_ticket(tr: Train, from_id: String, to_id: String) -> String:
-	if tr == null or tr.service != limited:
-		return "특급 열차가 아닙니다."
+	if tr == null or not tr.is_limited():
+		return "승차권이 필요한 열차(특급·직통)가 아닙니다."
 	for tk in tickets:
 		if int(tk["train_id"]) == tr.id:
 			return "이미 이 열차 승차권이 있습니다."
@@ -344,7 +367,7 @@ func buy_ticket(tr: Train, from_id: String, to_id: String) -> String:
 		return "이 열차는 그 구간을 가지 않습니다."
 	if tr.dep(i) < clock.time_sec + 60.0:
 		return "예매가 마감되었습니다."
-	var price := ticket_price(tr.arr(j) - tr.dep(i))
+	var price := ticket_price(tr.arr(j) - tr.dep(i), tr.service.kind)
 	if wallet >= 0 and wallet < price:
 		return "코인이 부족합니다 (%d코인 필요)." % price
 	if wallet >= 0:
@@ -353,13 +376,12 @@ func buy_ticket(tr: Train, from_id: String, to_id: String) -> String:
 	var seat := "%d호차 %d%s" % [rng.randi_range(1, 6), rng.randi_range(1, 16), "ABCD"[rng.randi_range(0, 3)]]
 	tickets.append({ "train_id": tr.id, "from": from_id, "to": to_id, "seat": seat, "price": price,
 			"dep": tr.dep(i), "arr": tr.arr(j), "name": tr.display_name() })
-	notice.emit("특급 승차권을 샀다 (예매한 열차만 탈 수 있다): %s %s → %s, %s (%s)" % [GameClock.format_hhmm(tr.dep(i)), network.station_name(from_id),
+	notice.emit(tr.service.kind_label() + " 승차권을 샀다 (예매한 열차만 탈 수 있다): %s %s → %s, %s (%s)" % [GameClock.format_hhmm(tr.dep(i)), network.station_name(from_id),
 			network.station_name(to_id), seat, "무료" if wallet < 0 else "%d코인" % price])
 	state_changed.emit()
 	return ""
 
 
-## 이 열차를 from_id에서 타는 승차권 (없으면 빈 Dictionary)
 ## 이 열차를 from_id에서 타는 승차권 (없으면 빈 Dictionary). 승차권은 예매한 그 열차에만 쓸 수 있다 (놓치면 끝)
 func ticket_for(tr: Train, from_id: String) -> Dictionary:
 	if not tr.is_limited():
@@ -368,6 +390,33 @@ func ticket_for(tr: Train, from_id: String) -> Dictionary:
 		if int(tk["train_id"]) == tr.id and str(tk["from"]) == from_id and not bool(tk.get("used", false)):
 			return tk
 	return {}
+
+
+## 직결 운행·쾌속 안내 (i역에 섰을 때 덧붙이는 말, 없으면 "")
+## - 다음 역부터 다른 호선이면: "이 열차는 2호선으로 직결 운행합니다…"
+## - 쾌속이 각역 정차 ↔ 급행 운행으로 바뀌는 역이면 그 안내
+func through_notice(tr: Train, i: int) -> String:
+	if i >= tr.last_index():
+		return ""
+	var out := ""
+	var here := network.line_of(tr.station_at(i))
+	var nxt := network.line_of(tr.station_at(i + 1))
+	if here != nxt:
+		out += " 이 열차는 %s호선으로 직결 운행합니다. %s호선으로 가시는 고객께서는 갈아타지 않고 그대로 타고 계시면 됩니다." % [nxt, nxt]
+	if tr.service.kind == ServicePattern.Kind.RAPID:
+		# 시발역부터 모든 역에 서는 구간의 끝 → 여기부터 급행 / 끝까지 모든 역에 서는 구간의 시작 → 여기부터 각역
+		var n := tr.stops.size()
+		var head := 0
+		while head + 1 < n and tr.stops_at_index(head + 1):
+			head += 1
+		var tail := n - 1
+		while tail - 1 >= 0 and tr.stops_at_index(tail - 1):
+			tail -= 1
+		if i == head and head >= 3 and head < n - 1:
+			out += " 이 쾌속 열차는 이 역부터 급행으로 운행합니다. 다음 정차역은 %s입니다." % network.station_call(tr.station_at(tr.next_stop_index(i + 1)))
+		elif i == tail and tail > head and n - 1 - tail >= 3:
+			out += " 이 쾌속 열차는 이 역부터 각 역에 정차합니다."
+	return out
 
 
 ## 세션이 끝날 때 메모리 정리
@@ -693,6 +742,7 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 			"gap":
 				if tr.dep(i) - tr.arr(i) > tr.dwell_sec + 60.0:
 					text += " 앞 열차와의 간격 조정을 위해 잠시 정차하겠습니다."
+		text += through_notice(tr, i)
 		announcement.emit(text)
 		_on_my_train_stopped(i)
 		if block_next_alight:

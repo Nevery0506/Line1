@@ -112,8 +112,8 @@ func _get_layout(l: String) -> Dictionary:
 	var row_end: Dictionary = {}     # sid -> true (그 줄의 끝 역: 이어 붙일 수 있다)
 	for c: Dictionary in net.chains:
 		var ids: Array = c["stations"]
-		if ids.is_empty() or net.line_of(ids[0]) != l:
-			continue
+		if ids.is_empty() or str(c.get("line", net.line_of(ids[0]))) != l:
+			continue   # 직결 구간은 첫 역이 다른 호선이어도 구간에 적힌 호선으로 그린다
 		if c.get("loop", false):
 			loop_ids = ids
 			continue
@@ -346,8 +346,16 @@ func _express_info(l: String) -> Dictionary:
 	var links := {}
 	var has := false
 	for sp in net.services:
-		if not sp.is_express() or (l != ALL and net.line_of(sp.route[0]) != l):
-			continue
+		if sp.kind != ServicePattern.Kind.EXPRESS:
+			continue   # 급행 띠: 급행만 (쾌속·특급·직통은 따로 안내)
+		if l != ALL:
+			var on_line := false
+			for sid in sp.route:
+				if net.line_of(sid) == l:
+					on_line = true
+					break
+			if not on_line:
+				continue
 		has = true
 		for k in sp.route.size():
 			var sid: String = sp.route[k]

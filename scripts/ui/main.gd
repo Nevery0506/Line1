@@ -271,7 +271,7 @@ func _rebuild_actions() -> void:
 			if trains.is_empty():
 				var lt := session.limited_without_ticket()
 				if lt != null:
-					_add_action(KEY_E, "특급: 승차권 필요 (휴대전화 5)", _open_ticket_tab)
+					_add_action(KEY_E, "%s: 승차권 필요 (휴대전화 5)" % lt.service.kind_label(), _open_ticket_tab)
 				else:
 					_add_action(KEY_E, "탑승", Callable()).disabled = true
 			var popts := session.platform_options()

@@ -44,6 +44,7 @@ func _initialize() -> void:
 	_test_express_ratio()
 	_test_section_closure()
 	_test_hardcore_platforms()
+	_test_through_running()
 	_test_boss_battle()
 	_test_items()
 	_test_queues_and_villain_actors()
@@ -1646,7 +1647,7 @@ func _test_express_ratio() -> void:
 	hnet.randomize_express_stops(r2)
 	var hbad := 0
 	for sp in hnet.services:
-		if sp.is_express():
+		if sp.kind == ServicePattern.Kind.EXPRESS:
 			var r := float(sp.stop_set.size()) / float(sp.route.size())
 			if r < 0.49 or r > 0.68:
 				hbad += 1
@@ -1743,13 +1744,19 @@ func _test_hardcore_platforms() -> void:
 		for link in net.map_links:
 			if net.is_quad(link[0], link[1]):
 				quad += 1
-		# 행선지별로 서는 역이 다르다: A행 완행과 B행 완행의 본선 정차역이 다르거나, 같은 노선에 정차역이 다른 계통이 있다
-		var la := net.find_service("L_A")
-		var lb := net.find_service("L_B")
-		var differ := false
-		for sid in la.route:
-			if lb.route.has(sid) and la.stops_at(sid) != lb.stops_at(sid):
-				differ = true
+		# 쾌속: 1호선 구간에서는 모든 역, 2호선 구간에서는 건너뛰는 역이 있다
+		var r1 := net.find_service("R1")
+		var differ := r1 != null
+		if r1 != null:
+			var skip1 := 0
+			var skip2 := 0
+			for sid in r1.route:
+				if not r1.stops_at(sid):
+					if net.line_of(sid) == "1":
+						skip1 += 1
+					else:
+						skip2 += 1
+			differ = skip1 == 0 and skip2 > 0
 		var unserved := 0
 		for sid: String in net.stations:
 			var ok := false
@@ -1761,8 +1768,8 @@ func _test_hardcore_platforms() -> void:
 		if seed_value == 1:
 			check(multi >= 3 and quad >= 5, "승강장이 나뉜 역 %d곳 (3개 이상 %d곳), 복복선 구간 %d" % [multi, three, quad])
 			check(unserved == 0, "서는 열차가 없는 역이 없다")
-		if differ:
-			tried += 0
+		if seed_value == 1:
+			check(differ, "쾌속은 1호선 구간에서 모든 역에 서고, 2호선 구간에서는 급행으로 달린다")
 		var m := NetworkGenerator.make_mission(net, rng)
 		var s := GameSession.new()
 		s.setup(net, null, m, seed_value, "hard")
@@ -1810,6 +1817,141 @@ func _test_hardcore_platforms() -> void:
 			print("    실패: ", s.finish_reason, " (", m["start"], " → ", m["destination"], ")")
 		s.dispose()
 	check(solved == tried, "하드코어 노선 %d개 모두 자동 플레이로 시간 안에 도착 (%d/%d)" % [tried, solved, tried])
+
+
+func _test_through_running() -> void:
+	print("[하드코어: 직결 운행 · 열차 등급 · 직통 승차권]")
+	var bad_order := 0
+	var bad_nest := 0
+	for seed_value in range(1, 21):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 70 + seed_value
+		var data := NetworkGenerator.generate(rng)
+		var net := RailNetwork.from_data(data["stations"], data["services"])
+		net.randomize_express_stops(rng)
+		check(net.errors.is_empty() or seed_value > 1, "오류 없는 노선")
+		if seed_value == 1:
+			var lines := net.lines()
+			check(lines == ["1", "2", "3", "4", "5"], "1~5호선: %s" % ", ".join(PackedStringArray(lines)))
+			var a := net.find_service("X1")
+			check(net.line_of(a.route[0]) == "1" and net.line_of(a.route[a.route.size() - 1]) == "2", "급행은 1호선에서 2호선으로 갈아타지 않고 이어 달린다 (직결)")
+			check(net.line_group(a.route[0]) == net.line_group(a.route[a.route.size() - 1]), "1·2호선은 한 묶음으로 계산한다: %s" % net.line_group(a.route[0]))
+			check(net.line_group(net.find_service("L34").route[0]) == "3+4", "3·4호선 직결")
+			var kinds := {}
+			for sp in net.services:
+				kinds[sp.kind_label()] = true
+			check(kinds.has("쾌속") and kinds.has("급행") and kinds.has("직통"), "등급: %s" % ", ".join(PackedStringArray(kinds.keys())))
+			var branches := 0
+			for sid: String in net.stations:
+				if net.is_branch(sid):
+					branches += 1
+			check(branches >= 2, "노선이 중간에 갈라진다 (갈림역 %d곳)" % branches)
+		# 같은 경로를 다니는 등급끼리: 위 등급의 정차역은 아래 등급 정차역 안에 들어 있고, 수는 더 적다
+		for pair in [["R1", "X1"], ["R2", "X2"], ["R34", "X34"], ["L34", "R34"]]:
+			var lo := net.find_service(pair[0])
+			var hi := net.find_service(pair[1])
+			if hi.stop_set.size() >= lo.stop_set.size():
+				bad_order += 1
+			for sid: String in hi.stop_set:
+				if not lo.stops_at(sid):
+					bad_nest += 1
+		var d := net.find_service("D1")
+		var x := net.find_service("X1")
+		if not (d.is_limited() and d.stop_set.size() < x.stop_set.size()):
+			bad_order += 1
+	check(bad_order == 0, "완행 > 쾌속 > 급행 > 직통 순으로 서는 역이 적다 (어긋남 %d)" % bad_order)
+	check(bad_nest == 0, "윗 등급이 서는 역에는 아랫 등급도 선다 (어긋남 %d)" % bad_nest)
+	# 세션: 특급(만들어짐)·직통 모두 승차권이 있어야 탄다
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = 71
+	var data2 := NetworkGenerator.generate(rng2)
+	var net2 := RailNetwork.from_data(data2["stations"], data2["services"])
+	net2.randomize_express_stops(rng2)
+	var m := NetworkGenerator.make_mission(net2, rng2)
+	var s := GameSession.new()
+	s.setup(net2, null, m, 3, "hard")
+	s._closure_at = -1.0
+	var ts := s.ticket_services()
+	check(ts.size() == 2 and ts[0].kind == ServicePattern.Kind.SPECIAL and ts[1].kind == ServicePattern.Kind.DIRECT, "승차권 예매: 특급·직통 (%d종)" % ts.size())
+	var sp_stops := s.limited_stops(ts[0]).size()
+	var d_stops := s.limited_stops(ts[1]).size()
+	var x_stops := net2.find_service("X1").stop_set.size()
+	check(x_stops > sp_stops and sp_stops > d_stops, "급행 %d역 > 특급 %d역 > 직통 %d역" % [x_stops, sp_stops, d_stops])
+	_check_rules(s.scheduler, "직결 하드코어")
+	# 직통 역에서 직통 열차는 표 없이 탈 수 없다
+	var dsp := ts[1]
+	var dstops := s.limited_stops(dsp)
+	s.deadline_sec += 6.0 * 3600.0   # 판이 끝나지 않게 (시간 제한 없이 시험)
+	s.station_id = dstops[0]
+	s.direction = Train.Dir.DOWN
+	s.platform = 1
+	var saw := false
+	var boarded_free := false
+	for k in 3600:
+		for tr in s.scheduler.trains_dwelling_at(s.station_id, s.direction, s.clock.time_sec):
+			if tr.service == dsp:
+				saw = true
+		for tr in s.boardable_trains():
+			if tr.service == dsp:
+				boarded_free = true
+		s.advance_game_time(1.0)
+	check(saw and not boarded_free, "표 없이는 직통 열차를 탈 수 없다")
+	var opts := s.ticket_options(dstops[0], dstops[dstops.size() - 1], 2, dsp)
+	check(not opts.is_empty(), "직통 승차권 후보 %d편" % opts.size())
+	if not opts.is_empty():
+		s.wallet = 10000
+		var tr_d: Train = opts[0]["train"]
+		var price := int(opts[0]["price"])
+		check(price > GameSession.ticket_price(float(opts[0]["arr"]) - float(opts[0]["dep"])), "직통은 같은 시간 특급보다 비싸다 (%d코인)" % price)
+		check(s.buy_ticket(tr_d, dstops[0], dstops[dstops.size() - 1]).is_empty(), "직통 승차권을 산다")
+		var got := false
+		for k in 7200:
+			if s.boardable_trains().has(tr_d):
+				s.board(tr_d)
+				got = s.train == tr_d
+				break
+			s.advance_game_time(1.0)
+		check(got and s.seated, "예매한 직통 열차에 탄다 (지정석)")
+	# 전광판: 쾌속은 앞쪽 각역 정차를 줄여 보여 준다
+	var r1 := net2.find_service("R1")
+	var found := ""
+	for tr in s.scheduler.trains:
+		if tr.service == r1 and tr.direction == Train.Dir.DOWN:
+			found = " · ".join(LedBoard.upcoming_stop_names(tr, 0, net2))
+			break
+	check(found.contains("까지 각역"), "쾌속 정차역 안내: %s" % found.left(60))
+	# 안내 방송: 직결역에서 "2호선으로 직결 운행", 쾌속이 급행으로 바뀌는 역에서 그 안내
+	var thr := ""
+	var mode := ""
+	for tr in s.scheduler.trains:
+		if tr.service == r1 and tr.direction == Train.Dir.DOWN:
+			for k in range(1, tr.last_index()):
+				if tr.stops_at_index(k):
+					var t2 := s.through_notice(tr, k)
+					if t2.contains("직결"):
+						thr = t2
+					if t2.contains("급행으로"):
+						mode = t2
+			break
+	check(thr.contains("2호선으로 직결 운행"), "직결 안내:%s" % thr)
+	var modes := 0
+	var r2s := net2.find_service("R2")
+	var each := ""
+	for tr in s.scheduler.trains:
+		if tr.service == r2s and tr.direction == Train.Dir.DOWN:
+			for k in range(1, tr.last_index()):
+				if tr.stops_at_index(k) and s.through_notice(tr, k).contains("각 역에 정차"):
+					each = net2.station_name(tr.station_at(k))
+			break
+	for tr in s.scheduler.trains:
+		if tr.service == r1 and tr.direction == Train.Dir.DOWN:
+			for k in range(1, tr.last_index()):
+				if tr.stops_at_index(k) and s.through_notice(tr, k).contains("급행으로"):
+					modes += 1
+			break
+	check(mode.contains("이 역부터 급행으로") and modes == 1, "쾌속이 급행으로 바뀌는 역에서 한 번만 안내:%s" % mode.left(50))
+	check(not each.is_empty(), "쾌속(갈래 방면)이 각역 정차로 바뀌는 역: %s" % each)
+	s.dispose()
 
 
 func _boss(id: String, rank_value: int = 3, session_ref: GameSession = null, allies_list: Array = [], seed_value: int = 5) -> BossBattle:

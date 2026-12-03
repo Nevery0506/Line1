@@ -1,19 +1,22 @@
 class_name NetworkGenerator
 extends RefCounted
-## 어려움 모드용 가상 노선 생성기.
-## 지어낸 역 이름으로 본선 + 여러 갈래의 분기 노선을 만들고, 완행·급행·셔틀 운행계통과
-## 무작위 출발역·목적지(분기를 하나 이상 지나야 하는 길)를 정한다.
+## 하드코어용 가상 노선 생성기 (일본 JR·사철식 직결 운행).
 ##
-##   줄 0          ┌─ 분기 C ─┐            ┌── 분기 E (본선 중간에서)
-##   줄 1      ┌── 노선 A ──────────┐
-##   줄 2  본선 ────────┤
-##   줄 3      └── 노선 B ──────────┘
-##   줄 4               └─ 분기 D ─┘
+##   5호선   3호선
+##     │       │
+##  W1─┼──J1═══╪════════ H ════════ J2 ──────── E1      ═ 복복선 (완행선 + 급행선)
+##     │  ╱    │   1호선 │ 2호선      ╲                 H : 1·2호선 직결역 (갈아타지 않고 이어 달린다)
+##  W2─┼─╱     │                      ╲
+##     │       H2 (3·4호선 직결)        ╲
+##             └──────── 4호선 ─────────┼──── (2호선 갈래와 환승) ── E2
 ##
-## 더 헷갈리게: 본선은 복복선(급행선·완행선), 주요역은 승강장이 나뉘고(완행 1번·급행 2번, 분기역은 A행 1번·B행 2번,
-## 셔틀이 갈라지는 역은 3번 승강장), 행선지마다 서는 역이 다르다(A행은 이 역을 건너뛰고 B행은 저 역을 건너뛰는 식).
-## 다른 호선 2개: X(2호선 색)는 A·B 갈래를 세로로 가로지르고, Y(9호선 색)는 본선을 세로로 가로지른 뒤 꺾어서
-## A 갈래·X를 가로지른다. 모든 역에 노선도 좌표(map)를 매겨, 선이 만나는 곳은 반드시 환승역이다.
+## - 1호선(W1·W2 두 갈래)과 2호선(E1·E2 두 갈래)은 H에서 한 노선처럼 이어 달린다. J1 ~ H ~ J2는 복복선.
+## - 3호선과 4호선도 H2에서 직결. 3호선은 1호선, 4호선은 2호선 갈래, 5호선은 1호선 본선·갈래를 가로지른다.
+## - 열차 등급 (뒤로 갈수록 서는 역이 적다): 완행 > 쾌속 > 급행 > 특급 > 직통.
+##   쾌속은 한 노선에서는 모든 역에 서고, 직결해 들어간 쪽에서는 급행처럼 달린다.
+##   특급(판이 시작될 때 만든다)과 직통은 승차권을 사야 탄다.
+## - 복복선 구간의 급행 정차역과 J1·H·J2는 완행선 1번·급행선 2번 승강장.
+## - 선이 만나는 곳은 반드시 환승역이다 (모든 역에 노선도 좌표를 매긴다).
 
 const SYLLABLES := ["가", "나", "다", "라", "마", "바", "사", "아", "자", "하", "새", "한", "누", "도", "미", "소",
 		"은", "청", "솔", "별", "달", "빛", "온", "단", "해", "들", "숲", "결", "람", "담", "울", "실", "골", "뫼",
@@ -24,245 +27,273 @@ const BAD_NAMES := ["서울", "구로", "인천", "수원", "용산", "부평", 
 		"석수", "관악", "명학", "금정", "당정", "광명", "중동", "구일"]
 
 
-## 반환: { "stations": {...}, "services": {...}, "mission": {...} } (RailNetwork에 그대로 넣는 형식)
+## 반환: { "stations": {...}, "services": {...} } (RailNetwork에 그대로 넣는 형식)
 static func generate(rng: RandomNumberGenerator) -> Dictionary:
 	var used := {}
+	var n1 := rng.randi_range(12, 14)          # 1호선 본선 역 수 (W1 ~ H)
+	var k1 := rng.randi_range(4, 5)            # 갈림역 J1 순번
+	var m_b := rng.randi_range(4, 5)           # 1호선 갈래(W2쪽) 역 수 (J1 제외)
+	var k2 := rng.randi_range(5, 6)            # 2호선 H 다음 ~ J2 까지 역 수
+	var n_e1 := rng.randi_range(4, 6)          # 2호선 J2 다음 본선 역 수
+	var n_e2 := rng.randi_range(6, 7)          # 2호선 J2 다음 갈래 역 수
+	var c := rng.randi_range(k1 + 3, n1 - 3)   # 3호선이 1호선을 가로지르는 순번
+
+	var l1n := _names(rng, used, n1)
+	var bn := _names(rng, used, m_b)
+	var m2n := _names(rng, used, k2 + n_e1)
+	var e2n := _names(rng, used, n_e2)
+	var n3 := rng.randi_range(4, 5)
+	var l3_north := _names(rng, used, n3)
+	var l3_mid := _names(rng, used, 2)
+	var h2n: String = _names(rng, used, 1)[0]
+	var l4_corner: String = _names(rng, used, 1)[0]
+	var xj2 := float(n1 - 1 + k2)
+	var x_cross4 := xj2 + 4.0
+	var span4 := x_cross4 - float(c)
+	var n4_mid := maxi(2, int(span4 / 1.4) - 1)
+	var l4_mid := _names(rng, used, n4_mid)
+	var l4_tail := _names(rng, used, 2)
+	var l5_top := _names(rng, used, 3)
+	var l5_mid := _names(rng, used, 1)
+	var l5_bot := _names(rng, used, 2)
+
 	var stations: Array = []
-	var chains: Array = []
-
-	var trunk := _names(rng, used, rng.randi_range(9, 12))
-	var line_a := [trunk[trunk.size() - 1]] + _names(rng, used, rng.randi_range(8, 11))
-	var line_b := [trunk[trunk.size() - 1]] + _names(rng, used, rng.randi_range(8, 11))
-	var ka := rng.randi_range(3, line_a.size() - 4)
-	var kb := rng.randi_range(3, line_b.size() - 4)
-	var line_c := [line_a[ka]] + _names(rng, used, rng.randi_range(4, 6))
-	var line_d := [line_b[kb]] + _names(rng, used, rng.randi_range(3, 5))
-	var ke := rng.randi_range(2, 3)
-	var line_e := [trunk[ke]] + _names(rng, used, mini(trunk.size() - 2 - ke, rng.randi_range(3, 4)))
-
-	for name in used:
-		var tf: Array = []
-		if rng.randf() < 0.2:
-			tf.append("%d호선" % rng.randi_range(2, 9))
-		stations.append({ "id": name, "name": name, "name_en": "", "transfer": tf })
-
-	var a_end: String = line_a[line_a.size() - 1]
-	var b_end: String = line_b[line_b.size() - 1]
-	var c_end: String = line_c[line_c.size() - 1]
-	var d_end: String = line_d[line_d.size() - 1]
-	var e_end: String = line_e[line_e.size() - 1]
-	var t0: String = trunk[0]
-	var junction: String = trunk[trunk.size() - 1]
-	var has_e: bool = line_e.size() >= 3
-	var trunk_chain := _chain("trunk", trunk, 2, "%s·%s" % [a_end, b_end], t0, rng)
-	trunk_chain["tracks"] = 2   # 본선은 급행선·완행선이 따로 있는 복복선
-	chains.append(trunk_chain)
-	chains.append(_chain("line_a", line_a, 1, a_end, t0, rng))
-	chains.append(_chain("line_b", line_b, 3, b_end, t0, rng))
-	chains.append(_chain("line_c", line_c, 0, c_end, t0, rng))
-	chains.append(_chain("line_d", line_d, 4, d_end, t0, rng))
-	if has_e:
-		chains.append(_chain("line_e", line_e, 0, e_end, t0, rng))
-
-	# 승강장: 본선 주요역은 완행 1번·급행 2번, 분기역은 A행 1번·B행 2번, 셔틀이 갈라지는 역은 3번까지
-	var majors: Array = [t0, junction]
-	for k in range(3, trunk.size() - 1, 3):
-		majors.append(trunk[k])
-	if has_e and not majors.has(trunk[ke]):
-		majors.append(trunk[ke])
-	var plat_count := {}
-	for sid in majors:
-		plat_count[sid] = 2
-	if has_e:
-		plat_count[trunk[ke]] = 3
-	for st: Dictionary in stations:
-		if plat_count.has(st["id"]):
-			st["platforms"] = plat_count[st["id"]]
-
-	# 정차 패턴: 행선지마다 서는 역이 조금씩 다르다 (본선 작은 역은 A행·B행이 번갈아 건너뛴다)
-	var minor_trunk: Array = []
-	for k in range(1, trunk.size() - 1):
-		if not majors.has(trunk[k]):
-			minor_trunk.append(trunk[k])
-	var skip_a := {}
-	var skip_b := {}
-	for k in minor_trunk.size():
-		if rng.randf() < 0.45:
-			if k % 2 == 0:
-				skip_a[minor_trunk[k]] = true
-			else:
-				skip_b[minor_trunk[k]] = true
-	var keep_a := { line_a[ka]: true, a_end: true, junction: true }
-	var keep_b := { line_b[kb]: true, b_end: true, junction: true }
-	var la_stops: Array = []
-	var lb_stops: Array = []
-	var ea_stops: Array = []
-	var eb_stops: Array = []
-	var lc_stops: Array = []
-	for sid in trunk:
-		if not skip_a.has(sid):
-			la_stops.append(sid)
-		if not skip_b.has(sid):
-			lb_stops.append(sid)
-		if majors.has(sid):
-			ea_stops.append(sid)
-			eb_stops.append(sid)
-			lc_stops.append(sid)
-	for k in range(1, line_a.size()):
-		var sid: String = line_a[k]
-		var key := keep_a.has(sid)
-		if key or rng.randf() < 0.75:
-			la_stops.append(sid)
-		if key or rng.randf() < 0.35:
-			ea_stops.append(sid)
-		if k <= ka and (key or rng.randf() < 0.5):
-			lc_stops.append(sid)
-	for k in range(1, line_b.size()):
-		var sid: String = line_b[k]
-		var key := keep_b.has(sid)
-		if key or rng.randf() < 0.75:
-			lb_stops.append(sid)
-		if key or rng.randf() < 0.35:
-			eb_stops.append(sid)
-	for k in range(1, line_c.size()):
-		lc_stops.append(line_c[k])
-	# 서는 열차가 하나도 없는 역이 없게
-	for sid in line_a:
-		if not la_stops.has(sid) and not ea_stops.has(sid) and not lc_stops.has(sid):
-			la_stops.append(sid)
-	for sid in line_b:
-		if not lb_stops.has(sid) and not eb_stops.has(sid):
-			lb_stops.append(sid)
-
-	var a_plat := { junction: 1 }
-	var b_plat := { junction: 2 }
-	var ex_plat := { junction: 1 }
-	var exb_plat := { junction: 2 }
-	for sid in majors:
-		if sid != junction:
-			ex_plat[sid] = 2
-			exb_plat[sid] = 2
-	var services: Array = [
-		_service("L_T", "local", [t0, junction], "all", [junction], [t0], 12, 0, 6),
-		_service("L_A", "local", [t0, a_end], la_stops, [a_end], [t0], 10, 3, 9),
-		_service("L_B", "local", [t0, b_end], lb_stops, [b_end], [t0], 10, 8, 4),
-		_service("L_C", "local", [t0, line_a[ka], c_end], lc_stops, [c_end], [t0], 20, 5.5, 14),
-		_service("S_D", "shuttle", [line_b[kb], d_end], "all", [d_end], [line_b[kb]], 20, 0, 10),
-		_service("E_A", "express", [t0, a_end], ea_stops, [a_end], [t0], 15, 7, 2),
-		_service("E_B", "express", [t0, b_end], eb_stops, [b_end], [t0], 15, 12.5, 9.5),
-	]
-	(services[1] as Dictionary)["platforms"] = a_plat
-	(services[2] as Dictionary)["platforms"] = b_plat
-	(services[3] as Dictionary)["platforms"] = a_plat
-	(services[5] as Dictionary)["platforms"] = ex_plat
-	(services[6] as Dictionary)["platforms"] = exb_plat
-	if has_e:
-		var se := _service("S_E", "shuttle", [trunk[ke], e_end], "all", [e_end], [trunk[ke]], 20, 10, 5)
-		se["platforms"] = { trunk[ke]: 3 }
-		services.append(se)
-	# ── 다른 호선 2개 (실제 노선도처럼 서로 교차하게 배치) ──
-	# 2호선 색 X: 세로로 곧게 뻗어 A 갈래·B 갈래를 가로지른다.
-	# 9호선 색 Y: 아래에서 올라와 본선을 가로지르고, 꺾어서 A 갈래(분기 직후 역)·X를 차례로 가로지른다.
-	# 환승역은 같은 이름 역끼리 자동으로 이어진다 (역 id는 "x:이름", "y:이름")
-	var n_t := trunk.size()
-	var jx := float(n_t - 1)
-	var kx_cands: Array = []
-	for k in range(3, mini(line_a.size(), line_b.size()) - 1):
-		if k != ka and k != kb:
-			kx_cands.append(k)
-	var kx: int = kx_cands[rng.randi_range(0, kx_cands.size() - 1)] if not kx_cands.is_empty() else 2
-	var m_cands: Array = []
-	for i in range(ke + 2, n_t - 2):
-		if majors.has(trunk[i]):
-			m_cands.append(i)
-	if m_cands.is_empty():
-		for i in range(ke + 2, n_t - 2):
-			m_cands.append(i)
-	var mt: int = m_cands[rng.randi_range(0, m_cands.size() - 1)] if not m_cands.is_empty() else n_t - 3
-	var cross_a: String = line_a[kx]
-	var cross_b: String = line_b[kx]
-	var cross_t: String = trunk[mt]
-	var cross_ay: String = line_a[1]
-	var xa := _names(rng, used, rng.randi_range(2, 3))
-	var xb := _names(rng, used, 3)
-	var xc := _names(rng, used, rng.randi_range(2, 3))
-	var line_x: Array = xa + [cross_a] + xb + [cross_b] + xc
-	var cross_x: String = xb[0]
-	var ya := _names(rng, used, rng.randi_range(2, 3))
-	var y_corner := _names(rng, used, 1)
-	var yh1 := _names(rng, used, clampi(n_t - 2 - mt, 0, 3))
-	var yh2 := _names(rng, used, clampi(kx - 2, 0, 2))
-	var yc := _names(rng, used, rng.randi_range(2, 3))
-	var line_y: Array = ya + [cross_t] + y_corner + yh1 + [cross_ay] + yh2 + [cross_x] + yc
-
-	# 노선도 좌표 (1 = 한 정거장). 본선은 가로, A는 위로·B는 아래로 비스듬히 갈라졌다가 가로로.
 	var pos := {}
-	for i in n_t:
-		pos[trunk[i]] = Vector2(i, 0)
-	for k in range(1, line_a.size()):
-		pos[line_a[k]] = Vector2(jx + k, -mini(k, 2))
-	for k in range(1, line_b.size()):
-		pos[line_b[k]] = Vector2(jx + k, mini(k, 2))
-	for j in range(1, line_c.size()):
-		pos[line_c[j]] = Vector2(jx + ka, -2 - j)
-	for j in range(1, line_d.size()):
-		pos[line_d[j]] = Vector2(jx + kb, 2 + j)
-	for j in range(1, line_e.size()):
-		pos[line_e[j]] = Vector2(ke, -j)
-	var xcol := jx + kx
-	for i in xa.size():
-		pos[xa[i]] = Vector2(xcol, -2 - (xa.size() - i))
-	for i in xb.size():
-		pos[xb[i]] = Vector2(xcol, -1 + i)
-	for i in xc.size():
-		pos[xc[i]] = Vector2(xcol, 3 + i)
-	for i in ya.size():
-		pos[ya[i]] = Vector2(mt, ya.size() - i)
-	pos[y_corner[0]] = Vector2(mt, -1)
-	for i in yh1.size():
-		pos[yh1[i]] = Vector2(lerpf(mt, jx + 1, float(i + 1) / (yh1.size() + 1)), -1)
-	for i in yh2.size():
-		pos[yh2[i]] = Vector2(lerpf(jx + 1, xcol, float(i + 1) / (yh2.size() + 1)), -1)
-	for i in yc.size():
-		pos[yc[i]] = Vector2(xcol + 1 + i, -1)
+	var line_of := {}
+	var add := func(id: String, nm: String, line: String, p: Vector2) -> void:
+		stations.append({ "id": id, "name": nm, "name_en": "", "line": line, "transfer": [] })
+		pos[id] = p
+		line_of[id] = line
 
-	var x_ids: Array = []
-	for n: String in line_x:
-		x_ids.append("x:" + n)
-		stations.append({ "id": "x:" + n, "name": n, "name_en": "", "line": "2", "transfer": [] })
-	var y_ids: Array = []
-	for n: String in line_y:
-		y_ids.append("y:" + n)
-		stations.append({ "id": "y:" + n, "name": n, "name_en": "", "line": "9", "transfer": [] })
-	# 지하: 본선 앞쪽 절반과 X(2호선 색) 노선은 지하, 나머지(갈래·Y)는 지상
-	var under := {}
-	for i in n_t:
-		if i < n_t / 2:
-			under[trunk[i]] = true
+	# 1호선 본선 W1 ~ H
+	var L1: Array = []
+	for i in n1:
+		add.call("a:" + l1n[i], l1n[i], "1", Vector2(i, 0))
+		L1.append("a:" + l1n[i])
+	var W1: String = L1[0]
+	var J1: String = L1[k1]
+	var H: String = L1[n1 - 1]
+	# 1호선 갈래 W2 ~ J1 (왼쪽 아래에서 비스듬히 들어온다)
+	var B: Array = []
+	for t in m_b:
+		add.call("a:" + bn[t], bn[t], "1", Vector2(k1 - m_b + t, m_b - t))
+		B.append("a:" + bn[t])
+	var W2: String = B[0]
+	# 2호선 H ~ J2 ~ E1, 갈래 J2 ~ E2
+	var M2: Array = [H]
+	for j in m2n.size():
+		add.call("b:" + m2n[j], m2n[j], "2", Vector2(n1 - 1 + j + 1, 0))
+		M2.append("b:" + m2n[j])
+	var J2: String = M2[k2]
+	var E1: String = M2[M2.size() - 1]
+	var EB: Array = [J2]
+	for t in n_e2:
+		add.call("b:" + e2n[t], e2n[t], "2", Vector2(xj2 + t + 1, t + 1))
+		EB.append("b:" + e2n[t])
+	var E2: String = EB[EB.size() - 1]
+	# 3호선 (북쪽 ~ 1호선과 환승 ~ H2), 4호선 (H2 ~ 모퉁이 ~ 동쪽, 2호선 갈래와 환승)
+	var L3: Array = []
+	for i in n3:
+		add.call("c:" + l3_north[i], l3_north[i], "3", Vector2(c, -(n3 - i)))
+		L3.append("c:" + l3_north[i])
+	var x13: String = l1n[c]
+	add.call("c:" + x13, x13, "3", Vector2(c, 0))
+	L3.append("c:" + x13)
+	for i in 2:
+		add.call("c:" + l3_mid[i], l3_mid[i], "3", Vector2(c, i + 1))
+		L3.append("c:" + l3_mid[i])
+	add.call("c:" + h2n, h2n, "3", Vector2(c, 3))
+	L3.append("c:" + h2n)
+	var H2: String = "c:" + h2n
+	var L4: Array = [H2]
+	add.call("d:" + l4_corner, l4_corner, "4", Vector2(c, 4))
+	L4.append("d:" + l4_corner)
+	for i in n4_mid:
+		var x := lerpf(float(c), x_cross4, float(i + 1) / float(n4_mid + 1))
+		add.call("d:" + l4_mid[i], l4_mid[i], "4", Vector2(x, 4))
+		L4.append("d:" + l4_mid[i])
+	var x24: String = e2n[3]
+	add.call("d:" + x24, x24, "4", Vector2(x_cross4, 4))
+	L4.append("d:" + x24)
+	for i in 2:
+		add.call("d:" + l4_tail[i], l4_tail[i], "4", Vector2(x_cross4 + i + 1, 4))
+		L4.append("d:" + l4_tail[i])
+	# 5호선: 1호선 본선(k1-2)과 갈래를 세로로 가로지른다
+	var x5 := float(k1 - 2)
+	var L5: Array = []
+	for i in 3:
+		add.call("e:" + l5_top[i], l5_top[i], "5", Vector2(x5, -(3 - i)))
+		L5.append("e:" + l5_top[i])
+	var x15: String = l1n[k1 - 2]
+	add.call("e:" + x15, x15, "5", Vector2(x5, 0))
+	L5.append("e:" + x15)
+	add.call("e:" + l5_mid[0], l5_mid[0], "5", Vector2(x5, 1))
+	L5.append("e:" + l5_mid[0])
+	var xb5: String = bn[m_b - 2]
+	add.call("e:" + xb5, xb5, "5", Vector2(x5, 2))
+	L5.append("e:" + xb5)
+	for i in 2:
+		add.call("e:" + l5_bot[i], l5_bot[i], "5", Vector2(x5, 3 + i))
+		L5.append("e:" + l5_bot[i])
+
+	# 지하/지상: 직결역 H 주변 도심과 3·4호선 직결 구간은 지하
 	for st: Dictionary in stations:
-		var sid: String = st["id"]
-		st["under"] = sid.begins_with("x:") or (not sid.begins_with("y:") and under.has(sid))
+		var p: Vector2 = pos[st["id"]]
+		var l: String = st["line"]
+		st["map"] = [p.x, p.y]
+		st["under"] = ((l == "1" or l == "2") and p.y == 0.0 and p.x >= c - 1 and p.x <= n1 + 2) \
+				or (l == "3" and p.y >= -1.0) or (l == "4" and p.y <= 4.0 and p.x <= c + 2)
+
+	# 구간
+	var chains: Array = []
+	var w_lbl := "%s·%s" % [l1n[0], bn[0]]
+	var e_lbl := "%s·%s" % [m2n[m2n.size() - 1], e2n[n_e2 - 1]]
+	chains.append(_chain("1w", L1.slice(0, k1 + 1), "1", e_lbl, w_lbl, rng))
+	var quad := _chain("1q", L1.slice(k1), "1", e_lbl, w_lbl, rng)
+	quad["tracks"] = 2
+	chains.append(quad)
+	chains.append(_chain("1b", B + [J1], "1", e_lbl, w_lbl, rng))
+	var quad2 := _chain("2a", M2.slice(0, k2 + 1), "2", e_lbl, w_lbl, rng)
+	quad2["tracks"] = 2
+	chains.append(quad2)
+	chains.append(_chain("2e", M2.slice(k2), "2", m2n[m2n.size() - 1], w_lbl, rng))
+	chains.append(_chain("2b", EB, "2", e2n[n_e2 - 1], w_lbl, rng))
+	chains.append(_chain("3", L3, "3", l4_tail[1], l3_north[0], rng))
+	chains.append(_chain("4", L4, "4", l4_tail[1], l3_north[0], rng))
+	chains.append(_chain("5", L5, "5", l5_bot[1], l5_top[0], rng))
+
+	# 급행 정차역 (노선마다 완행의 약 55~65%, 양 끝·갈림역·직결역·환승역은 반드시)
+	var r := rng.randf_range(0.55, 0.65)
+	var ex := {}
+	var main1: Array = L1
+	var br1: Array = B + [J1]
+	ex.merge(_even_pick(main1, int(round(main1.size() * r)), _idset([W1, J1, H, L1[c], L1[k1 - 2]]), rng))
+	ex.merge(_even_pick(br1, int(round(br1.size() * r)), _idset([W2, J1, B[m_b - 2]]), rng))
+	ex.merge(_even_pick(M2, int(round(M2.size() * r)), _idset([H, J2, E1]), rng))
+	ex.merge(_even_pick(EB, int(round(EB.size() * r)), _idset([J2, EB[4], E2]), rng))
+	var l34: Array = L3 + L4.slice(1)
+	ex.merge(_even_pick(l34, int(round(l34.size() * r)), _idset([L3[0], "c:" + x13, H2, "d:" + x24, L4[L4.size() - 1]]), rng))
+	ex.merge(_even_pick(L5, int(round(L5.size() * r)), _idset([L5[0], "e:" + x15, "e:" + xb5, L5[L5.size() - 1]]), rng))
+
+	# 경로 (하행 순서 = 서→동, 북→남)
+	var r_main := L1 + M2.slice(1, k2 + 1) + M2.slice(k2 + 1)                    # W1 ~ E1
+	var r_w2e2 := B + L1.slice(k1) + M2.slice(1, k2 + 1) + EB.slice(1)           # W2 ~ E2
+	var r_w1e2 := L1 + M2.slice(1, k2 + 1) + EB.slice(1)                         # W1 ~ E2
+	var line1_part := {}
+	for sid in L1 + B:
+		line1_part[sid] = true
+
+	# 승강장: 복복선(J1 ~ H ~ J2) 구간의 급행 정차역과 양 끝 갈림역·직결역은 완행선 1번·급행선 2번
+	var quad_major := { J1: true, H: true, J2: true }
+	for k in range(k1 + 1, n1 - 1):
+		if ex.has(L1[k]):
+			quad_major[L1[k]] = true
+	for k in range(1, k2):
+		if ex.has(M2[k]):
+			quad_major[M2[k]] = true
 	for st: Dictionary in stations:
-		var nm: String = st["name"]
-		if pos.has(nm):
-			var v: Vector2 = pos[nm]
-			st["map"] = [v.x, v.y]
-	chains.append(_chain("line_x", x_ids, 5, line_x[line_x.size() - 1], line_x[0], rng))
-	chains.append(_chain("line_y", y_ids, 6, line_y[line_y.size() - 1], line_y[0], rng))
-	services.append(_service("L_X", "local", [x_ids[0], x_ids[x_ids.size() - 1]], "all", [line_x[line_x.size() - 1]], [line_x[0]], 6, 0, 3))
-	services.append(_service("L_Y", "local", [y_ids[0], y_ids[y_ids.size() - 1]], "all", [line_y[line_y.size() - 1]], [line_y[0]], 8, 1, 5))
-	var ey_stops: Array = [y_ids[0], y_ids[y_ids.size() - 1], "y:" + cross_t, "y:" + cross_ay, "y:" + cross_x]
-	for id: String in y_ids:
-		if not ey_stops.has(id) and rng.randf() < 0.35:
-			ey_stops.append(id)
-	services.append(_service("E_Y", "express", [y_ids[0], y_ids[y_ids.size() - 1]], ey_stops, [line_y[line_y.size() - 1]], [line_y[0]], 12, 5, 9))
-	for sv: Dictionary in services:
-		sv["fixed_stops"] = true   # 설계한 정차 패턴을 그대로 쓴다 (무작위로 바꾸지 않음)
+		if quad_major.has(st["id"]):
+			st["platforms"] = 2
+
+	var services: Array = []
+	var sv := func(id: String, kind: String, route: Array, stops: Variant, down_l: String, up_l: String, hw: float, fast_on_quad: bool, factor: float) -> void:
+		var d := _service(id, kind, route.duplicate(), stops, [down_l], [up_l], hw, rng.randf_range(0.0, hw), rng.randf_range(0.0, hw))
+		d["run_factor"] = factor
+		d["track"] = "E" if fast_on_quad else "L"
+		d["fixed_stops"] = true
+		d["exact_stops"] = true
+		if kind == "direct":
+			d["dwell_sec"] = 40
+		var plats := {}
+		if fast_on_quad:
+			for sid: String in route:
+				if quad_major.has(sid):
+					plats[sid] = 2
+		d["platforms"] = plats
+		services.append(d)
+	var n_w1: String = l1n[0]
+	var n_w2: String = bn[0]
+	var n_e1n: String = m2n[m2n.size() - 1]
+	var n_e2n: String = e2n[n_e2 - 1]
+	var nh: String = l1n[n1 - 1]
+	# 완행
+	sv.call("L1", "local", L1, "all", nh, n_w1, 12, false, 1.0)
+	sv.call("L1B", "local", B + L1.slice(k1), "all", nh, n_w2, 20, false, 1.0)
+	sv.call("L2", "local", M2, "all", n_e1n, nh, 12, false, 1.0)
+	sv.call("L2B", "local", M2.slice(0, k2 + 1) + EB.slice(1), "all", n_e2n, nh, 20, false, 1.0)
+	# 쾌속: 1호선 구간은 모든 역(완행선), 2호선에 들어가면 급행 / 반대로 1호선 쪽에서는 급행(급행선), 2호선 갈래(J2 다음)에서는 모든 역
+	var rapid1: Array = []
+	for sid: String in r_main:
+		if line1_part.has(sid) or ex.has(sid):
+			rapid1.append(sid)
+	sv.call("R1", "rapid", r_main, rapid1, n_e1n, n_w1, 30, false, 0.85)
+	var rapid2: Array = []
+	for sid: String in r_w2e2:
+		if EB.has(sid) or ex.has(sid):
+			rapid2.append(sid)
+	sv.call("R2", "rapid", r_w2e2, rapid2, n_e2n, n_w2, 30, true, 0.85)
+	# 급행
+	sv.call("X1", "express", r_main, _filter(r_main, ex), n_e1n, n_w1, 30, true, 0.78)
+	sv.call("X2", "express", r_w2e2, _filter(r_w2e2, ex), n_e2n, n_w2, 30, true, 0.78)
+	# 직통 (표 필요): 양 끝 + 직결역만 서는 가장 빠른 열차
+	sv.call("D1", "direct", r_w1e2, [W1, H, E2], n_e2n, n_w1, 60, true, 0.36)
+	# 3·4호선 직결: 완행·쾌속(3호선 완행 → 4호선 급행)·급행, 5호선: 완행·급행
+	sv.call("L34", "local", l34, "all", l4_tail[1], l3_north[0], 12, false, 1.0)
+	var rapid34: Array = []
+	for sid: String in l34:
+		if L3.has(sid) or ex.has(sid):
+			rapid34.append(sid)
+	sv.call("R34", "rapid", l34, rapid34, l4_tail[1], l3_north[0], 30, false, 0.85)
+	sv.call("X34", "express", l34, _filter(l34, ex), l4_tail[1], l3_north[0], 30, false, 0.78)
+	sv.call("L5", "local", L5, "all", l5_bot[1], l5_top[0], 12, false, 1.0)
+	sv.call("X5", "express", L5, _filter(L5, ex), l5_bot[1], l5_top[0], 30, false, 0.78)
 
 	return {
 		"stations": { "stations": stations, "chains": chains },
 		"services": { "services": services },
 	}
+
+
+static func _idset(ids: Array) -> Dictionary:
+	var out := {}
+	for x in ids:
+		out[x] = true
+	return out
+
+
+static func _filter(route: Array, keep: Dictionary) -> Array:
+	var out: Array = []
+	for sid in route:
+		if keep.has(sid) or sid == route[0] or sid == route[route.size() - 1]:
+			out.append(sid)
+	return out
+
+
+## ids 위에서 count개를 고르게 (must는 반드시, 나머지는 목표 지점을 조금씩 흔들어 가까운 역)
+static func _even_pick(ids: Array, count: int, must: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var out := {}
+	for x in ids:
+		if must.has(x):
+			out[x] = true
+	var fill := count - out.size()
+	var n := ids.size()
+	if fill <= 0 or n < 3:
+		return out
+	var gap := float(n - 1) / float(fill + 1)
+	for k in range(1, fill + 1):
+		var aim := gap * k + rng.randf_range(-0.3, 0.3) * gap
+		var best := -1
+		var best_d := INF
+		for i in range(1, n - 1):
+			if out.has(ids[i]):
+				continue
+			var d := absf(float(i) - aim)
+			if d < best_d:
+				best_d = d
+				best = i
+		if best >= 0:
+			out[ids[best]] = true
+	return out
 
 
 ## 생성된 노선에서 미션을 고른다: 분기를 하나 이상 지나는 8정거장 이상의 길.
@@ -346,11 +377,11 @@ static func _names(rng: RandomNumberGenerator, used: Dictionary, count: int) -> 
 	return out
 
 
-static func _chain(id: String, names: Array, row: int, down_dir: String, up_dir: String, rng: RandomNumberGenerator) -> Dictionary:
+static func _chain(id: String, ids: Array, line: String, down_dir: String, up_dir: String, rng: RandomNumberGenerator) -> Dictionary:
 	var runs: Array = []
-	for k in names.size() - 1:
+	for k in ids.size() - 1:
 		runs.append(rng.randi_range(9, 18) * 10)
-	return { "id": id, "map_row": row, "down_dir": down_dir, "up_dir": up_dir, "stations": names, "run_sec": runs }
+	return { "id": id, "map_row": 0, "line": line, "down_dir": down_dir, "up_dir": up_dir, "stations": ids, "run_sec": runs }
 
 
 static func _service(id: String, kind: String, route: Array, stops: Variant, down_labels: Array, up_labels: Array,
