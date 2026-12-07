@@ -402,7 +402,7 @@ func _on_ready(t: float, tr: Train, i: int) -> void:
 	# 같은 구간에 너무 붙어서 들어가지 않는다
 	if seg["last_entry"] > t - ENTRY_GAP_SEC:
 		_mark_hold(tr, i, "gap")
-		_push(seg["last_entry"] + ENTRY_GAP_SEC, EV_READY, tr, i)
+		_push(maxf(float(seg["last_entry"]) + ENTRY_GAP_SEC, t + 0.1), EV_READY, tr, i)   # 소수점 반올림으로 같은 시각에 다시 넣으면 끝없이 돈다
 		return
 	_depart(t, tr, i, st_key)
 	(seg["queue"] as Array).append(tr)

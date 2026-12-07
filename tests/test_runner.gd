@@ -1598,6 +1598,7 @@ func _test_limited_express() -> void:
 	# 정차역 간격: 대체로 고르게 (가장 긴 구간이 평균의 2.2배를 넘지 않음), 그렇다고 똑같지는 않게
 	var worst := 0.0
 	var spread := 0.0
+	var stuck := 0
 	for seed_value in range(20, 30):
 		var s4 := GameSession.new()
 		s4.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), null, m, seed_value, "hard")
@@ -1618,7 +1619,11 @@ func _test_limited_express() -> void:
 		var mn: float = gaps.min()
 		worst = maxf(worst, mx / avg)
 		spread = maxf(spread, (mx - mn) / avg)
+		stuck += s4.scheduler.deadlocks
+		for c in s4.scheduler._children.values():
+			stuck += (c as TrainScheduler).deadlocks
 		s4.dispose()
+	check(stuck == 0, "특급 시험 판 10개 모두 운행 시뮬레이션이 끝까지 돈다 (교착 %d)" % stuck)
 	check(worst <= 2.2 and spread > 0.2, "특급 정차역이 고르게 (가장 긴 구간 평균의 %.1f배, 들쭉날쭉 %.1f)" % [worst, spread])
 
 
