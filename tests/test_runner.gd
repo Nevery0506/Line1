@@ -442,6 +442,10 @@ func _check_rules(sch: TrainScheduler, label: String) -> void:
 			for b: Array in l:
 				if a[2] != b[2] and a[0] <= b[0] and b[0] < a[1] and not (a[2] as Train).is_express() and not (b[2] as Train).is_express():
 					together += 1
+	var dl := sch.deadlocks
+	for c in sch._children.values():
+		dl += (c as TrainScheduler).deadlocks
+	check(dl == 0, "%s: 운행 시뮬레이션이 끝까지 돈다 (교착 %d)" % [label, dl])
 	check(overtakes == 0, "%s: 역 사이에서 추월하는 열차 없음 (%d)" % [label, overtakes])
 	check(two_in_block == 0, "%s: 역과 역 사이에는 열차가 한 대씩만 (%d)" % [label, two_in_block])
 	check(together == 0, "%s: 한 승강장에 완행 두 대가 동시에 서지 않음 (%d)" % [label, together])

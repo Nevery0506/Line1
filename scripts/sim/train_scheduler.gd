@@ -479,7 +479,7 @@ func _limited_arrive(t: float, tr: Train, b: int) -> void:
 		_push(t + 5.0, EV_ARRIVE, tr, b)
 		return
 	if float(st["last_dep"]) > t - FOLLOW_GAP_SEC:
-		_push(float(st["last_dep"]) + FOLLOW_GAP_SEC, EV_ARRIVE, tr, b)
+		_push(maxf(float(st["last_dep"]) + FOLLOW_GAP_SEC, t + 0.1), EV_ARRIVE, tr, b)   # 소수점 반올림으로 같은 시각에 다시 넣으면 끝없이 돈다
 		return
 	q.erase(tr)
 	tr.stops[b]["arr"] = t
@@ -549,7 +549,7 @@ func _on_arrive(t: float, tr: Train, b: int) -> void:
 				_push(t + POLL_SEC, EV_ARRIVE, tr, b)
 				return
 		elif present.is_empty():
-			_push(st["last_dep"] + FOLLOW_GAP_SEC, EV_ARRIVE, tr, b)
+			_push(maxf(float(st["last_dep"]) + FOLLOW_GAP_SEC, t + 0.1), EV_ARRIVE, tr, b)   # 소수점 반올림으로 같은 시각에 다시 넣으면 끝없이 돈다
 			return
 		else:
 			_push(t + POLL_SEC, EV_ARRIVE, tr, b)
