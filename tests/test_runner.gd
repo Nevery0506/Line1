@@ -1967,7 +1967,7 @@ func _test_fast_forward_sticks() -> void:
 	var s := GameSession.new()
 	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), VillainDirector.new(), m, 5, "hard")
 	s.deadline_sec += 7200.0
-	s.clock.fast = true
+	s.clock.speed = 16
 	var planner := RoutePlanner.new(s.scheduler)
 	_ap_cache = {}
 	_ap_sig = ""
@@ -1978,13 +1978,23 @@ func _test_fast_forward_sticks() -> void:
 		s.tick(0.2)
 		if s.has_active_event():
 			s.choose_option(0)
-		if not s.clock.fast:
+		if s.clock.speed != 16:
 			turned_off += 1
 		if s.clock.hold:
 			held += 1
 		if s.is_finished():
 			break
 	check(turned_off == 0, "열차 도착·이벤트·지연 안내가 있어도 배속이 저절로 꺼지지 않는다")
+	var c := GameClock.new()
+	var seen: Array[int] = []
+	for k in 6:
+		seen.append(c.speed)
+		c.cycle_speed()
+	check(seen == [1, 2, 4, 8, 16, 1], "배속 단계: %s" % str(seen))
+	c.speed = 16
+	check(is_equal_approx(c.step(1.0), GameClock.NORMAL_SCALE * 16.0), "16배속: 실제 1초에 %.0f초" % c.step(1.0))
+	c.hold = true
+	check(is_equal_approx(c.step(1.0), GameClock.NORMAL_SCALE) and c.speed == 16, "미니게임 중에는 고른 배속을 둔 채 1배속")
 	check(not s.clock.hold or not s.squeeze.is_empty() or not s.drowsy_prompt.is_empty() or not s.seat_annoy.is_empty(), "손으로 하는 순간에만 잠시 보통 속도 (그동안 %d번)" % held)
 	s.dispose()
 
