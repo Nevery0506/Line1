@@ -43,6 +43,7 @@ var _next_id: int = 1
 
 var _heap: Array = []
 var last_event_count := 0   ## 마지막 시뮬레이션의 사건 수 (성능 점검용)
+var deadlocks: int = 0   ## 시뮬레이션이 끝나지 않은 횟수 (시험용)
 var _limited: Dictionary = {}   ## "역|방향" -> 특급이 그 역에 닿는 시각들
 var _limited_stop: Dictionary = {}   ## "역|방향" -> 특급이 서는 역
 const LIMITED_RECOVER := 0.7    ## 늦은 특급은 다음 구간을 이 비율까지 빨리 달려 지연을 만회한다
@@ -293,6 +294,7 @@ func _simulate_local() -> void:
 		else:
 			_on_arrive(ev[0], tr, ev[4])
 	if guard >= 400000:
+		deadlocks += 1
 		push_error("운행 시뮬레이션이 끝나지 않습니다 (교착)")
 	last_event_count = guard
 	if not _heap.is_empty():

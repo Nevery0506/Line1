@@ -33,6 +33,7 @@ var from_lab: bool = false       ## 실험 모드에서 시작한 판 (끝나면
 var custom_mission: Dictionary = {}
 var boss_data: Dictionary = {}
 var pending_boss: String = ""    ## 실험 모드: 플레이 화면이 뜨자마자 붙을 보스
+var moved_in_rank: int = -1    ## 방금 승진한 직급 (출근 준비 화면에서 이사 축하를 한 번 보여 준다)
 var lab_rank: int = 3            ## 실험 모드에서 쓸 직급 (기술 해금)
 
 

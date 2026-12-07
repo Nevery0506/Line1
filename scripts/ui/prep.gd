@@ -22,12 +22,15 @@ var _shop_list: VBoxContainer
 var _shop_coins: Label
 var _me := Person.new(424242)
 var _t := 0.0
+var _moved_in := false   ## 승진해서 막 이사한 날 (이삿짐 상자와 축하 문구)
 
 
 func _ready() -> void:
 	profile = Game.profile
 	_me.is_player = true
 	_today = profile.today(Game.missions.size())
+	_moved_in = Game.moved_in_rank == profile.rank
+	Game.moved_in_rank = -1
 	_build()
 	_refresh()
 
@@ -309,47 +312,34 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-# ── 자취방 그림 ────────────────────────────────────────────
+# ── 집 그림 (직급마다 다른 집) ─────────────────────────────
 
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, size.x, size.y), Color("101318"))
 	var room := Rect2(8, 28, PANEL_X - 18, 318)
-	var floor_y := room.end.y - 60.0
-	draw_rect(Rect2(room.position, Vector2(room.size.x, floor_y - room.position.y)), Color("c9b89a"))
-	draw_rect(Rect2(room.position.x, floor_y, room.size.x, room.end.y - floor_y), Color("7a5c3e"))
-	for k in range(int(room.position.x), int(room.end.x), 24):
-		draw_rect(Rect2(k, floor_y, 1, room.end.y - floor_y), Color("6a4f35"))
-	# 창문: 이른 아침 하늘
-	var win := Rect2(room.position.x + 20, room.position.y + 26, 110, 70)
-	draw_rect(win.grow(3), Color("e8e2d4"))
-	var sky := Color("1b2540").lerp(Color("f2a65a"), 0.55 + 0.05 * sin(_t * 0.5))
-	draw_rect(win, sky)
-	for k in 6:
-		var bh := 14.0 + float((k * 37) % 23)
-		draw_rect(Rect2(win.position.x + k * 19, win.end.y - bh, 16, bh), Color("2b2f3a"))
-	draw_rect(Rect2(win.position.x + win.size.x * 0.5 - 1, win.position.y, 2, win.size.y), Color("e8e2d4"))
-	# 벽시계
-	var cc := Vector2(room.end.x - 46, room.position.y + 44)
-	draw_circle(cc, 15, Color("f5f5f0"))
-	draw_arc(cc, 15, 0, TAU, 24, Color("333333"), 2)
-	draw_line(cc, cc + Vector2(0, -10), Color("222222"), 2)
-	var a := _t * 2.0
-	draw_line(cc, cc + Vector2(sin(a), -cos(a)) * 12.0, Color("d7263d"), 1)
-	# 침대
-	draw_rect(Rect2(room.position.x + 12, floor_y - 30, 120, 30), Color("4a6fa5"))
-	draw_rect(Rect2(room.position.x + 12, floor_y - 38, 26, 12), Color("f0f0f0"))
-	draw_rect(Rect2(room.position.x + 40, floor_y - 34, 92, 8), Color("5b80b8"))
-	# 책상과 노트북
-	var desk_x := room.end.x - 110
-	draw_rect(Rect2(desk_x, floor_y - 34, 96, 6), Color("8b6b4a"))
-	draw_rect(Rect2(desk_x + 4, floor_y - 28, 4, 28), Color("6e5338"))
-	draw_rect(Rect2(desk_x + 88, floor_y - 28, 4, 28), Color("6e5338"))
-	draw_rect(Rect2(desk_x + 30, floor_y - 52, 36, 18), Color("2a2d34"))
-	draw_rect(Rect2(desk_x + 33, floor_y - 49, 30, 12), Color("3d6fb6").lightened(0.2 * (0.5 + 0.5 * sin(_t * 3.0))))
-	# 현관문과 가방
-	draw_rect(Rect2(room.position.x + 150, floor_y - 96, 40, 96), Color("6b4a32"))
-	draw_circle(Vector2(room.position.x + 184, floor_y - 48), 2, Color("e0c060"))
+	var rank := profile.rank if profile != null else 0
+	var floor_y := HomeArt.draw_home(self, room, rank, _t)
+	if _moved_in:
+		HomeArt.draw_boxes(self, room, floor_y)
 	# 나 (출근 준비 중)
 	_me.draw(self, Vector2(room.position.x + 220, floor_y + 34), false, 3)
 	var font := get_theme_default_font()
-	draw_string(font, Vector2(room.position.x, room.end.y - 8), "오늘도 지옥철이 기다린다…", HORIZONTAL_ALIGNMENT_CENTER, room.size.x, 12, Color(1, 1, 1, 0.85))
+	draw_rect(Rect2(room.position.x, room.end.y - 22, room.size.x, 20), Color(0, 0, 0, 0.35))
+	draw_string(font, Vector2(room.position.x, room.end.y - 8), HomeArt.caption(rank), HORIZONTAL_ALIGNMENT_CENTER, room.size.x, 12, Color(1, 1, 1, 0.9))
+	# 집 이름표
+	var tag := "우리 집: " + HomeArt.home_name(rank)
+	var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	draw_rect(Rect2(room.position.x + 4, room.position.y + 4, tw + 10, 16), Color(0, 0, 0, 0.45))
+	draw_string(font, Vector2(room.position.x + 9, room.position.y + 16), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, LedStyle.AMBER)
+	# 승진한 날: 이사 축하
+	if _moved_in and _t < 6.0:
+		var a := clampf(6.0 - _t, 0.0, 1.0)
+		var msg := "승진 축하! %s(으)로 이사했다!" % HomeArt.home_name(rank)
+		var box := Rect2(room.position.x + 20, room.position.y + room.size.y * 0.38, room.size.x - 40, 30)
+		draw_rect(box, Color(0.08, 0.1, 0.14, 0.85 * a))
+		draw_rect(box, Color(0.95, 0.76, 0.19, a), false, 2.0)
+		draw_string(font, Vector2(box.position.x, box.position.y + 20), msg, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, Color(1, 1, 1, a))
+		for k in 24:
+			var x := room.position.x + fmod(k * 53.0 + _t * 20.0, room.size.x)
+			var y := room.position.y + fmod(k * 29.0 + _t * (40.0 + k % 5 * 12.0), room.size.y - 30.0)
+			draw_rect(Rect2(x, y, 3, 3), [Color("f2c230"), Color("d7263d"), Color("3d9be9"), Color("3dff6e")][k % 4] * Color(1, 1, 1, a))
