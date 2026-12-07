@@ -6,12 +6,18 @@ const NORMAL_SCALE := 6.0   ## 실제 1초 = 게임 6초
 const FAST_SCALE := 30.0    ## 빨리 감기
 
 var time_sec: float = 0.0
-var fast: bool = false
+var fast: bool = false   ## 플레이어가 켠 배속 (플레이어가 직접 끌 때까지 유지)
+var hold: bool = false   ## 미니게임(밀고 타기·졸음·자리 상황) 중에는 배속을 켜 둔 채 잠시 보통 속도로
+
+
+## 지금 실제로 빨리 흐르는가
+func is_fast() -> bool:
+	return fast and not hold
 
 
 ## 실제 경과 시간(real_delta)을 게임 시간으로 환산한다.
 func step(real_delta: float) -> float:
-	return real_delta * (FAST_SCALE if fast else NORMAL_SCALE)
+	return real_delta * (FAST_SCALE if is_fast() else NORMAL_SCALE)
 
 
 ## "07:40" → 27600.0

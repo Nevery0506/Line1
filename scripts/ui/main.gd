@@ -170,6 +170,7 @@ func _process(delta: float) -> void:
 		_alight_button.disabled = not session.can_alight()
 	if _fast_button != null:
 		_fast_button.set_pressed_no_signal(session.clock.fast)
+		_fast_button.text = "[Space] 배속 (잠시 보통)" if session.clock.fast and session.clock.hold else "[Space] 배속"
 	if _phone_button != null:
 		_phone_button.text = "[Tab] 휴대전화" if phone.unread == 0 else "[Tab] 휴대전화 (%d)" % phone.unread
 	_update_comfort_ui()
@@ -695,7 +696,7 @@ func _update_comfort_ui() -> void:
 		shade = 0.85
 	_drowse_shade.color.a = shade
 
-	var scale := GameClock.FAST_SCALE if session.clock.fast else GameClock.NORMAL_SCALE
+	var scale := GameClock.FAST_SCALE if session.clock.is_fast() else GameClock.NORMAL_SCALE
 	# 승강장에서는 역명판 아래, 차내에서는 맨 위(창문 쪽)에 띄워 좌석·승객을 가리지 않는다
 	_mini.offset_top = 4.0 if on_train else (76.0 if session.network.platform_count(session.station_id) > 1 else 58.0)   # 승강장 안내 줄을 가리지 않게
 	_mini.visible = true

@@ -434,6 +434,8 @@ func dispose() -> void:
 func tick(real_delta: float) -> void:
 	if is_finished() or has_active_event() or boss_battle != null or paused:
 		return   # 진상 대전은 턴마다만 시간이 흐른다
+	# 배속은 플레이어가 끌 때까지 그대로. 다만 손으로 해야 하는 순간(밀고 타기·졸음 버티기·자리 상황)에는 잠시 보통 속도로
+	clock.hold = not squeeze.is_empty() or not drowsy_prompt.is_empty() or not seat_annoy.is_empty()
 	advance_game_time(clock.step(real_delta))
 	skip_sleep()
 
@@ -552,7 +554,6 @@ func board(tr: Train) -> void:
 		return
 	if crowd >= SQUEEZE_CROWD:
 		squeeze = { "train": tr, "progress": 0.0, "decay": lerpf(1.5, 4.0, inverse_lerp(SQUEEZE_CROWD, 1.0, crowd)) }
-		clock.fast = false
 		notice.emit("사람이 꽉 찼다! E를 연타해서 밀고 들어가자")
 		minigame_changed.emit()
 		return
@@ -709,7 +710,6 @@ func _finish(is_success: bool, reason: String) -> void:
 	player_state = PlayerState.FINISHED
 	success = is_success
 	finish_reason = reason
-	clock.fast = false
 	mission_finished.emit(is_success, reason)
 
 
@@ -719,7 +719,6 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 	var sid := tr.station_at(i)
 	if player_state == PlayerState.ON_TRAIN and tr == train:
 		station_id = sid
-		clock.fast = false
 		if i == tr.last_index() and tr.service.loop and tr.continuation != null and not tr.continuation.cancelled:
 			train = tr.continuation   # 순환선: 같은 차량이 다음 구간으로 그대로 이어 달린다 (내리지 않아도 된다)
 			state_changed.emit()
@@ -749,7 +748,6 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 			notice.emit("문 앞이 꽉 막혀 내릴 수가 없다!")
 		state_changed.emit()
 	elif player_state == PlayerState.ON_PLATFORM and sid == station_id and tr.is_limited() and not ticket_for(tr, sid).is_empty():
-		clock.fast = false   # 예매한 특급이 왔다: 배속을 풀고 알려 준다
 		if tr.direction != direction or (network.platform_count(sid) > 1 and tr.platform_at(i) != platform):
 			direction = tr.direction   # 특급 타는 곳으로 안내받아 옮겨 간다
 			platform = tr.platform_at(i)
@@ -763,7 +761,6 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 				state_changed.emit()
 				return
 
-			clock.fast = false
 			if block_next_board:
 				block_next_board = false
 				_blocked_trains[tr.id] = true
@@ -884,7 +881,6 @@ func _maybe_start_event(where: String = "train") -> void:
 	ev = _localize_event(ev)
 	active_event = ev
 	_last_event_t = clock.time_sec
-	clock.fast = false
 	event_started.emit(ev)
 
 
@@ -944,7 +940,6 @@ func _tick_comfort(dt: float) -> void:
 		if t >= _sleep_until:
 			asleep = false
 			drowsiness = 30.0
-			clock.fast = false
 			notice.emit("헉! 깜빡 잠들었다… 여기가 어디지? %d분쯤 지난 것 같다." % int(round((t - _slept_at) / 60.0)))
 			minigame_changed.emit()
 			state_changed.emit()
@@ -1033,7 +1028,6 @@ func _on_my_train_stopped(_i: int) -> void:
 					{ "label": "못 본 척 눈을 감는다", "mental": -10, "result": "주변 시선이 따갑다…" },
 				],
 			}
-			clock.fast = false
 			event_started.emit(active_event)
 		return
 
@@ -1119,7 +1113,6 @@ func start_seat_annoy(id: String = "") -> void:
 		return
 	seat_annoy = pick.duplicate()
 	seat_annoy["until"] = clock.time_sec + rng.randf_range(90.0, 240.0)
-	clock.fast = false
 	notice.emit(str(pick["text"]))
 	minigame_changed.emit()
 
@@ -1161,7 +1154,6 @@ func _tick_drowsy(t: float) -> void:
 		var level := clampf((drowsiness - DROWSY_ALERT) / (100.0 - DROWSY_ALERT), 0.0, 1.0)
 		var window := lerpf(9.0, 5.0, level)   # 게임 초 (보통 속도에서 1.5초 → 0.8초)
 		drowsy_prompt = { "key": DROWSY_KEYS[rng.randi_range(0, DROWSY_KEYS.size() - 1)], "until": t + window, "window": window }
-		clock.fast = false
 		minigame_changed.emit()
 
 
@@ -1170,7 +1162,6 @@ func _fall_asleep(t: float) -> void:
 	drowsy_prompt = {}
 	_slept_at = t
 	_sleep_until = t + rng.randf_range(150.0, 360.0)
-	clock.fast = false   # 잠든 동안은 skip_sleep()으로 한 번에 건너뛴다
 	fell_asleep.emit()
 	notice.emit("스르르… 잠들어 버렸다.")
 	minigame_changed.emit()
@@ -1190,7 +1181,6 @@ func start_boss(boss_id: String = "") -> BossBattle:
 	_boss_done = true
 	_end_minigames()
 	active_event = {}
-	clock.fast = false
 	boss_battle = BossBattle.new(boss_data, boss_id, self, rng.randi(), boss_rank, boss_allies)
 	boss_started.emit(boss_battle)
 	return boss_battle
@@ -1292,7 +1282,6 @@ func _tick_transfer(dt: float) -> void:
 	station_id = transfer_to
 	direction = transfer_dir
 	platform = 1
-	clock.fast = false
 	notice.emit("%s %s 승강장에 도착했다. (%s)" % [network.line_badge(station_id), network.station_name(station_id), network.direction_label(station_id, direction)])
 	state_changed.emit()
 
@@ -1434,7 +1423,6 @@ func trigger_incident(cause: Dictionary, delay_sec: float, at_station: String = 
 	incident_log.append(info)
 	announcement.emit(info["text"])
 	notice.emit("[운행 지연] %s · %s역 %s · 약 %d분" % [info["name"], info["station_name"], dir_text, info["delay_min"]])
-	clock.fast = false
 	incident_started.emit(info)
 	state_changed.emit()
 	return info
@@ -1464,7 +1452,6 @@ func trigger_section_closure(stations: PackedStringArray = PackedStringArray()) 
 	incident_log.append(info)
 	announcement.emit(info["text"])
 	phone_alert.emit("[열차 사고] %s호선 %s~%s 구간 운행 통제 (약 %d분). 노선도에서 빨간 구간을 확인하세요" % [line, a, b, info["delay_min"]])
-	clock.fast = false
 	incident_started.emit(info)
 	_extend_deadline_for_closure()
 	state_changed.emit()

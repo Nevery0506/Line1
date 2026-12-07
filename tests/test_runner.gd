@@ -45,6 +45,7 @@ func _initialize() -> void:
 	_test_section_closure()
 	_test_hardcore_platforms()
 	_test_through_running()
+	_test_fast_forward_sticks()
 	_test_boss_battle()
 	_test_items()
 	_test_queues_and_villain_actors()
@@ -1957,6 +1958,34 @@ func _test_through_running() -> void:
 			break
 	check(mode.contains("이 역부터 급행으로") and modes == 1, "쾌속이 급행으로 바뀌는 역에서 한 번만 안내:%s" % mode.left(50))
 	check(not each.is_empty(), "쾌속(갈래 방면)이 각역 정차로 바뀌는 역: %s" % each)
+	s.dispose()
+
+
+func _test_fast_forward_sticks() -> void:
+	print("[배속 유지]")
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "l2_gangnam", "start_time": "08:00", "start_direction": "down" }
+	var s := GameSession.new()
+	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), VillainDirector.new(), m, 5, "hard")
+	s.deadline_sec += 7200.0
+	s.clock.fast = true
+	var planner := RoutePlanner.new(s.scheduler)
+	_ap_cache = {}
+	_ap_sig = ""
+	var turned_off := 0
+	var held := 0
+	for k in 3000:
+		_autopilot(s, planner)
+		s.tick(0.2)
+		if s.has_active_event():
+			s.choose_option(0)
+		if not s.clock.fast:
+			turned_off += 1
+		if s.clock.hold:
+			held += 1
+		if s.is_finished():
+			break
+	check(turned_off == 0, "열차 도착·이벤트·지연 안내가 있어도 배속이 저절로 꺼지지 않는다")
+	check(not s.clock.hold or not s.squeeze.is_empty() or not s.drowsy_prompt.is_empty() or not s.seat_annoy.is_empty(), "손으로 하는 순간에만 잠시 보통 속도 (그동안 %d번)" % held)
 	s.dispose()
 
 
