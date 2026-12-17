@@ -3,7 +3,7 @@ extends RefCounted
 ## 게임 내 시각. time_sec는 자정(00:00)부터 흐른 초.
 
 const NORMAL_SCALE := 6.0   ## 실제 1초 = 게임 6초 (1배속)
-const SPEEDS := [1, 2, 4, 8, 16]   ## 배속 단계 (Space로 차례로 바꾼다)
+const SPEEDS := [1, 2, 4]   ## 배속 단계 (Space로 차례로 바꾼다: 1 → 2 → 4 → 1)
 
 var time_sec: float = 0.0
 var speed: int = 1       ## 플레이어가 고른 배속 (플레이어가 직접 바꿀 때까지 유지)
@@ -17,7 +17,7 @@ var fast: bool:
 		speed = 4 if v else 1
 
 
-## 다음 배속으로 (1 → 2 → 4 → 8 → 16 → 1)
+## 다음 배속으로 (1 → 2 → 4 → 1)
 func cycle_speed() -> void:
 	var k := SPEEDS.find(speed)
 	speed = SPEEDS[(k + 1) % SPEEDS.size()]
