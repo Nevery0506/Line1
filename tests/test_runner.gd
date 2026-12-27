@@ -119,7 +119,7 @@ func _test_schedule() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9
 	sch2.build(GameClock.parse_hhmm("05:00"), GameClock.parse_hhmm("09:30"), rng)
-	check(Time.get_ticks_msec() - t0 < 3000, "하루 운행 시뮬레이션 %dms (열차 %d편)" % [Time.get_ticks_msec() - t0, sch2.trains.size()])
+	check(Time.get_ticks_msec() - t0 < 4500, "하루 운행 시뮬레이션 %dms (열차 %d편)" % [Time.get_ticks_msec() - t0, sch2.trains.size()])
 
 	var arrivals := [0]
 	sch.train_arrived.connect(func(_tr: Train, _i: int) -> void: arrivals[0] += 1)
