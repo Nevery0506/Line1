@@ -54,7 +54,7 @@ func roll(t: float, rng: RandomNumberGenerator, where: String = "train", crowd: 
 	return pool.back().duplicate(true)
 
 
-## 선택지 결과. 반환: { mental, block_next_alight, block_next_board, train_delay, line_delay, terminate_next_stop, text }
+## 선택지 결과. 반환: { coins, alight_next, busy_sec, seat_next, take_seat, deadline, followup, mental, block_next_alight, block_next_board, train_delay, line_delay, terminate_next_stop, text }
 func resolve(event: Dictionary, choice_index: int, rng: RandomNumberGenerator) -> Dictionary:
 	var choices: Array = event.get("choices", [])
 	var effect: Dictionary = {}
@@ -62,8 +62,21 @@ func resolve(event: Dictionary, choice_index: int, rng: RandomNumberGenerator) -
 		effect = choices[choice_index]
 		if effect.has("chance"):
 			var ok := rng.randf() < float(effect["chance"])
-			effect = effect.get("success", {}) if ok else effect.get("fail", {})
+			var branch: Dictionary = effect.get("success", {}) if ok else effect.get("fail", {})
+			var merged: Dictionary = effect.duplicate(true)   # 공통 효과(지연 등) + 성공/실패 효과
+			for k in ["chance", "success", "fail"]:
+				merged.erase(k)
+			merged.merge(branch, true)
+			effect = merged
+	var fu: Dictionary = effect.get("followup", {})
 	return {
+		"coins": int(effect.get("coins", 0)),
+		"alight_next": bool(effect.get("alight_next", false)),
+		"busy_sec": float(effect.get("busy_sec", 0)),
+		"seat_next": bool(effect.get("seat_next", false)),
+		"take_seat": bool(effect.get("take_seat", false)),
+		"deadline": float(effect.get("deadline", 0)),
+		"followup": fu.duplicate(true),
 		"mental": float(effect.get("mental", 0)),
 		"block_next_alight": bool(effect.get("block_next_alight", false)),
 		"block_next_board": bool(effect.get("block_next_board", false)),

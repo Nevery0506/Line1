@@ -879,6 +879,8 @@ func _on_mission_finished(success: bool, reason: String) -> void:
 		var r := Game.finish_career(session)
 		if success:
 			result_body.text += "\n\n월급(코인) +%d  ·  보유 %d코인" % [r["coins"], Game.profile.coins]
+			if int(r.get("event_coins", 0)) != 0:
+				result_body.text += "\n출근길에서 생긴 일 %+d코인" % int(r["event_coins"])
 			if r["promoted"]:
 				result_body.text += "\n축하합니다! %s(으)로 승진했다! 새 집: %s" % [r["new_rank"], HomeArt.home_name(Game.profile.rank)]
 				Game.moved_in_rank = Game.profile.rank

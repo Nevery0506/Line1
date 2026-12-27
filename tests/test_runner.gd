@@ -46,6 +46,8 @@ func _initialize() -> void:
 	_test_hardcore_platforms()
 	_test_through_running()
 	_test_fast_forward_sticks()
+	_test_event_consequences()
+	_test_ambient_scenes()
 	_test_boss_battle()
 	_test_items()
 	_test_queues_and_villain_actors()
@@ -2006,6 +2008,170 @@ func _test_fast_forward_sticks() -> void:
 	check(is_equal_approx(c.step(1.0), GameClock.NORMAL_SCALE) and c.speed == 4, "미니게임 중에는 고른 배속을 둔 채 1배속")
 	check(not s.clock.hold or not s.squeeze.is_empty() or not s.drowsy_prompt.is_empty() or not s.seat_annoy.is_empty(), "손으로 하는 순간에만 잠시 보통 속도 (그동안 %d번)" % held)
 	s.dispose()
+
+
+## 지금 타고 있는 열차까지 자동으로 간다
+func _ride(m: Dictionary, seed_value: int) -> GameSession:
+	var s := GameSession.new()
+	s.setup(RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json"), VillainDirector.new(), m, seed_value, "normal")
+	s.deadline_sec += 7200.0
+	var planner := RoutePlanner.new(s.scheduler)
+	_ap_cache = {}
+	_ap_sig = ""
+	for k in 4000:
+		if s.player_state == GameSession.PlayerState.ON_TRAIN and s.train != null:
+			var st := s.train.status_at(s.clock.time_sec)
+			if st["phase"] == Train.Phase.RUNNING:
+				break
+		_autopilot(s, planner)
+		s.tick(0.2)
+	return s
+
+
+func _event_by_id(vd: VillainDirector, id: String) -> Dictionary:
+	for e in vd.events:
+		if str(e.get("id", "")) == id:
+			return e.duplicate(true)
+	return {}
+
+
+func _test_event_consequences() -> void:
+	print("[선택이 출근길에 남기는 결과]")
+	var vd := VillainDirector.load_from_file("res://data/villains.json")
+	var m: Dictionary = { "start": "yeongdeungpo", "destination": "l2_gangnam", "start_time": "08:00", "start_direction": "down" }
+	# 길 잃은 여행객: 다음 역에서 같이 내린다 + 코인 + 나중에 소식
+	var s := _ride(m, 7)
+	check(s.player_state == GameSession.PlayerState.ON_TRAIN, "열차에 탔다")
+	var tr := s.train
+	var nxt := tr.station_at(tr.next_stop_index(tr.status_at(s.clock.time_sec)["index"]))
+	s.active_event = _event_by_id(vd, "lost_tourist")
+	var texts: Array[String] = []
+	s.event_finished.connect(func(t: String) -> void: texts.append(t))
+	var alerts: Array[String] = []
+	s.phone_alert.connect(func(t: String) -> void: alerts.append(t))
+	s.choose_option(0)
+	check(s.bonus_coins == 3 and texts.size() == 1 and "코인 +3" in texts[0] and "다음 역에서 내린다" in texts[0],
+			"결과 문구에 코인·하차가 붙는다: %s" % (texts[0] if not texts.is_empty() else ""))
+	var t0 := s.clock.time_sec
+	for k in 2000:
+		s.tick(0.2)
+		if s.player_state != GameSession.PlayerState.ON_TRAIN:
+			break
+	check(s.player_state == GameSession.PlayerState.ON_PLATFORM and s.station_id == nxt,
+			"다음 정차역(%s)에서 저절로 내렸다 (지금 %s)" % [nxt, s.station_id])
+	for k in 3000:
+		if s.clock.time_sec > t0 + 260.0:
+			break
+		s.advance_game_time(1.0)
+		if s.has_active_event():
+			s.active_event = {}
+	check(alerts.any(func(a: String) -> bool: return "SNS" in a), "몇 분 뒤 여행객 소식이 휴대전화로 온다")
+	s.dispose()
+	# 지갑: 역무실에서 붙잡혀 있는 시간
+	s = _ride(m, 8)
+	s.active_event = _event_by_id(vd, "wallet_found")
+	s.choose_option(0)
+	var arrive: Array[float] = []   # 람다는 지역 변수를 값으로 잡으니 배열에 담는다
+	s.notice.connect(func(t: String) -> void:
+		if "에서 내렸다" in t and arrive.is_empty():
+			arrive.append(s.clock.time_sec))
+	for k in 2000:
+		s.tick(0.2)
+		if s.player_state != GameSession.PlayerState.ON_TRAIN:
+			break
+	s.tick(0.2)
+	var waited := s.clock.time_sec - (arrive[0] if not arrive.is_empty() else s.clock.time_sec)
+	check(not arrive.is_empty() and waited >= 89.0 and s.player_state == GameSession.PlayerState.ON_PLATFORM,
+			"역무실에 맡기느라 1분 30초가 지난다 (%.0f초)" % waited)
+	s.dispose()
+	# 팀장 전화: 마감이 늘어난다
+	s = _ride(m, 9)
+	var dl := s.deadline_sec
+	s.active_event = _event_by_id(vd, "boss_call")
+	s.choose_option(0)
+	check(is_equal_approx(s.deadline_sec - dl, 180.0), "솔직하게 말하면 마감 +3분")
+	# 곧 내리는 사람: 다음 역에서 앉는다
+	if s.seated:
+		s.stand_up()
+	s.active_event = _event_by_id(vd, "seat_tip")
+	s.choose_option(0)
+	var mine := s.train
+	for k in 2000:
+		s.tick(0.2)
+		if s.seated or s.train != mine:
+			break
+	check(s.seated, "앞자리 앞에 서 있으면 다음 역에서 앉는다")
+	s.dispose()
+	# 확률 선택지도 공통 효과(급정거 지연)는 그대로
+	var rng := RandomNumberGenerator.new()
+	var eb := _event_by_id(vd, "emergency_brake")
+	var both := true
+	for k in 20:
+		rng.seed = k
+		var o := vd.resolve(eb, 1, rng)
+		both = both and is_equal_approx(float(o["train_delay"]), 120.0)
+	check(both, "몸을 날려도 실패해도 열차는 2분 지연")
+	# 모든 선택지 효과 이름이 알려진 것만 쓴다
+	var known := ["label", "mental", "result", "chance", "success", "fail", "block_next_alight", "block_next_board",
+			"train_delay", "line_delay", "terminate_next_stop", "stand_up", "coins", "alight_next", "busy_sec",
+			"seat_next", "take_seat", "deadline", "followup"]
+	var bad: Array[String] = []
+	for e in vd.events:
+		for c: Dictionary in e.get("choices", []):
+			for part: Dictionary in [c, c.get("success", {}), c.get("fail", {})]:
+				for key: String in part.keys():
+					if not known.has(key):
+						bad.append("%s.%s" % [e["id"], key])
+	check(bad.is_empty(), "선택지 효과 키 확인 %s" % str(bad))
+
+
+func _test_ambient_scenes() -> void:
+	print("[가벼운 장면]")
+	var ad := AmbientDirector.shared()
+	check(ad.scenes.size() >= 30, "장면 %d개" % ad.scenes.size())
+	var net := RailNetwork.load_from_files("res://data/stations.json", "res://data/services.json")
+	for p: Array in ad.river:
+		check(net.has_station(str(p[0])) and net.has_station(str(p[1])), "한강 구간 역 %s-%s" % [p[0], p[1]])
+	var m: Dictionary = { "start": "yongsan", "destination": "yeongdeungpo", "start_time": "08:10", "start_direction": "down" }
+	var s := _ride(m, 3)
+	var shown: Array[Dictionary] = []
+	var during_event := 0
+	s.ambient_shown.connect(func(a: Dictionary) -> void:
+		shown.append(a.duplicate())
+		if s.has_active_event():
+			during_event += 1)
+	var paused_t := 0
+	for k in 6000:
+		var before := s.clock.time_sec
+		s.tick(0.2)
+		if not s.ambient.is_empty() and s.clock.time_sec > before:
+			paused_t += 1
+		if s.has_active_event():
+			s.choose_option(0)
+		if s.is_finished():
+			break
+	var kinds := {}
+	var dup := false
+	var seen := {}
+	for a in shown:
+		kinds[a["kind"]] = true
+		if a["kind"] != "river":
+			dup = dup or seen.has(a["text"])
+			seen[a["text"]] = true
+	check(kinds.has("river"), "용산→노량진: 한강 철교에서 창밖 장면 (%s)" % str(kinds.keys()))
+	check(shown.size() >= 2 and not dup, "장면 %d번, 같은 장면은 다시 안 나온다" % shown.size())
+	check(during_event == 0, "진상 이벤트 중에는 장면이 뜨지 않는다")
+	check(paused_t > 0, "장면이 떠 있는 동안에도 시간은 흐른다")
+	s.dispose()
+	# 조건: 늦었을 때만 나오는 메시지
+	var rng := RandomNumberGenerator.new()
+	var late_ok := true
+	for k in 200:
+		rng.seed = k
+		var sc := ad.pick({ "hour": 8.5, "crowd": 0.5, "left": 99999.0, "seated": false, "used": {} }, rng)
+		if bool(sc.get("late", false)):
+			late_ok = false
+	check(late_ok, "여유 있을 때는 '아직 안 왔어요?' 같은 재촉 메시지가 안 나온다")
 
 
 func _boss(id: String, rank_value: int = 3, session_ref: GameSession = null, allies_list: Array = [], seed_value: int = 5) -> BossBattle:

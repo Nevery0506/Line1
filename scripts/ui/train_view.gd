@@ -51,6 +51,9 @@ var _plat_under := true     ## 창밖 승강장이 지하역인지
 var _left_under := false    ## 창밖 왼쪽(지나온 쪽) 풍경이 터널인지
 var _right_under := false   ## 창밖 오른쪽(가는 쪽) 풍경이 터널인지
 var _portal_x := INF        ## 터널 입구의 화면 x (없으면 INF)
+var _river := false         ## 지금 한강 다리 위를 달리는 중
+var _bubble_key := ""       ## 지금 말풍선을 띄운 장면 문구
+var _bubble_who: Person = null
 
 
 func _ready() -> void:
@@ -528,6 +531,136 @@ func _draw() -> void:
 
 	if session.block_next_alight:
 		draw_string(font, Vector2(0, h - 2), "! 출입문 앞이 막혀 있다", HORIZONTAL_ALIGNMENT_CENTER, w, 12, LedStyle.RED)
+	_draw_ambient(font, floor_y, bob, win_top)
+
+
+## 가벼운 장면: 옆 승객 말풍선, 주인공 생각 풍선, 한강 창밖 자막 (휴대전화 메시지는 알림으로 뜬다)
+func _draw_ambient(font: Font, floor_y: float, bob: float, win_top: float) -> void:
+	var am: Dictionary = session.ambient
+	if am.is_empty():
+		_bubble_key = ""
+		_bubble_who = null
+		return
+	var kind := str(am.get("kind", ""))
+	var text := str(am.get("text", ""))
+	var ps := float(PEOPLE_SCALE)
+	match kind:
+		"river":
+			var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 16.0
+			var box := Rect2(roundf((size.x - tw) * 0.5), win_top + 4.0, tw, 17.0)
+			draw_rect(box, Color(0.05, 0.08, 0.15, 0.72))
+			draw_string(font, box.position + Vector2(8, 13), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f4f1e0"))
+		"self":
+			var head := Vector2(_seat_x, floor_y - 17 + bob - 16.0 * ps) if _seat_x >= 0.0 \
+					else Vector2(player.x, floor_y + 30 + bob - 20.0 * ps)
+			_draw_bubble(font, head, text, true)
+		"chat":
+			if _bubble_key != text or _bubble_who == null or not crowd.people.has(_bubble_who):
+				_bubble_key = text
+				_bubble_who = _pick_speaker()
+			if _bubble_who == null:
+				return
+			var p := _bubble_who
+			var head: Vector2
+			if p.state == Person.State.SIT:
+				head = Vector2(p.x, floor_y - 17 + bob - 16.0 * ps)
+			elif p.lane == FRONT_LANE:
+				head = Vector2(p.x, floor_y + 32 + bob - 20.0 * ps)
+			else:
+				head = Vector2(p.x, floor_y + 26 - p.vis_lane() * 9 + bob - 20.0 * ps)
+			_draw_bubble(font, head, text, false)
+
+
+## 말풍선을 띄울 승객: 화면 안에 있는 사람 중 플레이어와 조금 떨어진 사람
+func _pick_speaker() -> Person:
+	var cands: Array[Person] = []
+	for p in crowd.people:
+		if p.act == "pigeon" or p.alpha < 0.9:
+			continue
+		if p.x > 70.0 and p.x < size.x - 70.0 and absf(p.x - player.x) > 30.0:
+			cands.append(p)
+	if cands.is_empty():
+		return null
+	return cands[absi(hash(_bubble_key)) % cands.size()]
+
+
+func _wrap(font: Font, text: String, max_w: float, fs: int) -> PackedStringArray:
+	var lines := PackedStringArray()
+	var cur := ""
+	for word in text.split(" "):
+		var cand := word if cur.is_empty() else cur + " " + word
+		if not cur.is_empty() and font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > max_w:
+			lines.append(cur)
+			cur = word
+		else:
+			cur = cand
+	if not cur.is_empty():
+		lines.append(cur)
+	return lines
+
+
+func _draw_bubble(font: Font, head: Vector2, text: String, thought: bool) -> void:
+	const FS := 10
+	var lines := _wrap(font, text, 170.0, FS)
+	var tw := 0.0
+	for ln in lines:
+		tw = maxf(tw, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, FS).x)
+	var bw := tw + 12.0
+	var bh := lines.size() * 12.0 + 6.0
+	var tail := 10.0
+	var bx := clampf(head.x - bw * 0.5, 4.0, size.x - bw - 4.0)
+	var by := maxf(30.0, head.y - tail - bh)
+	var bg := Color("e8f0ff") if thought else Color("fffdf5")
+	var edge := Color("6b7a99") if thought else Color("3a3f48")
+	var box := Rect2(roundf(bx), roundf(by), roundf(bw), roundf(bh))
+	draw_rect(box.grow(1.0), edge)
+	draw_rect(box, bg)
+	if thought:
+		# 생각 풍선: 동그라미 두 개
+		draw_rect(Rect2(head.x - 2, box.end.y + 3, 4, 3), edge)
+		draw_rect(Rect2(head.x - 1, box.end.y + 7, 2, 2), edge)
+	else:
+		var tx := clampf(head.x, box.position.x + 6.0, box.end.x - 8.0)
+		for k in 4:
+			draw_rect(Rect2(tx - 3 + k, box.end.y + k, 6 - k * 2 + 1, 1), edge)
+			draw_rect(Rect2(tx - 2 + k, box.end.y + k - 1, maxf(1.0, 4 - k * 2 + 1), 1), bg)
+	for i in lines.size():
+		draw_string(font, box.position + Vector2(6, 11 + i * 12), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, FS,
+				Color("2a3350") if thought else Color("262a31"))
+
+
+## 한강 다리 위: 멀리 강 건너 빌딩, 반짝이는 강물, 휙휙 지나가는 다리 트러스
+func _draw_river(r: Rect2, sky: Color) -> void:
+	var water_y := r.position.y + r.size.y * 0.52
+	var far := Rect2(r.position.x, r.position.y, r.size.x, water_y - r.position.y)
+	StationArt.draw_city(self, far, _scroll * 0.08, _scroll * 0.15, sky, 3)
+	var night := clampf((0.55 - sky.v) / 0.3, 0.0, 1.0)
+	var water := Color("3f6e96").lerp(Color("142238"), night).lerp(sky, 0.18)
+	draw_rect(Rect2(r.position.x, water_y, r.size.x, r.end.y - water_y), water)
+	# 물결 반짝임
+	var glint := sky.lightened(0.35) if night < 0.5 else Color("f6d27a")
+	for k in 14:
+		var gx := fposmod(float(k) * 53.0 - _scroll * (0.5 + 0.08 * float(k % 3)), r.size.x + 40.0) + r.position.x - 20.0
+		var gy := water_y + 4.0 + float((k * 7) % int(maxf(6.0, r.end.y - water_y - 6.0)))
+		draw_rect(Rect2(gx, gy, 8.0 + float(k % 3) * 4.0, 1), Color(glint, 0.55))
+	# 다리 트러스 (가깝게, 빠르게)
+	var near := _scroll * 1.6
+	var pk := int(floor((r.position.x + near) / 48.0))
+	var px := pk * 48.0 - near
+	var steel := Color("5a626e").lerp(Color("2a2f38"), night)
+	draw_rect(Rect2(r.position.x, r.position.y + 2, r.size.x, 2), steel)
+	while px < r.end.x:
+		if px >= r.position.x and px + 2.0 <= r.end.x:
+			draw_rect(Rect2(px, r.position.y + 2, 2, r.size.y - 2), steel)
+		var mx := px + 24.0
+		if mx >= r.position.x and mx + 1.0 <= r.end.x:
+			for yy in range(0, int(r.size.y * 0.45), 3):
+				var dx := float(yy) * 0.5
+				if mx - dx >= r.position.x and mx + dx + 1.0 <= r.end.x:
+					draw_rect(Rect2(mx - dx, r.position.y + 4 + yy, 1, 2), steel)
+					draw_rect(Rect2(mx + dx, r.position.y + 4 + yy, 1, 2), steel)
+		px += 48.0
+	draw_rect(Rect2(r.position.x, r.end.y - 4, r.size.x, 4), steel.darkened(0.2))
 
 
 const ACCEL_SEC := 25.0      ## Train.speed_at과 같은 가속·감속 시간
@@ -653,6 +786,7 @@ func _update_env(tr: Train, t: float) -> void:
 		_left_under = net.is_underground(tr.station_at(st["index"]))
 		_right_under = _left_under
 		return
+	_river = false
 	var pos := tr.position_at(t)
 	if pos.is_empty():
 		_left_under = false
@@ -662,6 +796,7 @@ func _update_env(tr: Train, t: float) -> void:
 	var b: int = pos["b"]
 	_left_under = net.is_underground(tr.station_at(a))
 	_right_under = net.is_underground(tr.station_at(b))
+	_river = a != b and AmbientDirector.shared().is_river(tr.station_at(a), tr.station_at(b))
 	if _left_under != _right_under:
 		# 구간 가운데쯤의 터널 입구가 앞(오른쪽)에서 다가와 뒤(왼쪽)로 지나간다
 		var seg_px := maxf(600.0, tr.run_sec[a] * MAX_SPEED * 0.6)
@@ -676,6 +811,9 @@ func _update_env(tr: Train, t: float) -> void:
 func _draw_scenery(r: Rect2) -> void:
 	var sky := _sky_color()
 	draw_rect(r, sky)
+	if _river:
+		_draw_river(r, sky)
+		return
 	# 빌딩 숲 두 겹 (먼 층은 천천히, 가까운 층은 조금 빠르게)
 	StationArt.draw_city(self, Rect2(r.position.x, _win_top() - 2.0, r.size.x, r.end.y - 6.0 - _win_top() + 2.0).intersection(r),
 			_scroll * 0.18, _scroll * 0.45, sky)

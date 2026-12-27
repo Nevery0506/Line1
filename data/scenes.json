@@ -1,0 +1,383 @@
+{
+  "_comment": "시간을 멈추지 않는 가벼운 장면. kind: chat(옆 승객 말풍선) | msg(휴대전화 메시지) | self(주인공 생각). 조건: hours[시작,끝), late(남은 시간 10분 미만이면 true), min_crowd/max_crowd, seated. mental: 작은 멘탈 증감",
+  "interval": [
+    35,
+    80
+  ],
+  "river": [
+    [
+      "yongsan",
+      "noryangjin"
+    ],
+    [
+      "l2_dangsan",
+      "l2_hapjeong"
+    ],
+    [
+      "l2_gangbyeon",
+      "l2_jamsilnaru"
+    ],
+    [
+      "l3_oksu",
+      "l3_apgujeong"
+    ],
+    [
+      "l4_ichon",
+      "l4_dongjak"
+    ]
+  ],
+  "river_lines": [
+    {
+      "text": "창밖으로 한강이 펼쳐진다. 강물에 아침 햇살이 반짝인다.",
+      "hours": [
+        5,
+        10
+      ]
+    },
+    {
+      "text": "한강을 건너는 중. 물안개 사이로 다리들이 줄지어 서 있다.",
+      "hours": [
+        5,
+        10
+      ]
+    },
+    {
+      "text": "한강 위를 달린다. 잠깐이지만 숨이 트이는 것 같다.",
+      "hours": [
+        10,
+        17
+      ]
+    },
+    {
+      "text": "창밖 한강이 노을로 붉게 물들었다.",
+      "hours": [
+        17,
+        20
+      ]
+    },
+    {
+      "text": "한강 다리 불빛이 강물에 길게 비친다.",
+      "hours": [
+        20,
+        24
+      ]
+    },
+    {
+      "text": "한강 다리 불빛이 강물에 길게 비친다.",
+      "hours": [
+        0,
+        5
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "c_lunch",
+      "kind": "chat",
+      "text": "오늘 점심 뭐 먹지… 어제 김치찌개였는데.",
+      "weight": 4
+    },
+    {
+      "id": "c_monday",
+      "kind": "chat",
+      "text": "월요일 같은 화요일이네 진짜.",
+      "weight": 4
+    },
+    {
+      "id": "c_stock",
+      "kind": "chat",
+      "text": "어제 산 주식 또 파랗더라…",
+      "weight": 4
+    },
+    {
+      "id": "c_kid",
+      "kind": "chat",
+      "text": "엄마, 우리 몇 정거장 남았어?",
+      "weight": 3,
+      "max_crowd": 0.7
+    },
+    {
+      "id": "c_exam",
+      "kind": "chat",
+      "text": "오늘 쪽지시험인데 하나도 안 봤어.",
+      "weight": 4,
+      "hours": [
+        7,
+        10
+      ]
+    },
+    {
+      "id": "c_dating",
+      "kind": "chat",
+      "text": "그래서 걔가 답장을 안 한다니까?",
+      "weight": 4
+    },
+    {
+      "id": "c_diet",
+      "kind": "chat",
+      "text": "다이어트는 내일부터 하는 거야.",
+      "weight": 4
+    },
+    {
+      "id": "c_weather",
+      "kind": "chat",
+      "text": "오늘 오후에 비 온대. 우산 챙겼어?",
+      "weight": 4
+    },
+    {
+      "id": "c_transfer",
+      "kind": "chat",
+      "text": "여기서 갈아타는 게 빠르대, 앱에서 봤어.",
+      "weight": 4
+    },
+    {
+      "id": "c_overtime",
+      "kind": "chat",
+      "text": "오늘도 야근각이다…",
+      "weight": 4,
+      "hours": [
+        17,
+        24
+      ]
+    },
+    {
+      "id": "c_friday",
+      "kind": "chat",
+      "text": "불금이다! 오늘 어디 갈래?",
+      "weight": 4,
+      "hours": [
+        17,
+        24
+      ]
+    },
+    {
+      "id": "c_cafe",
+      "kind": "chat",
+      "text": "회사 앞에 카페 새로 생겼대, 아아 반값이래.",
+      "weight": 4,
+      "hours": [
+        6,
+        11
+      ]
+    },
+    {
+      "id": "c_grandma",
+      "kind": "chat",
+      "text": "젊은이들이 다 휴대전화만 보고 있네…",
+      "weight": 4,
+      "max_crowd": 0.8
+    },
+    {
+      "id": "c_phone_call",
+      "kind": "chat",
+      "text": "네네, 지금 가고 있어요. 10분이면 도착해요!",
+      "weight": 3
+    },
+    {
+      "id": "c_crowd",
+      "kind": "chat",
+      "text": "아 좀 밀지 마세요…",
+      "weight": 5,
+      "min_crowd": 0.6
+    },
+    {
+      "id": "c_wrongway",
+      "kind": "chat",
+      "text": "어? 이거 반대 방향 아니야?",
+      "weight": 2
+    },
+    {
+      "id": "c_express",
+      "kind": "chat",
+      "text": "급행 타면 두 정거장 일찍 간다던데.",
+      "weight": 3
+    },
+    {
+      "id": "c_drama",
+      "kind": "chat",
+      "text": "어제 드라마 마지막 회 봤어? 대박이었어.",
+      "weight": 4
+    },
+    {
+      "id": "m_mom",
+      "kind": "msg",
+      "text": "밥은 먹고 다니니? 오늘 춥다, 옷 따뜻하게 입어.",
+      "weight": 4,
+      "who": "엄마",
+      "mental": 2
+    },
+    {
+      "id": "m_friend_meme",
+      "kind": "msg",
+      "text": "(웃긴 고양이 짤) ㅋㅋㅋㅋ 출근 힘내라",
+      "weight": 4,
+      "who": "친구",
+      "mental": 3
+    },
+    {
+      "id": "m_team_eta",
+      "kind": "msg",
+      "text": "○○ 씨, 오늘 몇 시쯤 도착해요? 회의 자료 좀 부탁해서요.",
+      "weight": 4,
+      "who": "팀장",
+      "mental": -2,
+      "late": false
+    },
+    {
+      "id": "m_team_late",
+      "kind": "msg",
+      "text": "아직 안 왔어요? 9시 회의 들어가야 하는데…",
+      "weight": 6,
+      "who": "팀장",
+      "mental": -4,
+      "late": true
+    },
+    {
+      "id": "m_coworker",
+      "kind": "msg",
+      "text": "오늘 팀장님 기분 별로래요. 조심하세요 ㅠ",
+      "weight": 4,
+      "who": "동기",
+      "mental": -1
+    },
+    {
+      "id": "m_coworker_coffee",
+      "kind": "msg",
+      "text": "오는 길에 커피 사 갈 건데 뭐 마실래요?",
+      "weight": 4,
+      "who": "동기",
+      "mental": 3
+    },
+    {
+      "id": "m_card",
+      "kind": "msg",
+      "text": "[카드] 교통 5,000원 승인. 이번 달 교통비 53,200원",
+      "weight": 3,
+      "who": "알림"
+    },
+    {
+      "id": "m_delivery",
+      "kind": "msg",
+      "text": "[택배] 고객님의 택배가 오늘 도착 예정입니다.",
+      "weight": 3,
+      "who": "알림"
+    },
+    {
+      "id": "m_weather",
+      "kind": "msg",
+      "text": "[날씨] 오후 3시부터 비 소식이 있어요. 우산을 챙기세요.",
+      "weight": 3,
+      "who": "알림"
+    },
+    {
+      "id": "m_group",
+      "kind": "msg",
+      "text": "단톡방 읽지 않은 메시지 238개",
+      "weight": 2,
+      "who": "동창 모임",
+      "mental": -1
+    },
+    {
+      "id": "m_payday",
+      "kind": "msg",
+      "text": "[급여] 이번 달 급여가 입금되었습니다.",
+      "weight": 1,
+      "who": "은행",
+      "mental": 6
+    },
+    {
+      "id": "m_ad",
+      "kind": "msg",
+      "text": "(광고) 지금 가입하면 첫 달 무료!",
+      "weight": 2,
+      "who": "알림",
+      "mental": -1
+    },
+    {
+      "id": "m_dinner",
+      "kind": "msg",
+      "text": "오늘 저녁에 치킨 시킬까?",
+      "weight": 4,
+      "who": "룸메이트",
+      "mental": 2,
+      "hours": [
+        15,
+        24
+      ]
+    },
+    {
+      "id": "m_team_ok",
+      "kind": "msg",
+      "text": "천천히 와요. 회의 10분 미뤘어요.",
+      "weight": 2,
+      "who": "팀장",
+      "mental": 4,
+      "late": true
+    },
+    {
+      "id": "s_alarm",
+      "kind": "self",
+      "text": "알람을 세 번이나 껐다… 다음부턴 한 번에 일어나자.",
+      "weight": 4,
+      "hours": [
+        5,
+        10
+      ]
+    },
+    {
+      "id": "s_coffee",
+      "kind": "self",
+      "text": "내리면 커피부터 사야지.",
+      "weight": 4
+    },
+    {
+      "id": "s_seat",
+      "kind": "self",
+      "text": "저 사람 다음 역에서 내릴 것 같은데…",
+      "weight": 4,
+      "seated": false,
+      "min_crowd": 0.4
+    },
+    {
+      "id": "s_tired",
+      "kind": "self",
+      "text": "벌써 피곤하다. 아직 출근도 안 했는데.",
+      "weight": 4,
+      "mental": -1
+    },
+    {
+      "id": "s_good_seat",
+      "kind": "self",
+      "text": "앉으니까 살 것 같다.",
+      "weight": 3,
+      "mental": 1,
+      "seated": true
+    },
+    {
+      "id": "s_vacation",
+      "kind": "self",
+      "text": "휴가까지 남은 날이… 세지 말자.",
+      "weight": 4
+    },
+    {
+      "id": "s_window",
+      "kind": "self",
+      "text": "창문에 비친 내 얼굴이 퀭하다.",
+      "weight": 2
+    },
+    {
+      "id": "s_podcast",
+      "kind": "self",
+      "text": "이어폰에서 좋아하는 노래가 나온다.",
+      "weight": 3,
+      "mental": 2
+    },
+    {
+      "id": "s_late",
+      "kind": "self",
+      "text": "이대로면 아슬아슬하다… 환승을 서둘러야 해.",
+      "weight": 5,
+      "late": true
+    }
+  ]
+}

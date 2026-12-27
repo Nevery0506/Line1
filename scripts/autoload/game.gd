@@ -230,6 +230,9 @@ func finish_career(s: GameSession) -> Dictionary:
 	if s.coins_spent > 0:
 		profile.coins = maxi(0, profile.coins - s.coins_spent)   # 특급 승차권 값
 		r["ticket_spent"] = s.coins_spent
+	if s.bonus_coins != 0:
+		profile.coins = maxi(0, profile.coins + s.bonus_coins)   # 출근길 선택으로 얻거나 쓴 코인
+		r["event_coins"] = s.bonus_coins
 	profile.save()
 	return r
 

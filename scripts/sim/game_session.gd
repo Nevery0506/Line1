@@ -15,6 +15,7 @@ signal fell_asleep                              ## 잠들었다 (화면을 검�
 signal item_used(id: String)                    ## 아이템 사용 (화면 연출용)
 signal boss_started(battle: BossBattle)         ## 진상 대전 시작
 signal boss_finished(result: Dictionary)        ## 진상 대전 끝
+signal ambient_shown(info: Dictionary)          ## 시간을 멈추지 않는 가벼운 장면: { kind(chat|msg|self|river), text, who }
 signal minigame_changed                         ## 낑겨타기·자리 차지하기·졸음 미니게임 시작/끝
 
 enum PlayerState { ON_PLATFORM, ON_TRAIN, FINISHED, TRANSFER }
@@ -110,6 +111,19 @@ var _incident_wait: float = 0.0
 var _held_check_wait: float = 0.0
 var _held_notified: Dictionary = {}   ## "열차id:역" -> true
 var _pending_depot: bool = false
+## 선택이 출근길에 남기는 결과
+var bonus_coins: int = 0                ## 이벤트로 얻거나 쓴 코인 (출근이 끝나면 경력에 더한다)
+var _alight_next: bool = false          ## 다음 정차역에서 내린다 (여행객 안내, 지갑 맡기기 등)
+var _alight_busy: float = 0.0           ## 내린 뒤 역에서 붙잡혀 있는 시간 (게임 초)
+var _pending_busy: float = 0.0
+var _seat_next: bool = false            ## 다음 정차역에서 앞자리가 난다
+var _followups: Array[Dictionary] = []  ## 나중에 돌아오는 결과: { at, text, mental, coins }
+## 가벼운 장면 (시간을 멈추지 않는다)
+var ambient: Dictionary = {}            ## 지금 보이는 장면 { kind, text, who, until }
+var ambience: AmbientDirector = null
+var _ambient_next: float = 25.0
+var _ambient_used: Dictionary = {}
+var _river_shown: Dictionary = {}       ## "열차id:구간" -> true
 ## 출근 준비에서 챙겨 온 아이템과 오늘의 변수
 var item_slots: Array[String] = []     ## 슬롯별 아이템 id ("" = 빈칸, 쓰면 비워진다)
 var item_defs: Dictionary = {}         ## id -> items.json 항목
@@ -459,9 +473,19 @@ func advance_game_time(game_sec: float) -> void:
 		advance_game_time(DEPOT_PENALTY_SEC)
 		state_changed.emit()
 		return
+	if _pending_busy > 0.0:
+		var busy := _pending_busy
+		_pending_busy = 0.0
+		advance_game_time(busy)
+		state_changed.emit()
+		return
 	_tick_comfort(game_sec)
 	if is_finished():
 		return
+	_tick_followups()
+	if is_finished():
+		return
+	_tick_ambient(game_sec)
 	_tick_transfer(game_sec)
 	if _closure_at > 0.0 and clock.time_sec >= _closure_at:
 		_closure_at = -1.0
@@ -672,11 +696,129 @@ func choose_option(index: int) -> void:
 		_short_turn_train()
 	if outcome.get("stand_up", false):
 		_stand_up(false)
+	outcome["text"] = _apply_consequences(outcome)
 	event_finished.emit(outcome["text"])
 	if mental <= 0.0:
 		_finish(false, "멘탈이 바닥났다. 오늘은 그냥 집에 가겠습니다…")
 		return
 	state_changed.emit()
+
+
+## 선택이 출근길에 남기는 결과 (코인, 다음 역 하차, 자리, 마감, 나중에 돌아오는 일). 결과 문구에 덧붙여 돌려준다.
+func _apply_consequences(outcome: Dictionary) -> String:
+	var text: String = outcome["text"]
+	var tags: Array[String] = []
+	var c := int(outcome.get("coins", 0))
+	if c != 0:
+		_add_coins(c)
+		tags.append("코인 %+d" % c)
+	if bool(outcome.get("take_seat", false)) and train != null and not seated:
+		seated = true
+		priority_seat = false
+		minigame_changed.emit()
+	if bool(outcome.get("seat_next", false)) and train != null and not seated:
+		_seat_next = true
+	if bool(outcome.get("alight_next", false)) and train != null:
+		_alight_next = true
+		_alight_busy = float(outcome.get("busy_sec", 0.0))
+		tags.append("다음 역에서 내린다")
+	var dl := float(outcome.get("deadline", 0.0))
+	if dl != 0.0:
+		deadline_sec += dl
+		tags.append("마감 %+d분" % int(round(dl / 60.0)))
+	var fu: Dictionary = outcome.get("followup", {})
+	if not fu.is_empty():
+		var ok := rng.randf() < float(fu.get("chance", 1.0))
+		var f := {
+			"at": clock.time_sec + float(fu.get("after", 180.0)),
+			"text": str(fu.get("text", "")) if ok else str(fu.get("fail_text", "")),
+			"mental": float(fu.get("mental", 0.0)) if ok else float(fu.get("fail_mental", 0.0)),
+			"coins": int(fu.get("coins", 0)) if ok else int(fu.get("fail_coins", 0)),
+		}
+		if not str(f["text"]).is_empty():
+			_followups.append(f)
+	if not tags.is_empty():
+		text += " [%s]" % ", ".join(tags)
+	return text
+
+
+func _add_coins(c: int) -> void:
+	bonus_coins += c
+	if wallet >= 0:
+		wallet = maxi(0, wallet + c)
+
+
+## 아까 한 선택이 돌아온다 (문자, 사례 등)
+func _tick_followups() -> void:
+	if _followups.is_empty() or has_active_event():
+		return
+	for f in _followups.duplicate():
+		if clock.time_sec < float(f["at"]):
+			continue
+		_followups.erase(f)
+		var text: String = f["text"]
+		var dm := float(f["mental"])
+		if dm != 0.0:
+			mental = clampf(mental + dm, 0.0, 100.0)
+			text += " (멘탈 %+d)" % int(round(dm))
+		var c := int(f["coins"])
+		if c != 0:
+			_add_coins(c)
+			text += " (코인 %+d)" % c
+		phone_alert.emit(text)
+		if mental <= 0.0:
+			_finish(false, "멘탈이 바닥났다. 오늘은 그냥 집에 가겠습니다…")
+			return
+
+
+## 가벼운 장면: 옆 사람 대화, 휴대전화 메시지, 혼잣말, 한강 창밖. 시간은 멈추지 않는다.
+func _tick_ambient(game_sec: float) -> void:
+	if not ambient.is_empty() and clock.time_sec >= float(ambient["until"]):
+		ambient = {}
+	if player_state != PlayerState.ON_TRAIN or train == null or asleep or has_active_event() or boss_battle != null:
+		return
+	if ambience == null:
+		ambience = AmbientDirector.shared()
+	var hour := fmod(clock.time_sec / 3600.0, 24.0)
+	# 한강 다리 위: 창밖 풍경 (구간마다 한 번)
+	var pos := train.position_at(clock.time_sec)
+	if not pos.is_empty() and int(pos["a"]) != int(pos["b"]) and float(pos["f"]) > 0.15:
+		var a := train.station_at(int(pos["a"]))
+		var b := train.station_at(int(pos["b"]))
+		var key := "%d:%s-%s" % [train.id, a, b]
+		if ambience.is_river(a, b) and not _river_shown.has(key):
+			_river_shown[key] = true
+			var line := ambience.river_line(hour, rng)
+			if not line.is_empty():
+				_show_ambient({ "kind": "river", "text": line }, 7.0)
+				mental = clampf(mental + 2.0, 0.0, 100.0)
+				return
+	_ambient_next -= game_sec
+	if _ambient_next > 0.0 or not ambient.is_empty():
+		return
+	_ambient_next = ambience.next_gap(rng)
+	if _on_limited():
+		return
+	var sc := ambience.pick({
+		"hour": hour, "crowd": crowd_level(), "left": time_left(), "late_sec": 600.0,
+		"seated": seated, "used": _ambient_used,
+	}, rng)
+	if sc.is_empty():
+		return
+	_ambient_used[str(sc.get("id", ""))] = true
+	var dm := float(sc.get("mental", 0.0))
+	if dm != 0.0:
+		mental = clampf(mental + dm, 0.0, 100.0)
+	_show_ambient(sc, 6.0 if str(sc.get("kind", "")) != "msg" else 5.0)
+
+
+func _show_ambient(sc: Dictionary, sec: float) -> void:
+	var text := str(sc.get("text", ""))
+	var who := str(sc.get("who", ""))
+	ambient = { "kind": str(sc.get("kind", "chat")), "text": text, "who": who, "until": clock.time_sec + sec }
+	if ambient["kind"] == "msg":
+		phone_alert.emit("%s: %s" % [who, text] if not who.is_empty() else text)
+	ambient_shown.emit(ambient)
 
 
 # ── 내부 ───────────────────────────────────────────────────
@@ -689,6 +831,9 @@ func _alight() -> void:
 	platform = tr.platform_at(ai)
 	train = null
 	block_next_alight = false
+	_alight_next = false
+	_seat_next = false
+	ambient = {}
 	_stand_up(false)
 	_end_minigames()
 	player_state = PlayerState.ON_PLATFORM
@@ -746,6 +891,18 @@ func _on_train_arrived(tr: Train, i: int) -> void:
 		_on_my_train_stopped(i)
 		if block_next_alight:
 			notice.emit("문 앞이 꽉 막혀 내릴 수가 없다!")
+		if _seat_next:
+			_seat_next = false
+			if not seated and not asleep:
+				notice.emit("앞사람이 내리며 자리가 났다. 바로 앉았다!")
+				sit_down()
+		if _alight_next and not block_next_alight and active_event.is_empty():
+			_alight_next = false
+			var busy := _alight_busy
+			_alight()
+			if busy > 0.0 and not is_finished():
+				_pending_busy = busy
+			return
 		state_changed.emit()
 	elif player_state == PlayerState.ON_PLATFORM and sid == station_id and tr.is_limited() and not ticket_for(tr, sid).is_empty():
 		if tr.direction != direction or (network.platform_count(sid) > 1 and tr.platform_at(i) != platform):
@@ -878,8 +1035,11 @@ func _maybe_start_event(where: String = "train") -> void:
 	var ev := villains.roll(clock.time_sec, rng, where, crowd_level() * float(VILLAIN_MULT[difficulty]) * float(mods.get("villain", 1.0)))
 	if ev.is_empty():
 		return
+	if bool(ev.get("standing", false)) and (seated or where != "train"):
+		return   # 서 있을 때만 생기는 일 (앞자리가 곧 난다 등)
 	ev = _localize_event(ev)
 	active_event = ev
+	ambient = {}
 	_last_event_t = clock.time_sec
 	event_started.emit(ev)
 

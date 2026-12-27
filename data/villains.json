@@ -12,7 +12,7 @@
       20
     ]
   ],
-  "_comment": "차내/승강장 이벤트. where: train(열차가 역을 출발할 때 굴림) / platform(승강장에서 기다리는 동안 1분마다 굴림). 발생 확률 = base_chance(또는 platform_chance) × 혼잡도 보정 × 출퇴근 시간대 배율. 빌런은 '특정 집단'이 아니라 '행동'을 기준으로 만든다. choice 효과: mental(멘탈 증감), block_next_alight(다음 정차역에서 못 내림), block_next_board(다음에 들어오는 열차를 못 탐), train_delay(타고 있는 열차 지연 초), line_delay(이 승강장으로 올 열차 전부 지연 초), terminate_next_stop(타고 있는 열차가 다음 정차역에서 운행 종료), result(결과 문구). chance가 있으면 success/fail 중 하나가 적용된다. motion: 그 진상을 연기할 승객의 동작(Person.act), actor_seated: 앉은 승객이 연기. 연속 발생을 막기 위해 이벤트 사이에는 최소 간격이 있다.",
+  "_comment": "차내/승강장 이벤트. where: train(열차가 역을 출발할 때 굴림) / platform(승강장에서 기다리는 동안 1분마다 굴림). 발생 확률 = base_chance(또는 platform_chance) × 혼잡도 보정 × 출퇴근 시간대 배율. 빌런은 '특정 집단'이 아니라 '행동'을 기준으로 만든다. choice 효과: mental(멘탈 증감), block_next_alight(다음 정차역에서 못 내림), block_next_board(다음에 들어오는 열차를 못 탐), train_delay(타고 있는 열차 지연 초), line_delay(이 승강장으로 올 열차 전부 지연 초), terminate_next_stop(타고 있는 열차가 다음 정차역에서 운행 종료), result(결과 문구), coins(코인 증감), alight_next(다음 정차역에서 내림)+busy_sec(내린 뒤 역에 붙잡히는 초), seat_next(다음 정차역에서 앞자리가 남), take_seat(바로 앉음), deadline(마감 초 증감), followup({after, chance?, text, mental, coins, fail_text, fail_mental}: 나중에 휴대전화로 돌아오는 결과). standing: 서 있을 때만 생김. chance가 있으면 success/fail 중 하나가 적용된다. motion: 그 진상을 연기할 승객의 동작(Person.act), actor_seated: 앉은 승객이 연기. 연속 발생을 막기 위해 이벤트 사이에는 최소 간격이 있다.",
   "events": [
     {
       "id": "speakerphone",
@@ -169,8 +169,9 @@
           "result": "케이블의 장점을 다섯 가지나 알게 되었다."
         },
         {
-          "label": "하나 산다",
-          "mental": -1,
+          "label": "하나 산다 (2코인)",
+          "mental": 2,
+          "coins": -2,
           "result": "생각보다 쓸 만하다? 지갑은 가벼워졌다."
         }
       ],
@@ -202,8 +203,20 @@
       "weight": 6,
       "choices": [
         {
-          "label": "친절하게 알려 준다",
-          "mental": 6,
+          "label": "다음 역에서 같이 내려 갈아타는 곳까지 데려다준다",
+          "mental": 9,
+          "alight_next": true,
+          "coins": 3,
+          "result": "\"Thank you so much!\" 기념품 열쇠고리를 받았다. 다음 열차를 기다려야 한다.",
+          "followup": {
+            "after": 240,
+            "text": "아까 그 여행객이 SNS에 '서울의 친절한 직장인'이라고 올렸다고 한다.",
+            "mental": 3
+          }
+        },
+        {
+          "label": "노선도를 짚어 가며 알려 준다",
+          "mental": 5,
           "result": "\"Thank you!\" 마음이 따뜻해졌다."
         },
         {
@@ -427,9 +440,30 @@
       "weight": 5,
       "choices": [
         {
-          "label": "역무원에게 맡기겠다고 챙긴다",
-          "mental": 6,
-          "result": "주인에게 돌아갈 것이다. 뿌듯하다."
+          "label": "다음 역에서 내려 역무실에 맡긴다",
+          "mental": 7,
+          "alight_next": true,
+          "busy_sec": 90,
+          "result": "역무실에 지갑을 맡겼다. 서류 쓰느라 1분 30초가 걸렸다.",
+          "followup": {
+            "after": 300,
+            "chance": 0.6,
+            "text": "[문자] 지갑 주인입니다. 정말 감사합니다! 커피 쿠폰 보내 드려요.",
+            "mental": 5,
+            "coins": 4,
+            "fail_text": "[문자] 유실물 센터: 맡기신 지갑이 주인에게 돌아갔습니다.",
+            "fail_mental": 2
+          }
+        },
+        {
+          "label": "내릴 때 맡기려고 챙겨 둔다",
+          "mental": 4,
+          "result": "가방에 넣었다. 잊지 말아야 할 텐데.",
+          "followup": {
+            "after": 200,
+            "text": "지갑 주인이 분실 신고를 했다는 안내 방송이 나온다. 잘 챙겨 둬서 다행이다.",
+            "mental": 2
+          }
         },
         {
           "label": "못 본 척한다",
@@ -477,6 +511,20 @@
           "mental": -5,
           "train_delay": 120,
           "result": "모두가 한 방향으로 쏠렸다. 2분 지연."
+        },
+        {
+          "label": "쏠린 틈에 빈자리로 몸을 날린다",
+          "train_delay": 120,
+          "chance": 0.45,
+          "success": {
+            "mental": 2,
+            "take_seat": true,
+            "result": "성공! 사람들이 쏠린 틈에 빈자리를 차지했다. 2분 지연."
+          },
+          "fail": {
+            "mental": -9,
+            "result": "발이 꼬여 옆 사람과 부딪쳤다. 사과만 연신… 2분 지연."
+          }
         }
       ]
     },
@@ -885,6 +933,112 @@
           "label": "\"아야!\"",
           "mental": -2,
           "result": "\"쏘리~\" 그대로 갔다."
+        }
+      ]
+    },
+    {
+      "id": "sick_passenger",
+      "name": "어지러운 승객",
+      "text": "앞에 선 승객이 식은땀을 흘리며 비틀거린다. 금방이라도 쓰러질 것 같다.",
+      "weight": 4,
+      "choices": [
+        {
+          "label": "비상 인터폰으로 알리고 다음 역에서 같이 내린다",
+          "mental": 10,
+          "alight_next": true,
+          "busy_sec": 120,
+          "result": "역무원에게 무사히 인계했다. 2분이 걸렸지만 다행이다.",
+          "followup": {
+            "after": 360,
+            "text": "[문자] 아까 도와주신 분 맞죠? 덕분에 괜찮아졌어요. 감사합니다!",
+            "mental": 4,
+            "coins": 3
+          }
+        },
+        {
+          "label": "자리에 앉으시라고 길을 터 준다",
+          "mental": 4,
+          "result": "앉은 사람이 자리를 양보해 줬다. 승객의 안색이 돌아온다."
+        },
+        {
+          "label": "다른 사람이 돕겠지…",
+          "mental": -6,
+          "result": "다른 승객이 나섰다. 마음이 무겁다."
+        }
+      ]
+    },
+    {
+      "id": "seat_tip",
+      "name": "곧 내리는 사람",
+      "text": "앞자리 승객이 가방을 챙기며 \"저 다음 역에서 내려요\"라고 눈짓한다.",
+      "weight": 5,
+      "standing": true,
+      "choices": [
+        {
+          "label": "그 앞에 딱 붙어 선다",
+          "mental": 1,
+          "seat_next": true,
+          "result": "다음 역에서 자리가 날 것이다."
+        },
+        {
+          "label": "옆의 임산부에게 양보한다",
+          "mental": 6,
+          "result": "\"고맙습니다.\" 마음이 따뜻해졌다."
+        }
+      ]
+    },
+    {
+      "id": "boss_call",
+      "name": "팀장 전화",
+      "text": "휴대전화가 울린다. 팀장이다. \"○○ 씨, 지금 어디예요?\"",
+      "weight": 4,
+      "choices": [
+        {
+          "label": "솔직하게 조금 늦을 것 같다고 말한다",
+          "mental": -4,
+          "deadline": 180,
+          "result": "\"…알았어요. 회의는 3분만 기다릴게요.\" 마감이 3분 늘었다."
+        },
+        {
+          "label": "\"거의 다 왔습니다!\" 라고 둘러댄다",
+          "mental": 2,
+          "result": "일단 넘어갔다. 이제 진짜 서둘러야 한다.",
+          "followup": {
+            "after": 180,
+            "text": "[메시지] 팀장: 거의 다 왔다면서요?",
+            "mental": -5
+          }
+        },
+        {
+          "label": "못 받은 척한다",
+          "mental": -6,
+          "result": "부재중 전화 1통. 마음이 불편하다."
+        }
+      ]
+    },
+    {
+      "id": "door_side",
+      "name": "내릴 문 쪽",
+      "text": "[안내방송] 이번 역에서 내리실 문은 반대쪽입니다. 사람들이 문 앞을 꽉 막고 있다.",
+      "weight": 4,
+      "choices": [
+        {
+          "label": "\"내릴게요!\" 하며 미리 문 쪽으로 파고든다",
+          "mental": -3,
+          "result": "어깨를 비집고 문 앞까지 왔다. 내릴 준비 완료."
+        },
+        {
+          "label": "그냥 버틴다",
+          "chance": 0.5,
+          "success": {
+            "mental": 0,
+            "result": "다행히 앞사람들도 내린다."
+          },
+          "fail": {
+            "mental": -4,
+            "block_next_alight": true,
+            "result": "꿈쩍도 안 한다… 다음 역에서는 못 내릴 것 같다."
+          }
         }
       ]
     }
